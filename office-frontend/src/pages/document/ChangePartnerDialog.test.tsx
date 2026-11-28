@@ -3,6 +3,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { chooseOption, typeIntoField } from '../../components/choiceTesting'
 import type { DocumentLine, SalesDocument } from '../../lib/types'
 import { ChangePartnerDialog } from './ChangePartnerDialog'
 
@@ -19,7 +20,7 @@ const PARTNERS = {
     { id: 4, partnerNumber: 'K-0004', partnerType: 'ORGANISATION', name: 'Beispiel GmbH', currency: 'EUR' },
   ],
   page: 0,
-  size: 200,
+  size: 20,
   totalElements: 2,
   totalPages: 1,
   sort: '',
@@ -146,6 +147,12 @@ function choose(control: HTMLSelectElement, value: string) {
   })
 }
 
+/** Searches the customer the way a user does: types part of the name and takes the hit. */
+async function chooseCustomer(name: 'Muster AG' | 'Beispiel GmbH') {
+  const hit = name === 'Muster AG' ? 'K-0003 Muster AG' : 'K-0004 Beispiel GmbH'
+  await chooseOption(byLabel<HTMLInputElement>('Kunde'), hit, name.split(' ')[0])
+}
+
 /** Flips a checkbox the way a browser does: the click toggles it and fires the event. */
 function toggle(control: HTMLInputElement) {
   act(() => control.click())
@@ -191,7 +198,7 @@ function button(label: string): HTMLButtonElement {
 describe('ChangePartnerDialog', () => {
   it('changePartnerRepricesByDefaultTest', async () => {
     await render(CATALOGUE_LINES)
-    choose(byLabel<HTMLSelectElement>('Kunde'), '3')
+    await chooseCustomer('Muster AG')
 
     press('Wechseln')
     await settle()
@@ -203,7 +210,7 @@ describe('ChangePartnerDialog', () => {
 
   it('changePartnerKeepsTheAmountsWhenAskedTest', async () => {
     await render(CATALOGUE_LINES)
-    choose(byLabel<HTMLSelectElement>('Kunde'), '3')
+    await chooseCustomer('Muster AG')
 
     choose(byLabel<HTMLSelectElement>('Preise'), 'COPY')
     press('Wechseln')
@@ -217,7 +224,7 @@ describe('ChangePartnerDialog', () => {
 
   it('changePartnerHandsTheAnsweredDocumentBackTest', async () => {
     const { changed } = await render(CATALOGUE_LINES)
-    choose(byLabel<HTMLSelectElement>('Kunde'), '3')
+    await chooseCustomer('Muster AG')
 
     press('Wechseln')
     await settle()
@@ -235,10 +242,32 @@ describe('ChangePartnerDialog', () => {
     expect(sent.some((call) => call.method === 'PUT')).toBe(false)
   })
 
+  it('changePartnerSearchesTheCustomerOnTheServerTest', async () => {
+    await render(CATALOGUE_LINES)
+
+    await act(async () => {
+      byLabel<HTMLInputElement>('Kunde').focus()
+      typeIntoField(byLabel<HTMLInputElement>('Kunde'), 'Beispiel')
+      // The search waits for the typing to settle.
+      await new Promise((resolve) => setTimeout(resolve, 260))
+    })
+    await settle()
+    await chooseCustomer('Beispiel GmbH')
+
+    // Searched by the term, twenty at a time — not the first two hundred, unsorted.
+    const search = sent.filter((call) => call.url.includes('/partners?')).at(-1)?.url ?? ''
+    expect(search).toContain(`/api/tenants/${TENANT}/partners?`)
+    expect(search).toContain('role=customer')
+    expect(search).toContain('search=Beispiel')
+    expect(search).toContain('activeOnly=true')
+    expect(search).toContain('size=20')
+    expect(byLabel<HTMLInputElement>('Kunde').value).toBe('K-0004 · Beispiel GmbH')
+  })
+
   it('changePartnerAsksForTheRateInAnotherCurrencyTest', async () => {
     await render(CATALOGUE_LINES)
 
-    choose(byLabel<HTMLSelectElement>('Kunde'), '4')
+    await chooseCustomer('Beispiel GmbH')
 
     // A document in a foreign currency needs a rate, so it is asked for here and not
     // answered with a refusal after the fact.
@@ -248,7 +277,7 @@ describe('ChangePartnerDialog', () => {
 
   it('changePartnerSendsNothingWithoutARateTest', async () => {
     await render(CATALOGUE_LINES)
-    choose(byLabel<HTMLSelectElement>('Kunde'), '4')
+    await chooseCustomer('Beispiel GmbH')
 
     press('Wechseln')
     await settle()
@@ -258,7 +287,7 @@ describe('ChangePartnerDialog', () => {
 
   it('changePartnerTakesTheCurrencyOfTheNewCustomerTest', async () => {
     await render(CATALOGUE_LINES)
-    choose(byLabel<HTMLSelectElement>('Kunde'), '4')
+    await chooseCustomer('Beispiel GmbH')
     type(byLabel<HTMLInputElement>('Umrechnungskurs'), '0.94')
 
     press('Wechseln')
@@ -274,7 +303,7 @@ describe('ChangePartnerDialog', () => {
 
   it('changePartnerKeepsAmountsInAnotherCurrencyTest', async () => {
     await render(CATALOGUE_LINES)
-    choose(byLabel<HTMLSelectElement>('Kunde'), '4')
+    await chooseCustomer('Beispiel GmbH')
     type(byLabel<HTMLInputElement>('Umrechnungskurs'), '0.94')
 
     // Keeping the amounts is a choice even in another currency: they are converted, not
@@ -294,7 +323,7 @@ describe('ChangePartnerDialog', () => {
 
   it('changePartnerLetsTheDocumentStayInItsCurrencyTest', async () => {
     await render(CATALOGUE_LINES)
-    choose(byLabel<HTMLSelectElement>('Kunde'), '4')
+    await chooseCustomer('Beispiel GmbH')
 
     toggle(byLabel<HTMLInputElement>('Beleg in EUR führen'))
 
@@ -305,12 +334,12 @@ describe('ChangePartnerDialog', () => {
 
   it('changePartnerForgetsTheChoiceOnAnotherCustomerTest', async () => {
     await render(CATALOGUE_LINES)
-    choose(byLabel<HTMLSelectElement>('Kunde'), '4')
+    await chooseCustomer('Beispiel GmbH')
     toggle(byLabel<HTMLInputElement>('Beleg in EUR führen'))
     choose(byLabel<HTMLSelectElement>('Preise'), 'COPY')
 
-    choose(byLabel<HTMLSelectElement>('Kunde'), '3')
-    choose(byLabel<HTMLSelectElement>('Kunde'), '4')
+    await chooseCustomer('Muster AG')
+    await chooseCustomer('Beispiel GmbH')
 
     // What was decided for one customer says nothing about the next.
     expect(byLabel<HTMLInputElement>('Beleg in EUR führen').checked).toBe(true)
@@ -320,7 +349,7 @@ describe('ChangePartnerDialog', () => {
   it('changePartnerNamesTheHandWrittenLinesTest', async () => {
     await render(MIXED_LINES)
 
-    choose(byLabel<HTMLSelectElement>('Kunde'), '3')
+    await chooseCustomer('Muster AG')
 
     // Before anything is sent: these are the lines a re-pricing cannot answer for.
     expect(text()).toMatch(/Die Positionen 2 und 4 sind von Hand geschrieben/)
@@ -329,7 +358,7 @@ describe('ChangePartnerDialog', () => {
 
   it('changePartnerWarnsAboutNoLinesWhileTheAmountsAreKeptTest', async () => {
     await render(MIXED_LINES)
-    choose(byLabel<HTMLSelectElement>('Kunde'), '3')
+    await chooseCustomer('Muster AG')
 
     choose(byLabel<HTMLSelectElement>('Preise'), 'COPY')
 
@@ -339,7 +368,7 @@ describe('ChangePartnerDialog', () => {
   it('changePartnerWithoutHandWrittenLinesSaysNothingTest', async () => {
     await render(CATALOGUE_LINES)
 
-    choose(byLabel<HTMLSelectElement>('Kunde'), '3')
+    await chooseCustomer('Muster AG')
 
     expect(text()).not.toMatch(/von Hand geschrieben/)
   })

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Button } from '../../components/Button'
+import { ChoiceField } from '../../components/ChoiceField'
 import { Dialog } from '../../components/Dialog'
 import { LinkButton } from '../../components/LinkButton'
 import {
@@ -13,7 +14,6 @@ import {
 import { PageHeader } from '../../components/PageHeader'
 import { useLeaveGuard } from '../../components/useLeaveGuard'
 import { Panel } from '../../components/Panel'
-import { SelectField } from '../../components/SelectField'
 import { TextAreaField } from '../../components/TextAreaField'
 import { useAuth } from '../../auth/useAuth'
 import { RequireTenant } from '../../layout/RequireTenant'
@@ -229,22 +229,21 @@ function PriorYear({ tenantId }: { tenantId: number }) {
         <Panel>
           <div className="grid gap-4">
             <div className="flex flex-wrap items-end gap-4">
-              <SelectField
+              <ChoiceField
                 label="Geschäftsjahr"
+                choices={available.map((candidate) => ({
+                  value: String(candidate.id),
+                  label: `${candidate.label} · ${formatDate(candidate.startDate)} – ${formatDate(
+                    candidate.endDate,
+                  )} · ${FISCAL_YEAR_STATUS[candidate.status]}`,
+                }))}
                 value={String(year.id)}
-                onChange={(event) => {
-                  setFiscalYearId(Number(event.target.value))
+                onChoose={(value) => {
+                  setFiscalYearId(Number(value))
                   setSaved(null)
                 }}
                 className="w-[20rem]"
-              >
-                {available.map((candidate) => (
-                  <option key={candidate.id} value={candidate.id}>
-                    {candidate.label} · {formatDate(candidate.startDate)} –{' '}
-                    {formatDate(candidate.endDate)} · {FISCAL_YEAR_STATUS[candidate.status]}
-                  </option>
-                ))}
-              </SelectField>
+              />
               {/* The year before the changeover is, by its nature, before every year in the
                   list. Where it is not laid out yet, this is the way to it — without leaving
                   for the fiscal year screen and coming back. */}

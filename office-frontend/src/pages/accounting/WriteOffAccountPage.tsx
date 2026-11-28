@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ChoiceField } from '../../components/ChoiceField'
 import { ErrorNotice, WarningNotice } from '../../components/Notice'
 import { PageHeader } from '../../components/PageHeader'
 import { Panel } from '../../components/Panel'
-import { SelectField } from '../../components/SelectField'
 import { useAuth } from '../../auth/useAuth'
 import { RequireTenant } from '../../layout/RequireTenant'
 import {
@@ -14,8 +14,9 @@ import {
   taxCodesKey,
   writeOffAccountsKey,
 } from '../../lib/accounting'
+import type { Choice } from '../../lib/choices'
 import type { WriteOffAccount } from '../../lib/types'
-import { AccountSelect } from './AccountSelect'
+import { AccountField } from './AccountField'
 
 /**
  * The seven reasons a receivable is given up for, and where each is booked.
@@ -111,6 +112,14 @@ function WriteOffAccounts({ tenantId }: { tenantId: number }) {
 
   const missing = REASONS.filter((row) => mappingOf(row.reason) === undefined)
 
+  const taxChoices: Choice[] = [
+    { value: NO_TAX, label: '— ohne —', quiet: true },
+    ...(taxCodes.data?.codes ?? []).map((code) => ({
+      value: code.code,
+      label: `${code.code} · ${code.name}`,
+    })),
+  ]
+
   return (
     <>
       <PageHeader
@@ -142,7 +151,7 @@ function WriteOffAccounts({ tenantId }: { tenantId: number }) {
                     <span className="block text-small text-text-secondary">{row.hint}</span>
                   )}
                 </div>
-                <AccountSelect
+                <AccountField
                   label="Minderung"
                   tenantId={tenantId}
                   accountType={undefined}
@@ -151,7 +160,7 @@ function WriteOffAccounts({ tenantId }: { tenantId: number }) {
                   emptyLabel="– kein Konto –"
                   disabled={!mayWrite || save.isPending}
                 />
-                <AccountSelect
+                <AccountField
                   label="Gegenrichtung"
                   tenantId={tenantId}
                   accountType={undefined}
@@ -160,19 +169,18 @@ function WriteOffAccounts({ tenantId }: { tenantId: number }) {
                   emptyLabel="– kein Konto –"
                   disabled={!mayWrite || save.isPending}
                 />
-                <SelectField
+                <ChoiceField
                   label="Art der Korrektur"
+                  choices={taxChoices}
                   value={mappingOf(row.reason)?.taxCode ?? NO_TAX}
-                  onChange={(event) => put(row.reason, { taxCode: event.target.value })}
+                  onChoose={(code) => {
+                    // Taking the code that stands already changes nothing and sends nothing.
+                    if (code === (mappingOf(row.reason)?.taxCode ?? NO_TAX)) return
+                    put(row.reason, { taxCode: code })
+                  }}
+                  placeholder="— ohne —"
                   disabled={!mayWrite || save.isPending}
-                >
-                  <option value={NO_TAX}>— ohne —</option>
-                  {(taxCodes.data?.codes ?? []).map((code) => (
-                    <option key={code.id} value={code.code}>
-                      {code.code} · {code.name}
-                    </option>
-                  ))}
-                </SelectField>
+                />
               </div>
             ))}
           </div>

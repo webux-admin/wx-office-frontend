@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { ChoiceField } from '../../components/ChoiceField'
 import { Panel } from '../../components/Panel'
 import { SelectField } from '../../components/SelectField'
 import { api } from '../../lib/api'
@@ -86,20 +87,21 @@ export function StockPanel({
           </SelectField>
 
           {showsLocationChoice(active) ? (
-            <SelectField
+            <ChoiceField
               label="Lagerort"
+              choices={[
+                { value: '', label: 'Standard-Lagerort', quiet: true },
+                ...active.map((location) => ({
+                  value: `${location.id}`,
+                  label: stockLocationLabel(location),
+                })),
+              ]}
               value={form.stockLocationId}
+              onChoose={(value) => onChange({ stockLocationId: value })}
+              placeholder="Standard-Lagerort"
               disabled={!mayWrite || form.stockEffect === 'NONE'}
-              onChange={(event) => onChange({ stockLocationId: event.target.value })}
               tooltip="Leer: der Standard-Lagerort."
-            >
-              <option value="">Standard-Lagerort</option>
-              {active.map((location) => (
-                <option key={location.id} value={`${location.id}`}>
-                  {stockLocationLabel(location)}
-                </option>
-              ))}
-            </SelectField>
+            />
           ) : (
             <div className="grid gap-0.5 text-body">
               <span className="text-small text-text-tertiary">Lagerort</span>

@@ -3,6 +3,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { chooseOption } from '../../components/choiceTesting'
 import type { SalesDocument } from '../../lib/types'
 import { DocumentPaymentPanel } from './DocumentPaymentPanel'
 
@@ -114,14 +115,6 @@ function byLabel<T extends HTMLElement>(label: string): T {
   return control as T
 }
 
-function choose(control: HTMLSelectElement, value: string) {
-  const setValue = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set
-  setValue?.call(control, value)
-  act(() => {
-    control.dispatchEvent(new Event('change', { bubbles: true }))
-  })
-}
-
 function apply(): HTMLButtonElement {
   const button = [...container.querySelectorAll('button')].find(
     (candidate) => candidate.textContent?.trim() === 'Übernehmen',
@@ -134,7 +127,7 @@ describe('DocumentPaymentPanel', () => {
   it('orderPaymentSendsTheChosenTermTest', async () => {
     await render(document())
 
-    choose(byLabel<HTMLSelectElement>('Zahlungskondition'), '30_2_10')
+    await chooseOption(byLabel<HTMLInputElement>('Zahlungskondition'), '30 Tage, 2% bei 10', '2%')
     act(() => apply().click())
     await settle()
 
@@ -153,7 +146,7 @@ describe('DocumentPaymentPanel', () => {
     await render({ ...document(), status: 'FINALISED' }, false)
 
     expect(text()).toMatch(/30 Tage netto/)
-    expect(container.querySelector('select')).toBeNull()
+    expect(container.querySelector('[role="combobox"]')).toBeNull()
   })
 
   it('orderPaymentShowsNothingOnAnIssuedDocumentWithoutATermTest', async () => {
@@ -166,7 +159,7 @@ describe('DocumentPaymentPanel', () => {
   it('orderPaymentLetsADraftWithoutATermGetOneTest', async () => {
     await render(document({ paymentTerm: undefined, dueDate: undefined }))
 
-    expect(byLabel<HTMLSelectElement>('Zahlungskondition')).toBeTruthy()
+    expect(byLabel<HTMLInputElement>('Zahlungskondition')).toBeTruthy()
   })
 
   it('orderPaymentTakesATermOffAgainTest', async () => {
@@ -174,7 +167,7 @@ describe('DocumentPaymentPanel', () => {
 
     // "Ohne Kondition" is an answer the section offers, so it has to be saveable: what is
     // sent replaces the whole agreement (ADR-0037).
-    choose(byLabel<HTMLSelectElement>('Zahlungskondition'), '')
+    await chooseOption(byLabel<HTMLInputElement>('Zahlungskondition'), 'Ohne Kondition', 'Ohne')
     act(() => apply().click())
     await settle()
 

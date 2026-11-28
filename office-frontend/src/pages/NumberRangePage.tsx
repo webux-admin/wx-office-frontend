@@ -2,12 +2,12 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
 import { Button } from '../components/Button'
+import { ChoiceField } from '../components/ChoiceField'
 import { DataTable, type Column } from '../components/DataTable'
 import { Dialog } from '../components/Dialog'
 import { EmptyState, ErrorNotice } from '../components/Notice'
 import { PageHeader } from '../components/PageHeader'
 import { Panel } from '../components/Panel'
-import { SelectField } from '../components/SelectField'
 import { TextField } from '../components/TextField'
 import { useAuth } from '../auth/useAuth'
 import { RequireTenant } from '../layout/RequireTenant'
@@ -262,18 +262,16 @@ function NumberRanges({ tenantId }: { tenantId: number }) {
                 tooltip="Der Code der Belegart, zum Beispiel AU."
               />
             ) : (
-              <SelectField
+              <ChoiceField
                 label="Belegart"
+                choices={activeTypes.map((type) => ({
+                  value: type.code,
+                  label: `${type.code} · ${type.name}`,
+                }))}
                 value={form.documentTypeCode}
-                onChange={(event) => setForm({ ...form, documentTypeCode: event.target.value })}
-              >
-                <option value="">Bitte wählen</option>
-                {activeTypes.map((type) => (
-                  <option key={type.id} value={type.code}>
-                    {type.code} · {type.name}
-                  </option>
-                ))}
-              </SelectField>
+                onChoose={(code) => setForm({ ...form, documentTypeCode: code })}
+                placeholder="Bitte wählen"
+              />
             )}
 
             <TextField

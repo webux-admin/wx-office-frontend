@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthState } from '../../auth/authContext'
+import { chooseOption } from '../../components/choiceTesting'
 import { ACCOUNTING_MODULE, ACCOUNTING_RIGHTS, PRIOR_YEAR_PATH } from '../../lib/accounting'
 import type {
   Account,
@@ -270,6 +271,16 @@ async function click(label: string) {
     target.dispatchEvent(new MouseEvent('click', { bubbles: true }))
   })
   await settle()
+}
+
+/** The search field over the years, found by its label like any field. */
+function yearPicker(): HTMLInputElement {
+  const caption = [...container.querySelectorAll('label')].find(
+    (candidate) => candidate.textContent?.trim() === 'Geschäftsjahr',
+  )
+  const picker = caption === undefined ? null : document.getElementById(caption.htmlFor)
+  if (!(picker instanceof HTMLInputElement)) throw new Error('kein Feld «Geschäftsjahr»')
+  return picker
 }
 
 /** The account picker of one row of the grid, counted from one. */
@@ -592,9 +603,12 @@ describe('PriorYearPage', () => {
   it('priorYearSwitchesTheYearTest', async () => {
     await paint()
 
-    const picker = container.querySelector('select') as HTMLSelectElement
-    await choose(picker, '3')
+    expect(yearPicker().value).toBe('2025 · 01.01.2025 – 31.12.2025 · Offen')
 
+    await chooseOption(yearPicker(), '2026 · 01.01.2026 – 31.12.2026 · Offen', '2026')
+    await settle()
+
+    expect(yearPicker().value).toBe('2026 · 01.01.2026 – 31.12.2026 · Offen')
     expect(text()).toContain('Vorjahressaldi 2026')
     expect(asked.some((call) => call.url.includes('/fiscal-years/3/prior-year-balances'))).toBe(true)
   })

@@ -228,6 +228,43 @@ export function accountsKey(tenantId: number, query = ''): readonly unknown[] {
   return ['accounts', tenantId, query]
 }
 
+/** Hits an account search shows at a time: the list is read, not scrolled; another digit narrows it. */
+export const ACCOUNT_HITS = 20
+
+/**
+ * What the field asks the chart for one term: active accounts a hand posting may touch, by
+ * number.
+ *
+ * <p>`postable` on top of `activeOnly` on purpose. The two ask different questions: an account
+ * can be active and still barred from being posted to by hand, and offering such an account
+ * here would be a trap — whoever picks it gets a refusal at the far end (backend ADR-0112).
+ *
+ * @param term part of a number or of a name; empty for the first accounts of the chart
+ * @param accountType the kind of account to offer, `ALL` for every kind
+ * @returns the query string, without the leading `?`
+ */
+export function accountSearchQuery(term: string, accountType: AccountType | 'ALL'): string {
+  return listQuery({
+    q: term,
+    accountType: accountType === 'ALL' ? undefined : accountType,
+    activeOnly: true,
+    postable: true,
+    size: ACCOUNT_HITS,
+    sort: 'accountNumber,asc',
+  })
+}
+
+/**
+ * How a chosen account reads in the field: number and name, the number being what a bookkeeper
+ * reads and the name what everybody else does.
+ *
+ * @param account the account
+ * @returns for example «3200 · Warenertrag»
+ */
+export function accountLabel(account: Pick<Account, 'accountNumber' | 'name'>): string {
+  return `${account.accountNumber} · ${account.name}`
+}
+
 /**
  * One page of the chart of accounts. Answers while the module is off.
  *

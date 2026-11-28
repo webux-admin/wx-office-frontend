@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthState } from '../../auth/authContext'
+import { chooseOption, optionText, shownOptions } from '../../components/choiceTesting'
 import { salesDocumentFor } from '../../lib/salesDocument'
 import type { DocumentDefaults, DocumentType, Page, Partner } from '../../lib/types'
 import { NewDocumentMask } from './NewDocumentMask'
@@ -164,10 +165,6 @@ function fieldNamed<T extends HTMLElement>(label: string): T {
   return document.getElementById(found.htmlFor) as T
 }
 
-function selectNamed(label: string): HTMLSelectElement {
-  return fieldNamed<HTMLSelectElement>(label)
-}
-
 /** Types into a field the way a browser does: set the value, then fire the native event. */
 function type(input: HTMLInputElement, value: string) {
   const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
@@ -193,14 +190,6 @@ async function pickCustomer(term = 'Meier') {
   await settle()
 }
 
-function pick(select: HTMLSelectElement, value: string) {
-  const setValue = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set
-  setValue?.call(select, value)
-  act(() => {
-    select.dispatchEvent(new Event('change', { bubbles: true }))
-  })
-}
-
 function text(): string {
   return container.textContent ?? ''
 }
@@ -219,7 +208,8 @@ describe('NewDocumentMask', () => {
   it('newDocumentMaskLeavesTheKindDisabledUntilACustomerStandsTest', async () => {
     await render()
 
-    expect(selectNamed('Belegart').disabled).toBe(true)
+    expect(fieldNamed<HTMLInputElement>('Belegart').disabled).toBe(true)
+    expect(fieldNamed<HTMLInputElement>('Belegart').placeholder).toBe('Zuerst den Kunden wählen')
     expect(text()).toContain('Wird gefüllt, sobald der Kunde gewählt ist.')
   })
 
@@ -229,7 +219,7 @@ describe('NewDocumentMask', () => {
 
     await pickCustomer()
 
-    expect(selectNamed('Belegart').value).toBe('4')
+    expect(fieldNamed<HTMLInputElement>('Belegart').value).toBe('RE · Rechnung')
     expect(text()).toContain('Vorschlag für diesen Kunden')
   })
 
@@ -252,7 +242,7 @@ describe('NewDocumentMask', () => {
     await render()
     await pickCustomer()
 
-    expect(selectNamed('Belegart').value).toBe('9')
+    expect(fieldNamed<HTMLInputElement>('Belegart').value).toBe('RE2 · Behördenrechnung')
   })
 
   /** Suggested is not prescribed: another kind may be picked and stays picked. */
@@ -260,11 +250,39 @@ describe('NewDocumentMask', () => {
     await render()
     await pickCustomer()
 
-    pick(selectNamed('Belegart'), '9')
+    await chooseOption(fieldNamed<HTMLInputElement>('Belegart'), 'RE2 · Behördenrechnung', 'Behörde')
     await settle()
 
-    expect(selectNamed('Belegart').value).toBe('9')
+    expect(fieldNamed<HTMLInputElement>('Belegart').value).toBe('RE2 · Behördenrechnung')
     expect(text()).toContain('Weicht vom Vorschlag für diesen Kunden ab.')
+  })
+
+  /** The kinds offered are the active ones of this category, searched by code and name. */
+  it('newDocumentMaskOffersTheActiveKindsOfItsCategoryTest', async () => {
+    await render()
+    await pickCustomer()
+
+    await act(async () => fieldNamed<HTMLInputElement>('Belegart').focus())
+
+    expect(shownOptions().map(optionText)).toEqual(['RE · Rechnung', 'RE2 · Behördenrechnung'])
+  })
+
+  /** A kind picked by hand is the one the draft starts with. */
+  it('newDocumentMaskStartsTheDraftWithTheKindPickedByHandTest', async () => {
+    await render()
+    await pickCustomer()
+
+    await chooseOption(fieldNamed<HTMLInputElement>('Belegart'), 'RE2 · Behördenrechnung', 'RE2')
+    await settle()
+    await act(async () => {
+      ;[...container.querySelectorAll('button')]
+        .find((button) => button.textContent?.trim() === 'Entwurf anlegen')
+        ?.click()
+    })
+    await settle()
+
+    const created = written.find((write) => write.request === `POST /api/tenants/${TENANT}/invoices`)
+    expect(created?.body).toMatchObject({ documentTypeId: 9, partnerId: 77 })
   })
 
   /** The whole point of the type-ahead: nobody is loaded before somebody types. */
@@ -295,7 +313,7 @@ describe('NewDocumentMask', () => {
     type(fieldNamed<HTMLInputElement>('Kunde'), 'Andere')
     await settle()
 
-    expect(selectNamed('Belegart').disabled).toBe(true)
+    expect(fieldNamed<HTMLInputElement>('Belegart').disabled).toBe(true)
   })
 })
 

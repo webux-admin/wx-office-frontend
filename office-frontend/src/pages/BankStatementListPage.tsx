@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Badge } from '../components/Badge'
 import { Button } from '../components/Button'
+import { ChoiceField } from '../components/ChoiceField'
 import { DataTable, type Column } from '../components/DataTable'
 import { Dialog } from '../components/Dialog'
 import { FileDropField } from '../components/FileDropField'
@@ -180,18 +181,19 @@ function BankStatements({ tenantId }: { tenantId: number }) {
         <Panel padded={false} title="Eingelesene Dateien">
           <div className="flex flex-wrap items-end gap-4 px-5 pb-4">
             <span className="w-full max-w-[13.75rem]">
-              <SelectField
+              <ChoiceField
                 label="Konto"
+                choices={[
+                  { value: '', label: 'Alle Konten', quiet: true },
+                  ...(accounts.data ?? []).map((account) => ({
+                    value: String(account.id),
+                    label: account.label,
+                  })),
+                ]}
                 value={accountId}
-                onChange={(event) => setAccountId(event.target.value)}
-              >
-                <option value="">Alle Konten</option>
-                {(accounts.data ?? []).map((account) => (
-                  <option key={account.id} value={String(account.id)}>
-                    {account.label}
-                  </option>
-                ))}
-              </SelectField>
+                onChoose={setAccountId}
+                placeholder="Alle Konten"
+              />
             </span>
             <span className="w-full max-w-[12.5rem]">
               <SelectField

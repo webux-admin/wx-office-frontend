@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthState } from '../../auth/authContext'
+import { chooseOption } from '../../components/choiceTesting'
 import { ACCOUNTING_RIGHTS } from '../../lib/accounting'
 import type {
   FiscalYear,
@@ -122,6 +123,7 @@ let container: HTMLDivElement
 let root: Root
 let asked: string[]
 let answer: TrialBalance
+let years: FiscalYearList
 
 function json(body: unknown) {
   return Promise.resolve(
@@ -134,11 +136,12 @@ function json(body: unknown) {
 
 beforeEach(() => {
   asked = []
+  years = YEARS
   answer = balanceOf([row(), row({ accountId: 1, accountNumber: '1020',
     accountName: 'Bankguthaben', debitTotal: 0, creditTotal: 3200, balance: -3200 })])
   vi.stubGlobal('fetch', (url: string) => {
     asked.push(url)
-    if (url.includes('/accounting/fiscal-years')) return json(YEARS)
+    if (url.includes('/accounting/fiscal-years')) return json(years)
     return json(answer)
   })
   container = document.createElement('div')
@@ -213,6 +216,30 @@ describe('AccountBalanceListPage', () => {
     // never turned round by account type.
     expect(container.textContent).toContain('-3’200.00')
     expect(container.textContent).not.toContain('stimmen nicht überein')
+  })
+
+  /**
+   * <b>Another year is found by typing it.</b> The screen starts on the running year; the one
+   * chosen in the search field is the one the trial balance is asked for, from its first page.
+   */
+  it('fiscalYearPickerAsksForTheChosenYearTest', async () => {
+    years = {
+      ...YEARS,
+      years: [
+        YEAR,
+        { ...YEAR, id: 2, label: '1999', startDate: '1999-01-01', endDate: '1999-12-31' },
+      ],
+    }
+    await paint()
+    asked = []
+
+    await chooseOption(fieldNamed('Geschäftsjahr'), '1999')
+    await settle()
+
+    expect(fieldNamed('Geschäftsjahr').value).toBe('1999')
+    expect(
+      asked.some((url) => url.includes('/accounting/trial-balance') && url.includes('fiscalYearId=2')),
+    ).toBe(true)
   })
 
   /**

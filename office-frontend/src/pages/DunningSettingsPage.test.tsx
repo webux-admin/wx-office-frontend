@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthState } from '../auth/authContext'
+import { chooseOption, optionText, shownOptions, typeIntoField } from '../components/choiceTesting'
 import { ACCOUNTING_RIGHTS } from '../lib/accounting'
 import { DUNNING_RIGHTS } from '../lib/dunning'
 import type { Account, DunningSettings, Page } from '../lib/types'
@@ -165,7 +166,7 @@ async function render(auth: AuthState = WITH_CHART) {
   await settle()
 }
 
-/** The control the given label points at, whether it is an input or a dropdown. */
+/** The control the given label points at: a typed field or a search field. */
 function control(label: string): HTMLInputElement | HTMLSelectElement | undefined {
   const caption = [...container.querySelectorAll('label')].find(
     (entry) => entry.textContent === label,
@@ -196,13 +197,23 @@ async function type(label: string, value: string) {
   await settle()
 }
 
-/** Picks an option the way a person would. */
-async function choose(label: string, value: string) {
-  const select = control(label) as HTMLSelectElement | undefined
-  expect(select).toBeDefined()
+/** Picks an account in the chart the way a person would: types part of it, clicks the hit. */
+async function chooseAccount(option: string, term: string) {
+  const input = control(ACCOUNT)
+  expect(input).toBeDefined()
+  await chooseOption(input as HTMLInputElement, option, term)
+  await settle()
+}
+
+/** Types into the search field and waits until the chart has answered: 200 ms, then the hits. */
+async function search(label: string, term: string) {
+  const input = control(label) as HTMLInputElement
   await act(async () => {
-    if (select !== undefined) select.value = value
-    select?.dispatchEvent(new Event('change', { bubbles: true }))
+    input.focus()
+    typeIntoField(input, term)
+  })
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 260))
   })
   await settle()
 }
@@ -253,7 +264,7 @@ describe('DunningSettingsPage', () => {
     await render()
     await openRegister('Gebühr')
 
-    await choose(ACCOUNT, '3000')
+    await chooseAccount('3000 Warenertrag', 'Waren')
     await save()
 
     expect(written[0].body.feeRevenueAccountNo).toBe('3000')
@@ -275,9 +286,14 @@ describe('DunningSettingsPage', () => {
     await render()
     await openRegister('Gebühr')
 
-    const options = [...container.querySelectorAll('option')].map((entry) => entry.textContent)
-    expect(options).toContain('3200 · Mahngebührenertrag')
-    expect((control(ACCOUNT) as HTMLSelectElement).value).toBe('3200')
+    // The stored account reads with its name out of the chart.
+    expect(control(ACCOUNT)?.value).toBe('3200 · Mahngebührenertrag')
+
+    await search(ACCOUNT, '3')
+
+    expect(shownOptions().map(optionText)).toEqual(['3000 Warenertrag', '3200 Mahngebührenertrag'])
+    const searched = read.filter((url) => url.includes('/accounting/accounts?'))
+    expect(searched.some((url) => url.includes('postable=true'))).toBe(true)
   })
 
   /**
@@ -294,6 +310,8 @@ describe('DunningSettingsPage', () => {
     await openRegister('Gebühr')
 
     expect(control(ACCOUNT)?.tagName).toBe('INPUT')
+    // A plain field, not the search over the chart.
+    expect(control(ACCOUNT)?.getAttribute('role')).toBeNull()
     expect((control(ACCOUNT) as HTMLInputElement).value).toBe('3200')
     expect(read.some((url) => url.includes('/accounting/accounts'))).toBe(false)
   })

@@ -86,7 +86,7 @@ function DocumentTypeLoader({ tenantId }: { tenantId: number }) {
 /**
  * Whether the mask holds something the user would lose by leaving.
  *
- * <p>A new mask ignores the form: the dropdown fills it with the standard form by itself, and
+ * <p>A new mask ignores the form: the form field fills itself with the standard form, and
  * that is not a change anybody made.
  */
 function changedFrom(form: DocumentTypeForm, start: DocumentTypeForm, creating: boolean) {

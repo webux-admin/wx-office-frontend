@@ -1,7 +1,9 @@
 import { useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { Button } from '../../components/Button'
+import { ChoiceField } from '../../components/ChoiceField'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { DataTable, type Column } from '../../components/DataTable'
 import { Dialog } from '../../components/Dialog'
@@ -9,13 +11,13 @@ import { DialogCancelButton } from '../../components/DialogCancelButton'
 import { IconButton } from '../../components/IconButton'
 import { EmptyState, ErrorNotice } from '../../components/Notice'
 import { Panel } from '../../components/Panel'
-import { SelectField } from '../../components/SelectField'
 import { TextField } from '../../components/TextField'
 import { useAuth } from '../../auth/useAuth'
 import { api } from '../../lib/api'
 import { listQuery, PICKER_SIZE } from '../../lib/paging'
 import { formatAmount, formatDate, formatQuantity, parseDecimal } from '../../lib/format'
 import type { Page, PartnerPrice, PriceGroup, Product } from '../../lib/types'
+import { ProductQuickSearch } from '../document/ProductQuickSearch'
 
 /**
  * The prices agreed with one customer, and the group it buys in.
@@ -40,8 +42,9 @@ export function PartnerPrices({ tenantId, partnerId }: { tenantId: number; partn
     queryFn: () => api.get<PartnerPrice[]>(`/api/tenants/${tenantId}/partners/${partnerId}/prices`),
   })
 
-  // A picker wants every entry, not a page, so it asks for the largest page the server
-  // allows. Beyond that a dropdown is the wrong control anyway and this needs a type-ahead.
+  // Only for the names in the table: a customer price carries the product id and nothing else.
+  // A product is chosen by searching the catalogue (#115); past the largest page the server
+  // allows, a row names its product by number.
   const productQuery = listQuery({ activeOnly: true, size: PICKER_SIZE })
   const products = useQuery({
     queryKey: ['products', tenantId, productQuery],
@@ -212,9 +215,10 @@ export function PartnerPrices({ tenantId, partnerId }: { tenantId: number; partn
       </Panel>
 
       <PriceDialog
+        tenantId={tenantId}
         open={editor !== null}
         onClose={() => setEditor(null)}
-        products={products.data?.content ?? []}
+        nameOf={nameOf}
         price={editor?.price}
         onSubmit={(price) => setPrice.mutate(price)}
         busy={setPrice.isPending}
@@ -257,21 +261,16 @@ function GroupAssignment({
 
   return (
     <div className="flex flex-wrap items-end gap-3">
-      <SelectField
+      <ChoiceField
         label="Preisgruppe"
+        choices={groups.map((group) => ({ value: `${group.id}`, label: `${group.code} · ${group.name}` }))}
         value={selected}
-        onChange={(event) => setSelected(event.target.value)}
+        onChoose={setSelected}
+        placeholder="Bitte wählen"
         disabled={loading}
         className="min-w-column-xl flex-1"
         tooltip="Ordnet den Kunden einer Gruppe zu. Welche Gruppe heute gilt, liefert die API nicht."
-      >
-        <option value="">Bitte wählen</option>
-        {groups.map((group) => (
-          <option key={group.id} value={group.id}>
-            {group.code} · {group.name}
-          </option>
-        ))}
-      </SelectField>
+      />
 
       <Button onClick={() => onAssign(Number(selected))} busy={busy} disabled={selected === ''}>
         Zuweisen
@@ -294,28 +293,36 @@ function GroupAssignment({
 /**
  * Agrees a price with the customer, or changes one agreed before.
  *
- * <p>The product of a stored price stays: the backend rewrites a row only within its own
- * product, so another product is a new price.
+ * <p>A new price searches its product in the catalogue, on the server, as a position does
+ * (#115, frontend ADR-0097). The product of a stored price stays: the backend rewrites a row
+ * only within its own product, so another product is a new price.
  */
 function PriceDialog({
+  tenantId,
   open,
   onClose,
-  products,
+  nameOf,
   price,
   onSubmit,
   busy,
   error,
 }: {
+  tenantId: number
   open: boolean
   onClose: () => void
-  products: Product[]
+  /** How the table names a product, for the one a stored price keeps. */
+  nameOf: (productId: number) => string
   /** The stored price being changed; absent while a new one is added. */
   price?: PartnerPrice
   onSubmit: (price: PartnerPrice) => void
   busy: boolean
   error: unknown
 }) {
+  const location = useLocation()
   const [productId, setProductId] = useState('')
+  // What stands in the product search, and whether it names a product taken over.
+  const [term, setTerm] = useState('')
+  const [taken, setTaken] = useState(false)
   const [minQuantity, setMinQuantity] = useState('1')
   const [validFrom, setValidFrom] = useState('')
   const [validTo, setValidTo] = useState('')
@@ -329,6 +336,8 @@ function PriceDialog({
     if (open) {
       setEdited(price)
       setProductId(price ? `${price.productId}` : '')
+      setTerm('')
+      setTaken(false)
       setMinQuantity(price ? formatQuantity(price.minQuantity ?? 1) : '1')
       setValidFrom(price?.validFrom ?? '')
       setValidTo(price?.validTo ?? '')
@@ -369,27 +378,37 @@ function PriceDialog({
       }
     >
       <div className="grid gap-4 sm:grid-cols-2">
-        <SelectField
-          label="Produkt"
-          value={productId}
-          onChange={(event) => setProductId(event.target.value)}
-          disabled={edited !== undefined}
-          required
-          className="sm:col-span-2"
-          tooltip={
-            edited
-              ? 'Bleibt fest. Für ein anderes Produkt wird ein neuer Preis erfasst.'
-              : undefined
-          }
-        >
-          <option value="">Bitte wählen</option>
-          {products.map((product) => (
-            <option key={product.id} value={product.id}>
-              {product.productNumber ? `${product.productNumber} · ` : ''}
-              {product.name}
-            </option>
-          ))}
-        </SelectField>
+        {edited ? (
+          <TextField
+            label="Produkt"
+            value={nameOf(edited.productId)}
+            onChange={() => {}}
+            disabled
+            locked="Bleibt fest. Für ein anderes Produkt wird ein neuer Preis erfasst."
+            className="sm:col-span-2"
+          />
+        ) : (
+          <div className="sm:col-span-2">
+            <ProductQuickSearch
+              tenantId={tenantId}
+              term={term}
+              onTerm={(typed) => {
+                setTerm(typed)
+                setTaken(false)
+                setProductId('')
+              }}
+              chosen={taken}
+              onChoose={(product: Product) => {
+                setProductId(`${product.id}`)
+                setTerm(product.productNumber ? `${product.productNumber} · ${product.name}` : product.name)
+                setTaken(true)
+              }}
+              // A customer price is agreed without tax: the rate of the day says nothing here.
+              vatOf={() => undefined}
+              back={{ origin: { from: location.pathname, label: 'Kunde' } }}
+            />
+          </div>
+        )}
 
         <TextField
           label="Preis"

@@ -3,19 +3,20 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, ChevronLeft, ChevronRight } from 'lucide-react'
 import { useLocation } from 'react-router-dom'
 import { Button } from '../components/Button'
+import { ChoiceField } from '../components/ChoiceField'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { DiscardQuestion } from '../components/Dialog'
 import { IconButton } from '../components/IconButton'
 import { EmptyState, ErrorNotice, LoadingBlock } from '../components/Notice'
 import { PageHeader } from '../components/PageHeader'
 import { Panel } from '../components/Panel'
-import { SelectField } from '../components/SelectField'
 import { useFieldErrors } from '../components/useFieldErrors'
 import { useLeaveGuard } from '../components/useLeaveGuard'
 import { useSubmitShortcut } from '../components/useSubmitShortcut'
 import { useAuth } from '../auth/useAuth'
 import { RequireTenant } from '../layout/RequireTenant'
 import { api } from '../lib/api'
+import type { Choice } from '../lib/choices'
 import { formatDuration, formatDurationShort, readDuration } from '../lib/duration'
 import { toIsoDate } from '../lib/format'
 import { useRunsModule } from '../lib/modules'
@@ -155,6 +156,16 @@ function TimeSheetScreen({ tenantId }: { tenantId: number }) {
 
   const me = colleagues.data?.find((colleague) => colleague.userId === user?.userId)
   const others = (colleagues.data ?? []).filter((colleague) => colleague.userId !== user?.userId)
+  // One's own week first, then the colleagues; a deactivated one stays readable, quieter.
+  const myself = me ? `${me.name} (ich)` : 'Ich'
+  const ownerChoices: Choice[] = [
+    { value: '', label: myself },
+    ...others.map((colleague) => ({
+      value: String(colleague.userId),
+      label: colleague.active ? colleague.name : `${colleague.name} (deaktiviert)`,
+      quiet: !colleague.active,
+    })),
+  ]
   const ownerName =
     owner === 'mine'
       ? null
@@ -415,21 +426,13 @@ function TimeSheetScreen({ tenantId }: { tenantId: number }) {
       <div className="grid gap-4 px-8 pb-12">
         {mayReadOthers && (
           <div className="sm:max-w-[20rem]">
-            <SelectField
+            <ChoiceField
               label="Zeiten von"
+              choices={ownerChoices}
               value={owner === 'mine' ? '' : String(owner)}
-              onChange={(event) =>
-                chooseOwner(event.target.value === '' ? 'mine' : Number(event.target.value))
-              }
-            >
-              <option value="">{me ? `${me.name} (ich)` : 'Ich'}</option>
-              {others.map((colleague) => (
-                <option key={colleague.userId} value={colleague.userId}>
-                  {colleague.name}
-                  {colleague.active ? '' : ' (deaktiviert)'}
-                </option>
-              ))}
-            </SelectField>
+              onChoose={(value) => chooseOwner(value === '' ? 'mine' : Number(value))}
+              placeholder={myself}
+            />
           </div>
         )}
 

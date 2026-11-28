@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { CheckboxField } from '../../components/CheckboxField'
+import { ChoiceField } from '../../components/ChoiceField'
 import { DataTable, type Column } from '../../components/DataTable'
 import { EmptyState } from '../../components/Notice'
 import { PageHeader } from '../../components/PageHeader'
 import { QuickSearchField } from '../../components/QuickSearch'
-import { SelectField } from '../../components/SelectField'
 import { TextField } from '../../components/TextField'
 import { useQuickSearch } from '../../components/useQuickSearch'
 import { RequireTenant } from '../../layout/RequireTenant'
@@ -25,7 +25,7 @@ import { listQuery, PAGE_SIZE } from '../../lib/paging'
 import type { TrialBalanceRow } from '../../lib/types'
 import { AccountingNotices } from './AccountingNotices'
 import { ReportToolbar } from './ReportToolbar'
-import { defaultYearOf } from './fiscalYears'
+import { defaultYearOf, fiscalYearChoices } from './fiscalYears'
 
 /**
  * «Konten»: every account of the chart with its two sums, and the proof underneath.
@@ -146,21 +146,18 @@ function Balances({ tenantId }: { tenantId: number }) {
 
       <div className="grid gap-4 px-8 pb-12">
         <div className="flex flex-wrap items-end gap-4">
-          <SelectField
+          <ChoiceField
             label="Geschäftsjahr"
+            choices={fiscalYearChoices(available)}
             value={chosen === null ? '' : String(chosen)}
-            onChange={(event) => {
-              setFiscalYearId(event.target.value === '' ? null : Number(event.target.value))
+            onChoose={(value) => {
+              setFiscalYearId(Number(value))
               setPage(0)
             }}
+            placeholder="Bitte wählen"
+            emptyText="Noch kein Geschäftsjahr."
             className="w-[10.625rem]"
-          >
-            {available.map((year) => (
-              <option key={year.id} value={year.id}>
-                {year.label}
-              </option>
-            ))}
-          </SelectField>
+          />
           <TextField
             label="Stichtag"
             type="date"

@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthState } from '../auth/authContext'
+import { chooseOption, optionText, shownOptions } from '../components/choiceTesting'
 import type {
   Page,
   Project,
@@ -219,12 +220,9 @@ async function type(label: string, value: string) {
   await settle()
 }
 
-async function choose(label: string, value: string) {
-  const select = control(label)
-  await act(async () => {
-    select.value = value
-    select.dispatchEvent(new Event('change', { bubbles: true }))
-  })
+/** Searches a choice field for an option and takes it, the way a user does. */
+async function choose(label: string, option: string, term = option) {
+  await chooseOption(control(label), option, term)
   await settle()
 }
 
@@ -264,8 +262,11 @@ async function pickCustomer(term: string, name: string) {
 const hits = () =>
   [...container.querySelectorAll('[role="option"]')].map((entry) => entry.textContent)
 
-const options = (label: string) =>
-  [...(control(label) as HTMLSelectElement).options].map((option) => option.textContent)
+/** What a choice field offers once it has the focus, before anything is typed. */
+function options(label: string): string[] {
+  act(() => control(label).focus())
+  return shownOptions().map(optionText)
+}
 
 describe('ProjectPage', () => {
   it('projectPageCreatesAProjectTest', async () => {
@@ -273,8 +274,8 @@ describe('ProjectPage', () => {
 
     await type('Name', 'Umbau Showroom')
     await pickCustomer('huber', 'Bäckerei Huber AG')
-    await choose('Kontaktperson', '21')
-    await choose('Verantwortlich', '31')
+    await choose('Kontaktperson', 'Eva Huber', 'eva')
+    await choose('Verantwortlich', 'Anna Meier', 'anna')
     await type('Start', '2026-03-02')
     await save()
 
@@ -323,10 +324,10 @@ describe('ProjectPage', () => {
     await render('/projekte/neu')
 
     await pickCustomer('huber', 'Bäckerei Huber AG')
-    await choose('Kontaktperson', '21')
+    await choose('Kontaktperson', 'Eva Huber', 'eva')
     await pickCustomer('keller', 'Keller GmbH')
 
-    expect((control('Kontaktperson') as HTMLSelectElement).value).toBe('')
+    expect((control('Kontaktperson') as HTMLInputElement).value).toBe('Keine')
     expect(text()).toContain('Bei diesem Kunden ist keine Kontaktperson erfasst.')
   })
 
@@ -360,7 +361,8 @@ describe('ProjectPage', () => {
     expect(text()).toContain('Offen')
     expect((control('Name') as HTMLInputElement).value).toBe('Umbau Showroom')
     expect((control('Kunde') as HTMLInputElement).value).toBe('Bäckerei Huber AG')
-    expect((control('Kontaktperson') as HTMLSelectElement).value).toBe('21')
+    expect((control('Kontaktperson') as HTMLInputElement).value).toBe('Eva Huber')
+    expect((control('Verantwortlich') as HTMLInputElement).value).toBe('Beat Keller (deaktiviert)')
   })
 
   it('projectPageKeepsADeactivatedResponsibleTheProjectNamesTest', async () => {
@@ -378,6 +380,26 @@ describe('ProjectPage', () => {
     await render('/projekte/neu')
 
     expect(options('Verantwortlich')).toEqual(['Noch niemand', 'Anna Meier'])
+  })
+
+  /** Without a customer there is nobody to talk to, so the field waits for one. */
+  it('projectPageWaitsForTheCustomerBeforeTheContactTest', async () => {
+    await render('/projekte/neu')
+
+    expect((control('Kontaktperson') as HTMLInputElement).disabled).toBe(true)
+    expect(text()).toContain('Zuerst einen Kunden wählen.')
+  })
+
+  /** «Noch niemand» is a choice of its own and takes the responsible person away (#115). */
+  it('projectPageTakesTheResponsibleAwayTest', async () => {
+    await render('/projekte/5')
+
+    await choose('Verantwortlich', 'Noch niemand', 'noch')
+    await save()
+
+    expect(written).toHaveLength(1)
+    expect(written[0].body.responsibleUserId).toBeNull()
+    expect(written[0].body.contactPersonId).toBe(21)
   })
 
   it('projectPageAsksBeforeLeavingWithChangesTest', async () => {

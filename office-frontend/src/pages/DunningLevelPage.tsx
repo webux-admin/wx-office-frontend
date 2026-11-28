@@ -8,7 +8,6 @@ import { Dialog } from '../components/Dialog'
 import { EmptyState, ErrorNotice } from '../components/Notice'
 import { PageHeader } from '../components/PageHeader'
 import { Panel } from '../components/Panel'
-import { SelectField } from '../components/SelectField'
 import { TextField } from '../components/TextField'
 import { useAuth } from '../auth/useAuth'
 import { RequireTenant } from '../layout/RequireTenant'
@@ -27,6 +26,7 @@ import {
   type DunningLevelBody,
 } from '../lib/dunning'
 import { formatAmount } from '../lib/format'
+import { CodeChoiceField } from '../masterdata/CodeChoiceField'
 import { useMasterDataList } from '../masterdata/useMasterData'
 import type { DunningLevel } from '../lib/types'
 
@@ -77,8 +77,10 @@ function Levels({ tenantId }: { tenantId: number }) {
   })
 
   // The catalogue carries the name of a level. Only the values that may still be chosen:
-  // a new level must not be named by something the tenant deactivated.
+  // a new level must not be named by something the tenant deactivated. A level is named by the
+  // id of its value, not by its code, so the id stands in for the code of the field.
   const types = useMasterDataList(tenantId, 'dunning-types')
+  const typeEntries = (types.data ?? []).map((entry) => ({ ...entry, code: String(entry.id) }))
 
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: dunningLevelsKey(tenantId) })
@@ -323,18 +325,15 @@ function Levels({ tenantId }: { tenantId: number }) {
         }
       >
         <div className="grid gap-4">
-          <SelectField
+          {/* A level named by a value deactivated since keeps it, offered last. */}
+          <CodeChoiceField
             label="Bezeichnung"
+            entries={typeEntries}
             value={form.dunningTypeId}
-            onChange={(event) => setForm({ ...form, dunningTypeId: event.target.value })}
+            storedLabel={editing?.dunningTypeName}
+            onChange={(dunningTypeId) => setForm((current) => ({ ...current, dunningTypeId }))}
             tooltip="Aus der Liste «Mahnarten». Der gedruckte Titel je Sprache steht bei den Mahntexten."
-          >
-            {(types.data ?? []).map((entry) => (
-              <option key={entry.id} value={entry.id}>
-                {entry.name}
-              </option>
-            ))}
-          </SelectField>
+          />
 
           <div className="grid gap-4 sm:grid-cols-3">
             <TextField

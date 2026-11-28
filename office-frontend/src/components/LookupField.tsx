@@ -12,6 +12,7 @@ import {
 import { createPortal } from 'react-dom'
 import { matchParts } from '../lib/highlight'
 import { nextIndex } from '../lib/keyboardList'
+import { noteInput } from './noteInput'
 import { Spinner } from './Spinner'
 import { TextField } from './TextField'
 import { useDebouncedValue } from './useDebouncedValue'
@@ -59,6 +60,11 @@ export function LookupField<T>({
   disabled = false,
   inputRef,
   maxLength = 200,
+  required,
+  locked,
+  labelHidden,
+  hint,
+  className,
 }: {
   label: string
   /** What stands in the field, held by the caller. */
@@ -92,6 +98,15 @@ export function LookupField<T>({
   inputRef?: Ref<HTMLInputElement>
   /** As wide as the columns searched over; nothing longer can match. */
   maxLength?: number
+  /** Marks the field as one that must be filled, as on every field. */
+  required?: boolean
+  /** Shows a lock next to the label, with this sentence behind it. */
+  locked?: string
+  /** Keeps the label for a screen reader only, for a field in a row of a table. */
+  labelHidden?: boolean
+  /** A line under the field that is not an error. */
+  hint?: ReactNode
+  className?: string
 }) {
   const listId = useId()
   const [open, setOpen] = useState(false)
@@ -139,6 +154,7 @@ export function LookupField<T>({
     setOpen(false)
     setMarked(-1)
     onChoose(hit)
+    noteInput(box.current)
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -172,7 +188,7 @@ export function LookupField<T>({
   return (
     <div
       ref={box}
-      className="relative"
+      className={`relative ${className ?? ''}`}
       onBlur={(event) => {
         if (!box.current?.contains(event.relatedTarget)) setOpen(false)
       }}
@@ -180,6 +196,10 @@ export function LookupField<T>({
       <TextField
         ref={inputRef}
         label={label}
+        required={required}
+        locked={locked}
+        labelHidden={labelHidden}
+        hint={hint}
         value={term}
         onChange={(event) => {
           onTerm(event.target.value)

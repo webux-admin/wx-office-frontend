@@ -24,7 +24,7 @@ import {
   saveDunningSettings,
 } from '../lib/dunning'
 import type { DunningGrouping, DunningSettings, FeeBooking, FeeVatMode } from '../lib/types'
-import { AccountSelect } from './accounting/AccountSelect'
+import { AccountField } from './accounting/AccountField'
 
 /** Where the mask goes back to: the list of the Belege, which is where the dunning starts too. */
 const BACK = { to: '/', label: 'Übersicht' }
@@ -271,7 +271,7 @@ function SettingsMask({ tenantId, stored }: { tenantId: number; stored: DunningS
 
               <div className="sm:col-span-2">
                 {picksFromTheChart ? (
-                  <AccountSelect
+                  <AccountField
                     label="Ertragskonto der Gebühr"
                     tenantId={tenantId}
                     value={form.feeRevenueAccountNo}

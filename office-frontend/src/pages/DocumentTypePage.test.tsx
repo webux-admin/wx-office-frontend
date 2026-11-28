@@ -5,7 +5,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthState } from '../auth/authContext'
-import type { DocumentType } from '../lib/types'
+import { chooseOption } from '../components/choiceTesting'
+import type { DocumentType, PrintLayout, StockLocation } from '../lib/types'
 import { DocumentTypePage } from './DocumentTypePage'
 
 // React refuses to run act() without this flag; jsdom has no bundler that would set it.
@@ -56,7 +57,23 @@ const DELIVERY_NOTE: DocumentType = {
 let container: HTMLDivElement
 let root: Root
 let stored: DocumentType
-let sent: { url: string; method: string }[]
+let sent: { url: string; method: string; body: unknown }[]
+/** The stores of the tenant; none unless a test gives some. */
+let locations: StockLocation[]
+/** The forms of the tenant; none unless a test gives some. */
+let layouts: PrintLayout[]
+
+const TWO_STORES: StockLocation[] = [
+  { id: 1, code: 'HAUPT', name: 'Hauptlager', active: true },
+  { id: 2, code: 'AUSSEN', name: 'Aussenlager', active: true },
+]
+
+/** A form, with only what the mask reads spelled out. */
+function layout(fields: Partial<PrintLayout> & { id: number; name: string }): PrintLayout {
+  return { code: `F${fields.id}`, system: false, active: true, designed: true, ...fields }
+}
+
+const FORMS = [layout({ id: 12, name: 'Lieferschein A4' }), layout({ id: 13, name: 'Ohne Preise' })]
 
 function json(body: unknown) {
   return Promise.resolve(
@@ -72,14 +89,22 @@ function answer(url: string) {
   if (/\/document-types\/\d+$/.test(url)) return json(stored)
   if (url.includes('/document-types')) return json([stored])
   if (url.includes('/products')) return json({ content: [], totalElements: 0 })
+  if (url.includes('/inventory/locations')) return json(locations)
+  if (url.includes('/print-layouts')) return json(layouts)
   return json([])
 }
 
 beforeEach(() => {
   stored = DELIVERY_NOTE
   sent = []
+  locations = []
+  layouts = []
   vi.stubGlobal('fetch', (url: string, options?: RequestInit) => {
-    sent.push({ url, method: options?.method ?? 'GET' })
+    sent.push({
+      url,
+      method: options?.method ?? 'GET',
+      body: options?.body === undefined ? undefined : JSON.parse(String(options.body)),
+    })
     return answer(url)
   })
   container = document.createElement('div')
@@ -132,6 +157,18 @@ function buttonNamed(name: string): HTMLButtonElement {
   return found
 }
 
+/** The inputs a caption names, in the order they stand: the copies repeat their captions. */
+function fieldsNamed(label: string): HTMLInputElement[] {
+  return [...document.body.querySelectorAll('label')]
+    .filter((candidate) => candidate.textContent?.trim() === label)
+    .map((candidate) => document.getElementById(candidate.htmlFor) as HTMLInputElement)
+}
+
+/** The body of the save, which replaces the kind of document as a whole. */
+function saved(): Record<string, unknown> | undefined {
+  return sent.find((request) => request.method === 'PUT')?.body as Record<string, unknown> | undefined
+}
+
 async function click(element: HTMLElement) {
   await act(async () => {
     element.dispatchEvent(new MouseEvent('click', { bubbles: true }))
@@ -165,6 +202,39 @@ describe('DocumentTypePage', () => {
     expect(text()).not.toContain('Drucker')
     expect(text()).not.toContain('Schacht')
     expect(sent.some((request) => request.url.includes('/printers'))).toBe(false)
+  })
+
+  /** The store is searched among the active ones and saved by its id. */
+  it('documentTypePageSavesTheStoreChosenTest', async () => {
+    stored = { ...DELIVERY_NOTE, stockEffect: 'ISSUE' }
+    locations = TWO_STORES
+    await render('/belegarten/7')
+
+    const [store] = fieldsNamed('Lagerort')
+    expect(store.value).toBe('Standard-Lagerort')
+    await chooseOption(store, 'AUSSEN · Aussenlager', 'Aussen')
+    await click(buttonNamed('Speichern'))
+
+    expect(saved()?.stockLocationId).toBe(2)
+  })
+
+  /** A copy gets a form of its own through the search; «Wie der Beleg» leaves it out. */
+  it('documentTypePageSavesTheFormOfACopyTest', async () => {
+    layouts = FORMS
+    await render('/belegarten/7')
+    await click(buttonNamed('Druck'))
+
+    // The form of the kind first, then one field per copy.
+    const [, original, storeCopy] = fieldsNamed('Druckvorlage')
+    expect(original.value).toBe('Wie der Beleg')
+    await chooseOption(storeCopy, 'Ohne Preise', 'Preise')
+    await click(buttonNamed('Speichern'))
+
+    const copies = saved()?.copies as { label: string; documentLayoutId?: number }[]
+    expect(copies.map((copy) => [copy.label, copy.documentLayoutId])).toEqual([
+      ['Original', undefined],
+      ['Lager', 13],
+    ])
   })
 
   it('documentTypePageAsksBeforeDeactivatingTest', async () => {

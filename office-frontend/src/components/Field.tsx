@@ -21,6 +21,11 @@ export type FieldExtras = {
    * once the record exists, so nobody wonders why the field does not take input.
    */
   locked?: string
+  /**
+   * Keeps the label for a screen reader only, for a field in a row of a table whose column head
+   * already names it.
+   */
+  labelHidden?: boolean
 }
 
 type FieldProps = FieldExtras & {
@@ -71,6 +76,7 @@ export function Field({
   error,
   tooltip,
   locked,
+  labelHidden = false,
   className = '',
   children,
 }: FieldProps) {
@@ -79,7 +85,7 @@ export function Field({
 
   return (
     <div className={className}>
-      <div className="mb-1.5 flex items-center gap-1">
+      <div className={labelHidden ? 'sr-only' : 'mb-1.5 flex items-center gap-1'}>
         <label
           id={labelId}
           htmlFor={htmlFor}

@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '../../components/Button'
+import { ChoiceField } from '../../components/ChoiceField'
 import { ErrorNotice, LoadingBlock } from '../../components/Notice'
 import { Panel } from '../../components/Panel'
-import { SelectField } from '../../components/SelectField'
 import { api } from '../../lib/api'
+import type { Choice } from '../../lib/choices'
 import type { DocumentType, PartnerDocumentType } from '../../lib/types'
 import { useCatalogueLabel } from '../../masterdata/useMasterData'
 import { TextField } from '../../components/TextField'
@@ -198,30 +199,35 @@ function AssignmentPanel({
               (type.active || `${type.id}` === row.documentTypeId),
           )
           const fallback = defaultNameOf(types, row.category) ?? 'keine'
+          const followsDefault = `Standardbelegart (${fallback})`
+          // The default of the step first and quiet, then the kinds of the category; a
+          // deactivated kind only where this customer still carries it.
+          const choices: Choice[] = [
+            { value: '', label: followsDefault, quiet: true },
+            ...alternatives.map((type) => ({
+              value: `${type.id}`,
+              label: `${type.code} · ${type.name}${type.active ? '' : ' (deaktiviert)'}`,
+              quiet: !type.active,
+            })),
+          ]
           return (
             <div
               key={row.category}
               className="grid items-start gap-3 border-b border-line-subtle pb-3 last:border-b-0 last:pb-0 sm:grid-cols-[minmax(0,2fr)_repeat(auto-fit,minmax(6rem,1fr))]"
             >
-              <SelectField
+              <ChoiceField
                 label={categoryLabel(row.category)}
+                choices={choices}
                 value={row.documentTypeId}
+                onChoose={(documentTypeId) => replace(row.category, documentTypeId)}
+                placeholder={followsDefault}
                 disabled={!mayWrite}
-                onChange={(event) => replace(row.category, event.target.value)}
                 tooltip={
                   row.documentTypeId === ''
                     ? `Es gilt die Standardbelegart: ${fallback}. Wird sie verschoben, folgt dieser Kunde mit.`
                     : 'Fest für diesen Kunden. Eine spätere Änderung der Standardbelegart lässt ihn unberührt.'
                 }
-              >
-                <option value="">Standardbelegart ({fallback})</option>
-                {alternatives.map((type) => (
-                  <option key={type.id} value={type.id}>
-                    {type.code} · {type.name}
-                    {type.active ? '' : ' (deaktiviert)'}
-                  </option>
-                ))}
-              </SelectField>
+              />
 
               {row.copies.length === 0 ? (
                 <p className="self-center text-small text-text-tertiary sm:col-span-2">

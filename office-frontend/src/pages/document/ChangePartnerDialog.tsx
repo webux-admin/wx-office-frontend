@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { AlertTriangle } from 'lucide-react'
 import { Button } from '../../components/Button'
 import { CheckboxField } from '../../components/CheckboxField'
@@ -9,9 +9,10 @@ import { SelectField } from '../../components/SelectField'
 import { TextField } from '../../components/TextField'
 import { api } from '../../lib/api'
 import { parseDecimal } from '../../lib/format'
-import { listQuery, PICKER_SIZE } from '../../lib/paging'
-import type { CopyPriceMode, Page, Partner, SalesDocument } from '../../lib/types'
+import type { CopyPriceMode, Partner, SalesDocument } from '../../lib/types'
 import { freeLineWarning, type UpdateHeaderRequest } from './headerForm'
+import { PartnerQuickSearch } from './PartnerQuickSearch'
+import { partnerCustomerSource, partnerLabel } from './partnerSearch'
 
 type ChangePartnerDialogProps = {
   tenantId: number
@@ -42,6 +43,9 @@ type ChangePartnerDialogProps = {
  * <p>Positions written by hand cannot be re-priced: there is no catalogue entry behind them.
  * They are named by their line number before the change is sent, because after it nothing on
  * screen says which lines were left alone.
+ *
+ * <p>The customer is searched on the server, like on a new document: a list of the first two
+ * hundred would not hold the one being looked for (frontend ADR-0097).
  */
 export function ChangePartnerDialog({
   tenantId,
@@ -51,23 +55,13 @@ export function ChangePartnerDialog({
   document,
   onChanged,
 }: ChangePartnerDialogProps) {
-  const [partnerId, setPartnerId] = useState('')
+  const [partnerTerm, setPartnerTerm] = useState('')
+  const [chosen, setChosen] = useState<Partner | undefined>(undefined)
   const [priceMode, setPriceMode] = useState<CopyPriceMode>('RECALCULATE')
   const [takeCurrency, setTakeCurrency] = useState(true)
   const [exchangeRate, setExchangeRate] = useState('')
   const [exchangeRateDate, setExchangeRateDate] = useState('')
 
-  // A picker wants every entry, not a page, so it asks for the largest page the server
-  // allows. Beyond that a dropdown is the wrong control anyway and this needs a type-ahead.
-  const query = listQuery({ role: 'customer', activeOnly: true, size: PICKER_SIZE })
-  const partners = useQuery({
-    queryKey: ['partners', tenantId, query],
-    queryFn: () => api.get<Page<Partner>>(`/api/tenants/${tenantId}/partners?${query}`),
-    enabled: open,
-  })
-
-  const customers = partners.data?.content ?? []
-  const chosen = customers.find((partner) => String(partner.id) === partnerId)
   const otherCurrency =
     chosen?.currency !== undefined && chosen.currency !== document.currency
       ? chosen.currency
@@ -88,21 +82,23 @@ export function ChangePartnerDialog({
   }
 
   const reset = () => {
-    setPartnerId('')
+    setPartnerTerm('')
+    setChosen(undefined)
     defaults()
   }
 
   // Every decision below belongs to the customer it was taken for. Picking another one
   // starts them over rather than carrying "keep the amounts" across to somebody else.
-  const chooseCustomer = (id: string) => {
-    setPartnerId(id)
+  const chooseCustomer = (partner: Partner) => {
+    setChosen(partner)
+    setPartnerTerm(partnerLabel(partner))
     defaults()
   }
 
   const change = useMutation({
-    mutationFn: () => {
+    mutationFn: (partner: Partner) => {
       const payload: UpdateHeaderRequest = {
-        partnerId: Number(partnerId),
+        partnerId: partner.id,
         currencyCode: currencyChanges ? otherCurrency : undefined,
         exchangeRate: needsRate && rate !== null ? rate : undefined,
         exchangeRateDate: needsRate && exchangeRateDate !== '' ? exchangeRateDate : undefined,
@@ -138,9 +134,11 @@ export function ChangePartnerDialog({
             Abbrechen
           </Button>
           <Button
-            onClick={() => change.mutate()}
+            onClick={() => {
+              if (chosen !== undefined) change.mutate(chosen)
+            }}
             busy={change.isPending}
-            disabled={partnerId === '' || rateMissing}
+            disabled={chosen === undefined || rateMissing}
           >
             Wechseln
           </Button>
@@ -148,29 +146,19 @@ export function ChangePartnerDialog({
       }
     >
       <div className="grid gap-4">
-        <SelectField
-          label="Kunde"
-          value={partnerId}
-          onChange={(event) => chooseCustomer(event.target.value)}
-          disabled={partners.isPending}
-          hint={
-            partners.isPending
-              ? 'Kunden werden geladen ...'
-              : partners.isSuccess && customers.length === 0
-                ? 'Es gibt keinen aktiven Kunden, auf den gewechselt werden könnte.'
-                : undefined
-          }
-        >
-          <option value="">Bitte wählen</option>
-          {customers.map((partner) => (
-            <option key={partner.id} value={partner.id}>
-              {partner.partnerNumber ? `${partner.partnerNumber} · ` : ''}
-              {partner.name}
-            </option>
-          ))}
-        </SelectField>
-
-        {partners.error !== null && <ErrorNotice error={partners.error} />}
+        <PartnerQuickSearch
+          source={partnerCustomerSource(tenantId)}
+          term={partnerTerm}
+          onTerm={(term) => {
+            setPartnerTerm(term)
+            // Typing gives up the customer that was taken over, and the decisions with them.
+            setChosen(undefined)
+          }}
+          chosen={chosen !== undefined}
+          onChoose={chooseCustomer}
+          chosenHint="Tippen sucht einen anderen Kunden."
+          emptyHint="Es gibt keinen aktiven Kunden, auf den gewechselt werden könnte."
+        />
 
         {otherCurrency !== undefined && (
           <CheckboxField

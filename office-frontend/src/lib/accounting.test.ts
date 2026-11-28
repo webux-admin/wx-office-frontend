@@ -18,6 +18,8 @@ import {
   switchedOffSentence,
   unpostedBankSentence,
   unpostedDocumentsSentence,
+  accountLabel,
+  accountSearchQuery,
 } from './accounting'
 import {
   ACCOUNTING_MODULE,
@@ -2527,5 +2529,25 @@ describe('the catch-up run', () => {
     expect(JSON.parse(String(calls[1].init?.body))).toEqual({
       sources: [{ sourceKind: 'DOCUMENT', sourceId: 31 }],
     })
+  })
+})
+
+describe('accountSearchQuery', () => {
+  /** Twenty active accounts a hand posting may touch, by number, of the kind asked for. */
+  it('accountSearchQueryTest', () => {
+    expect(accountSearchQuery('32', 'REVENUE')).toBe(
+      'q=32&accountType=REVENUE&activeOnly=true&postable=true&size=20&sort=accountNumber%2Casc',
+    )
+  })
+
+  /** Every kind names none, and an empty term asks for the first accounts of the chart. */
+  it('accountSearchQueryForEveryKindTest', () => {
+    expect(accountSearchQuery('', 'ALL')).toBe('activeOnly=true&postable=true&size=20&sort=accountNumber%2Casc')
+  })
+})
+
+describe('accountLabel', () => {
+  it('accountLabelTest', () => {
+    expect(accountLabel({ accountNumber: '3200', name: 'Warenertrag' })).toBe('3200 · Warenertrag')
   })
 })

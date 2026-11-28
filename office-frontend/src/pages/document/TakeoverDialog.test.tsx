@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthState } from '../../auth/authContext'
+import { chooseOption } from '../../components/choiceTesting'
 import { SALES_DOCUMENT_KINDS } from '../../lib/salesDocument'
 import type {
   DocumentType,
@@ -31,6 +32,17 @@ const TYPES: DocumentType[] = [
     predecessorTypeIds: [2],
   } as DocumentType,
 ]
+
+/** A second kind that takes over from an Auftrag, so the dialog asks which one is meant. */
+const PARTIAL: DocumentType = {
+  id: 11,
+  code: 'TLS',
+  category: 'DELIVERY_NOTE',
+  name: 'Teillieferschein',
+  numberPrefix: 'TL',
+  active: true,
+  predecessorTypeIds: [2],
+} as DocumentType
 
 /** An Auftrag with something left, and one that is done. */
 const CANDIDATES: PredecessorCandidate[] = [
@@ -87,11 +99,15 @@ const OPEN_LINES: OpenLineQuantity[] = [
 let container: HTMLDivElement
 let root: Root
 let posted: { url: string; body: unknown }[]
+/** Every address the dialog read. */
+let read: string[]
 
 function stubFetch() {
   posted = []
+  read = []
   vi.stubGlobal('fetch', (url: string, options?: RequestInit) => {
     const method = options?.method ?? 'GET'
+    if (method === 'GET') read.push(url)
     if (method === 'POST') {
       posted.push({ url, body: JSON.parse(String(options?.body)) })
       return json({ id: 99 } as SalesDocument)
@@ -148,7 +164,7 @@ async function settle() {
   }
 }
 
-async function render(): Promise<{ created: SalesDocument[] }> {
+async function render(types: DocumentType[] = TYPES): Promise<{ created: SalesDocument[] }> {
   const created: SalesDocument[] = []
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
 
@@ -161,7 +177,7 @@ async function render(): Promise<{ created: SalesDocument[] }> {
             kind={KIND}
             open
             onClose={() => undefined}
-            documentTypes={TYPES}
+            documentTypes={types}
             onCreated={(answer) => created.push(answer)}
           />
         </AuthContext.Provider>
@@ -184,6 +200,16 @@ async function pick(documentNumber: string) {
   if (!row) throw new Error(`Keine Zeile für ${documentNumber}`)
   act(() => row.click())
   await settle()
+}
+
+/** The control belonging to a caption, found the way a person finds it: by its label. */
+function byLabel(label: string): HTMLInputElement {
+  const found = [...document.querySelectorAll('label')].find(
+    (candidate) => candidate.textContent?.trim() === label,
+  )
+  const control = found?.htmlFor ? document.getElementById(found.htmlFor) : null
+  if (!control) throw new Error(`Kein Feld mit der Beschriftung "${label}"`)
+  return control as HTMLInputElement
 }
 
 function buttonNamed(label: string): HTMLButtonElement {
@@ -241,5 +267,26 @@ describe('TakeoverDialog', () => {
     expect(posted).toHaveLength(1)
     expect(posted[0].body).toEqual({ documentTypeId: 10, sourceId: 42 })
     expect(created).toHaveLength(1)
+  })
+
+  /** With two kinds, the one searched and taken decides the candidates and the new document. */
+  it('takesOverIntoTheKindChosenTest', async () => {
+    await render([...TYPES, PARTIAL])
+
+    await chooseOption(byLabel('Belegart'), 'Teillieferschein TLS', 'Teil')
+    await settle()
+    await pick('AU-2026-0001')
+    act(() => buttonNamed('Übernehmen').click())
+    await settle()
+
+    expect(read.some((url) => url.includes('/predecessors?documentTypeId=11'))).toBe(true)
+    expect(posted[0].body).toEqual({ documentTypeId: 11, sourceId: 42 })
+  })
+
+  /** With one kind there is nothing to choose, so the field stays away. */
+  it('asksForNoKindWithASingleOneTest', async () => {
+    await render()
+
+    expect(() => byLabel('Belegart')).toThrow()
   })
 })

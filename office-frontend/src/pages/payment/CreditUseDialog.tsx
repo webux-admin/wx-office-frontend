@@ -18,7 +18,7 @@ import type { CreditUseReason, CustomerCredit } from '../../lib/types'
 import { ACCOUNTING_MODULE, ACCOUNTING_RIGHTS } from '../../lib/accounting'
 import { useRunsModule } from '../../lib/modules'
 import { useAuth } from '../../auth/useAuth'
-import { AccountSelect } from '../accounting/AccountSelect'
+import { AccountField } from '../accounting/AccountField'
 import {
   MAX_IBAN_LENGTH,
   MAX_NOTE_LENGTH,
@@ -167,7 +167,7 @@ export function CreditUseDialog({
             account to name. The IBAN above is a different fact: it says where the money went,
             this says out of which of the tenant's own accounts (backend ADR-0128). */}
         {isRefund && booksHere && (
-          <AccountSelect
+          <AccountField
             label="Geldkonto"
             tenantId={tenantId}
             accountType="ASSET"

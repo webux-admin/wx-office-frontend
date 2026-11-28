@@ -3,6 +3,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { chooseOption, optionText, shownOptions } from '../../components/choiceTesting'
 import { AuthContext, type AuthState } from '../../auth/authContext'
 import type { DocumentLine, SalesDocument, StockLocation } from '../../lib/types'
 import { DocumentHeaderPanel } from './DocumentHeaderPanel'
@@ -209,12 +210,9 @@ function type(control: HTMLInputElement, value: string) {
   })
 }
 
-function choose(control: HTMLSelectElement, value: string) {
-  const setValue = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set
-  setValue?.call(control, value)
-  act(() => {
-    control.dispatchEvent(new Event('change', { bubbles: true }))
-  })
+/** Opens a search field the way a user does: the focus shows its whole list. */
+async function open(control: HTMLInputElement) {
+  await act(async () => control.focus())
 }
 
 function apply(): HTMLButtonElement {
@@ -250,7 +248,7 @@ describe('DocumentHeaderPanel', () => {
   it('orderHeaderKeepsThePricesOnACurrencyChangeTest', async () => {
     await render(draft())
 
-    choose(byLabel<HTMLSelectElement>('Währung'), 'EUR')
+    await chooseOption(byLabel<HTMLInputElement>('Währung'), 'Euro')
     act(() => apply().click())
     await settle()
 
@@ -262,7 +260,7 @@ describe('DocumentHeaderPanel', () => {
   it('orderHeaderSaysTheAmountsAreConvertedTest', async () => {
     await render(draft())
 
-    choose(byLabel<HTMLSelectElement>('Währung'), 'EUR')
+    await chooseOption(byLabel<HTMLInputElement>('Währung'), 'Euro')
 
     expect(text()).toMatch(/wechselt von CHF auf EUR/)
     expect(text()).toMatch(/umgerechnet/)
@@ -271,17 +269,17 @@ describe('DocumentHeaderPanel', () => {
   it('orderHeaderDoesNotCallACurrencyChangeAMistakeTest', async () => {
     await render(draft())
 
-    choose(byLabel<HTMLSelectElement>('Währung'), 'EUR')
+    await chooseOption(byLabel<HTMLInputElement>('Währung'), 'Euro')
 
     // A changed currency is allowed and saveable, so nothing may be marked as wrong.
-    expect(byLabel<HTMLSelectElement>('Währung').getAttribute('aria-invalid')).toBeNull()
+    expect(byLabel<HTMLInputElement>('Währung').getAttribute('aria-invalid')).toBeNull()
     expect(apply().disabled).toBe(false)
   })
 
   it('orderHeaderSaysHandWrittenLinesAreConvertedTooTest', async () => {
     await render(draft(MIXED_LINES))
 
-    choose(byLabel<HTMLSelectElement>('Währung'), 'EUR')
+    await chooseOption(byLabel<HTMLInputElement>('Währung'), 'Euro')
 
     expect(text()).toMatch(/auch die von Hand geschriebenen/)
     expect(writes()).toHaveLength(0)
@@ -325,7 +323,7 @@ describe('DocumentHeaderPanel', () => {
       ),
     ).toBe(false)
     expect(byLabel<HTMLInputElement>('Belegdatum').disabled).toBe(true)
-    expect(byLabel<HTMLSelectElement>('Währung').disabled).toBe(true)
+    expect(byLabel<HTMLInputElement>('Währung').disabled).toBe(true)
   })
 
   it('offerHeaderShowsTheValidUntilFieldTest', async () => {
@@ -430,7 +428,8 @@ describe('Lagerort', () => {
 
     await render(delivering())
 
-    expect(byLabel<HTMLSelectElement>('Lagerort').value).toBe('')
+    // Nothing of its own chosen: the field reads the fallback of the kind of document.
+    expect(byLabel<HTMLInputElement>('Lagerort').value).toBe('Vorgabe der Belegart (Hauptlager)')
   })
 
   it('stockLocationFieldHiddenWithoutAStockEffectTest', async () => {
@@ -448,8 +447,13 @@ describe('Lagerort', () => {
     locations = TWO_STORES
 
     await render(delivering())
+    await open(byLabel<HTMLInputElement>('Lagerort'))
 
-    expect(text()).toContain('Vorgabe der Belegart (Hauptlager)')
+    expect(shownOptions().map(optionText)).toEqual([
+      'Vorgabe der Belegart (Hauptlager)',
+      'HAUPT · Hauptlager',
+      'AUSSEN · Aussenlager',
+    ])
   })
 
   it('stockLocationEmptyOptionWithoutAFallbackNameTest', async () => {
@@ -458,9 +462,10 @@ describe('Lagerort', () => {
     locations = TWO_STORES
 
     await render(delivering({ stockLocationId: 2, stockLocationName: 'Aussenlager' }))
+    await open(byLabel<HTMLInputElement>('Lagerort'))
 
-    expect(text()).toContain('Vorgabe der Belegart')
-    expect(text()).not.toContain('Vorgabe der Belegart (')
+    const fallback = shownOptions().map(optionText)[0]
+    expect(fallback).toBe('Vorgabe der Belegart')
   })
 
   it('stockLocationOnAnIssuedDocumentIsTextTest', async () => {
@@ -476,7 +481,7 @@ describe('Lagerort', () => {
     locations = TWO_STORES
     await render(delivering())
 
-    choose(byLabel<HTMLSelectElement>('Lagerort'), '2')
+    await chooseOption(byLabel<HTMLInputElement>('Lagerort'), 'AUSSEN · Aussenlager', 'Aussen')
     act(() => apply().click())
     await settle()
 
@@ -489,7 +494,7 @@ describe('Lagerort', () => {
     locations = TWO_STORES
     await render(delivering({ stockLocationId: 2, stockLocationName: 'Aussenlager' }))
 
-    choose(byLabel<HTMLSelectElement>('Lagerort'), '')
+    await chooseOption(byLabel<HTMLInputElement>('Lagerort'), 'Vorgabe der Belegart', 'Vorgabe')
     act(() => apply().click())
     await settle()
 

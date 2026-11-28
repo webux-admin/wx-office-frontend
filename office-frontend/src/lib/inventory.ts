@@ -1,3 +1,4 @@
+import type { Choice } from './choices'
 import { formatDate, formatDateTime, formatQuantity, isCompleteIsoDate } from './format'
 import { emptyPage } from './paging'
 import type {
@@ -336,6 +337,28 @@ export function showsLocationChoice(locations: StockLocation[] | undefined): boo
 export function stockLocationLabel(location: StockLocation | undefined): string {
   if (location === undefined) return ''
   return `${location.code} · ${location.name}`
+}
+
+/**
+ * The locations as the choices of a search field, each named the way one line names it.
+ *
+ * <p>A search rather than a dropdown, because a tenant adds locations without an upper bound
+ * (frontend ADR-0097).
+ *
+ * @param locations the active locations, in the order the tenant put them in
+ * @param allLabel the text of the quiet choice that stands for every location, such as «Alle»;
+ *   absent for a field that always names one
+ * @returns that choice first, then one per location with its id as the value
+ */
+export function stockLocationChoices(
+  locations: readonly StockLocation[],
+  allLabel?: string,
+): Choice[] {
+  const choices = locations.map((location) => ({
+    value: `${location.id}`,
+    label: stockLocationLabel(location),
+  }))
+  return allLabel === undefined ? choices : [{ value: '', label: allLabel, quiet: true }, ...choices]
 }
 
 /**

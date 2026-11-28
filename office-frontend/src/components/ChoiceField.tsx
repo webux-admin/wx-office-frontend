@@ -1,9 +1,11 @@
 import { Check, Search } from 'lucide-react'
-import { useId, useRef, useState, type KeyboardEvent } from 'react'
+import { useId, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import { createPortal } from 'react-dom'
 import { choicesMatching, type Choice } from '../lib/choices'
 import { nextIndex } from '../lib/keyboardList'
+import type { FieldExtras } from './Field'
 import { MarkedText } from './LookupField'
+import { noteInput } from './noteInput'
 import { TextField } from './TextField'
 import { useFloatingList } from './useFloatingList'
 
@@ -17,11 +19,17 @@ import { useFloatingList } from './useFloatingList'
  * take a choice, and Escape shuts the list without a change — marked as handled, so a dialog or
  * mask around does not read it as «cancel». Leaving the field gives the typing up.
  *
+ * <p>Taking the choice that stands already hands nothing over, as a select fires no change.
+ *
  * <p>Without `value` the field is a way to add: it stays empty, and every choice is handed over,
  * for a list of several chosen values shown beside it, such as people as chips.
  *
  * <p>The list floats over the page like the one of `LookupField`, so a dialog that scrolls its
  * body does not cut it off (frontend ADR-0088).
+ *
+ * <p>In a form it stands where a dropdown stood: required, an error, a lock and a hint work as on
+ * every field, and a value that may stay empty gets a quiet choice of its own, such as «Keine»
+ * (frontend ADR-0097).
  *
  * @param value the value of the chosen choice; absent for a field that adds
  * @param placeholder what the empty field says, for example «Alle Projekte»
@@ -36,16 +44,28 @@ export function ChoiceField({
   emptyText = 'Keine Auswahl vorhanden.',
   tooltip,
   disabled = false,
+  required,
+  error,
+  locked,
+  labelHidden,
+  invalid,
+  hint,
+  inputRef,
   className,
-}: {
+}: FieldExtras & {
   label: string
   choices: readonly Choice[]
   value?: string
   onChoose: (value: string) => void
   placeholder?: string
   emptyText?: string
-  tooltip?: string
   disabled?: boolean
+  /** Marks the field as wrong without a message of its own. */
+  invalid?: boolean
+  /** A line under the field that is not an error. */
+  hint?: ReactNode
+  /** Lets the mask put the focus here. */
+  inputRef?: Ref<HTMLInputElement>
   className?: string
 }) {
   const listId = useId()
@@ -69,7 +89,11 @@ export function ChoiceField({
 
   const take = (choice: Choice) => {
     close()
+    // The value that stands already is no change, as a select fires none: a mask that asks
+    // before it drops something, or resets what was typed for the value, must not.
+    if (value !== undefined && choice.value === value) return
     onChoose(choice.value)
+    noteInput(box.current)
   }
 
   const openAt = () => {
@@ -119,7 +143,14 @@ export function ChoiceField({
       }}
     >
       <TextField
+        ref={inputRef}
         label={label}
+        required={required}
+        error={error}
+        locked={locked}
+        labelHidden={labelHidden}
+        invalid={invalid}
+        hint={hint}
         value={term ?? chosen?.label ?? ''}
         onChange={(event) => {
           setTerm(event.target.value)

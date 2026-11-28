@@ -11,7 +11,7 @@ import type {
  * One printed copy of this kind of document while it is being entered.
  *
  * <p>No position: it is the place in the list, and keeping it in two places invites the two to
- * disagree. The numbers are strings, because that is what an input and a `<select>` hold.
+ * disagree. The numbers are strings, because that is what an input and a choice field hold.
  */
 export type CopyRow = {
   label: string
@@ -32,7 +32,7 @@ export type DocumentTypeForm = {
   code: string
   name: string
   numberPrefix: string
-  /** Id of the form it prints on, as a string, because that is what a `<select>` holds. */
+  /** Id of the form it prints on, as a string, because that is what a choice field holds. */
   documentLayoutId: string
   /** One row per printed copy, in printing order. Empty means one copy without a label. */
   copies: CopyRow[]

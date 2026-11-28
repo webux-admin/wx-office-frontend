@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthState } from '../auth/authContext'
+import { chooseOption } from '../components/choiceTesting'
 import { ACCOUNTING_MODULE, ACCOUNTING_RIGHTS } from '../lib/accounting'
 import type {
   AccountingReport,
@@ -510,30 +511,35 @@ async function click(label: string) {
   await settle()
 }
 
+/** The search field over the years, found by its label like any field. */
+function yearPicker(): HTMLInputElement {
+  const caption = [...container.querySelectorAll('label')].find(
+    (candidate) => candidate.textContent?.trim() === 'Geschäftsjahr',
+  )
+  const picker = caption === undefined ? null : document.getElementById(caption.htmlFor)
+  if (!(picker instanceof HTMLInputElement)) throw new Error('kein Feld «Geschäftsjahr»')
+  return picker
+}
+
 /**
- * Switches the year picker, the first select of the screen.
+ * Switches the year picker the way a person would: types the year and takes it.
  *
  * <p>Needed wherever every year of the tenant is closed: the screen then opens on the most
  * recent one, and a test about an older year has to walk there the way a person would.
+ *
+ * @param option what the year reads in the list, for example «2026 — Abgeschlossen»
  */
-async function pickYear(fiscalYearId: number) {
-  const picker = container.querySelector('select') as HTMLSelectElement
-  await act(async () => {
-    const setter = Object.getOwnPropertyDescriptor(
-      window.HTMLSelectElement.prototype,
-      'value',
-    )?.set
-    setter?.call(picker, String(fiscalYearId))
-    picker.dispatchEvent(new Event('change', { bubbles: true }))
-  })
+async function pickYear(option: string) {
+  await chooseOption(yearPicker(), option, option.split(' ')[0])
   await settle()
 }
 
 /**
- * Picks a carry forward account, the second select of the last step.
+ * Picks a carry forward account, a select of the last step.
  *
- * <p>The year picker is the first one on the screen and stays there, so the picker of the step is
- * the last one — the same way a person finds it, by looking at the panel they are standing in.
+ * <p>The year picker above is a search field, not a select, so the picker of the step is the last
+ * select on the screen — the same way a person finds it, by looking at the panel they are
+ * standing in.
  */
 async function pickCarryForward(accountNumber: string) {
   const picker = [...container.querySelectorAll('select')].at(-1) as HTMLSelectElement
@@ -1012,8 +1018,8 @@ describe('ClosingPage', () => {
       await click('Weiter')
       await click('Weiter')
 
-      // Der Jahrwähler ist die einzige Auswahlliste des Bildschirms.
-      expect(container.querySelectorAll('select')).toHaveLength(1)
+      // Der Jahrwähler ist ein Suchfeld; eine Auswahlliste für das Vortragskonto gibt es nicht.
+      expect(container.querySelectorAll('select')).toHaveLength(0)
       expect(text()).toContain('2970')
       expect(text()).toContain('AG oder GmbH')
       // Und der Satz zur Gewinnverwendung ist der der Generalversammlung, nicht der andere.
@@ -1242,7 +1248,7 @@ describe('ClosingPage', () => {
       ])
       await paint()
       // Alles abgeschlossen: der Bildschirm öffnet auf dem jüngsten Jahr, gemeint ist 2026.
-      await pickYear(3)
+      await pickYear('2026 — Abgeschlossen')
 
       await click('Wieder öffnen')
 
@@ -1260,7 +1266,7 @@ describe('ClosingPage', () => {
       })
       await settle()
 
-      expect((container.querySelector('select') as HTMLSelectElement).value).toBe('4')
+      expect(yearPicker().value).toBe('2027 — Abgeschlossen')
       expect(asked.some((call) => call.url.includes('/reopen'))).toBe(false)
     })
 
@@ -1475,8 +1481,8 @@ describe('ClosingPage', () => {
 
       expect(text()).toContain('Modul nicht eingeschaltet')
       expect(text()).toContain('ist für diesen Mandanten nicht eingeschaltet')
-      expect(text()).toContain('2026')
-      expect(text()).toContain('Offen')
+      // Jahr und Zustand stehen im Jahrwähler, einem Suchfeld: sein Wert, nicht sein Text.
+      expect(yearPicker().value).toBe('2026 — Offen')
       expect(text()).toContain('Protokoll')
       expect(text()).toContain('Abgrenzungen bestätigt')
       expect(text()).not.toContain('Prüfung für 2026')

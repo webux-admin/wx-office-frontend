@@ -1,3 +1,4 @@
+import type { Choice } from '../../lib/choices'
 import { toIsoDate } from '../../lib/format'
 import type { FiscalYear } from '../../lib/types'
 
@@ -16,4 +17,15 @@ export function defaultYearOf(years: readonly FiscalYear[]): FiscalYear | undefi
   const running = years.find((year) => year.startDate <= today && today <= year.endDate)
   if (running !== undefined) return running
   return [...years].sort((one, other) => one.endDate.localeCompare(other.endDate)).at(-1)
+}
+
+/**
+ * The years of the tenant as the field that chooses one offers them: by their label, under their
+ * id (frontend ADR-0097).
+ *
+ * @param years the years the screen offers, in the order it shows them
+ * @returns one choice per year
+ */
+export function fiscalYearChoices(years: readonly FiscalYear[]): Choice[] {
+  return years.map((year) => ({ value: String(year.id), label: year.label }))
 }

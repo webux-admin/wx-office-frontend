@@ -3,6 +3,12 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  chooseOption,
+  optionText,
+  shownOptions,
+  typeIntoField,
+} from '../../components/choiceTesting'
 import { AccountBookingDialog, type BookableMovement } from './AccountBookingDialog'
 
 // React refuses to run act() without this flag; jsdom has no bundler that would set it.
@@ -55,6 +61,16 @@ function stubFetch() {
             rate: 8.1,
             active: true,
             sortOrder: 1,
+          },
+          {
+            id: 8,
+            code: 'VSI77',
+            name: 'Vorsteuer Investitionen alt',
+            direction: 'INPUT',
+            kind: 'NORMAL',
+            rate: 7.7,
+            active: false,
+            sortOrder: 2,
           },
         ],
       }
@@ -126,8 +142,8 @@ const text = () => document.body.textContent ?? ''
 const preview = () =>
   document.body.querySelector('[data-testid="booking-preview"]')?.textContent ?? ''
 
-function fieldOf(label: string): HTMLSelectElement | HTMLInputElement {
-  const found = [...document.body.querySelectorAll('select, input')].find((element) => {
+function fieldOf(label: string): HTMLInputElement {
+  const found = [...document.body.querySelectorAll('input')].find((element) => {
     const id = element.getAttribute('id')
     return (
       id !== null &&
@@ -137,7 +153,7 @@ function fieldOf(label: string): HTMLSelectElement | HTMLInputElement {
   if (found === undefined) {
     throw new Error(`kein Feld «${label}»`)
   }
-  return found as HTMLSelectElement | HTMLInputElement
+  return found
 }
 
 function buttonOf(label: string): HTMLButtonElement {
@@ -150,18 +166,9 @@ function buttonOf(label: string): HTMLButtonElement {
   return found
 }
 
-async function choose(label: string, value: string) {
-  const field = fieldOf(label)
-  await act(async () => {
-    const setter = Object.getOwnPropertyDescriptor(
-      field instanceof HTMLSelectElement
-        ? HTMLSelectElement.prototype
-        : HTMLInputElement.prototype,
-      'value',
-    )?.set
-    setter?.call(field, value)
-    field.dispatchEvent(new Event('change', { bubbles: true }))
-  })
+/** Picks the rent account through the search over the chart, as a user does. */
+async function chooseRentAccount() {
+  await chooseOption(fieldOf('Konto'), '6000 Raumaufwand', '6000')
 }
 
 describe('AccountBookingDialog', () => {
@@ -173,10 +180,11 @@ describe('AccountBookingDialog', () => {
   it('accountBookingDialogShowsTheDirectionOfADebitTest', async () => {
     await render()
 
-    await choose('Konto', '6000')
+    await chooseRentAccount()
 
     const box = preview()
     expect(box).toContain('So wird gebucht')
+    expect(box).toContain('6000')
     // Soll comes before Haben in the box, and the chosen account stands on the Soll line.
     expect(box.indexOf('6000')).toBeLessThan(box.indexOf('1020'))
     expect(box).toContain('Guthaben sinkt')
@@ -186,9 +194,10 @@ describe('AccountBookingDialog', () => {
   it('accountBookingDialogShowsTheDirectionOfACreditTest', async () => {
     await render({ ...RENT, creditDebit: 'CRDT' })
 
-    await choose('Konto', '6000')
+    await chooseRentAccount()
 
     const box = preview()
+    expect(box).toContain('6000')
     expect(box.indexOf('1020')).toBeLessThan(box.indexOf('6000'))
     expect(box).toContain('Guthaben steigt')
   })
@@ -219,8 +228,8 @@ describe('AccountBookingDialog', () => {
    */
   it('accountBookingDialogSendsTheChosenCodeTest', async () => {
     await render()
-    await choose('Konto', '6000')
-    await choose('Steuercode', 'VSI81')
+    await chooseRentAccount()
+    await chooseOption(fieldOf('Steuercode'), 'VSI81 · Vorsteuer Investitionen', 'VSI81')
 
     await act(async () => {
       buttonOf('Buchen').click()
@@ -237,5 +246,21 @@ describe('AccountBookingDialog', () => {
       bookingDate: '2026-09-03',
       description: 'Miete September',
     })
+  })
+
+  /**
+   * <b>Only an active code is offered.</b> An inactive one stays in the catalogue because the
+   * reports still name it, but a new booking must not take it.
+   */
+  it('accountBookingDialogOffersOnlyActiveTaxCodesTest', async () => {
+    await render()
+
+    const field = fieldOf('Steuercode')
+    await act(async () => {
+      field.focus()
+      typeIntoField(field, 'VSI')
+    })
+
+    expect(shownOptions().map(optionText)).toEqual(['VSI81 · Vorsteuer Investitionen'])
   })
 })

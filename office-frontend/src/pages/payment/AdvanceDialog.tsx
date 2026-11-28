@@ -10,7 +10,7 @@ import type { Partner } from '../../lib/types'
 import { ACCOUNTING_MODULE, ACCOUNTING_RIGHTS } from '../../lib/accounting'
 import { useRunsModule } from '../../lib/modules'
 import { useAuth } from '../../auth/useAuth'
-import { AccountSelect } from '../accounting/AccountSelect'
+import { AccountField } from '../accounting/AccountField'
 import { PartnerQuickSearch } from '../document/PartnerQuickSearch'
 import { partnerCustomerSource } from '../document/partnerSearch'
 import {
@@ -161,7 +161,7 @@ export function AdvanceDialog({
             field decides whether the prepayment is booked at all: left empty it is recorded
             and not booked, and nothing is guessed from an IBAN (backend ADR-0128). */}
         {booksHere && (
-          <AccountSelect
+          <AccountField
             label="Geldkonto"
             tenantId={tenantId}
             accountType="ASSET"

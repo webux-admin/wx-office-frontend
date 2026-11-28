@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Badge } from '../components/Badge'
 import { Button } from '../components/Button'
+import { ChoiceField } from '../components/ChoiceField'
 import { DataTable, type Column } from '../components/DataTable'
 import { CheckboxField } from '../components/CheckboxField'
 import { EmptyState } from '../components/Notice'
@@ -215,18 +216,19 @@ function BankTransactions({ tenantId }: { tenantId: number }) {
         <Panel padded={false} title="Einzelposten">
           <div className="flex flex-wrap items-end gap-4 px-5 pb-4">
             <span className="w-full max-w-[16.25rem]">
-              <SelectField
+              <ChoiceField
                 label="Konto"
+                choices={[
+                  { value: '', label: 'Alle Konten', quiet: true },
+                  ...(accounts.data ?? []).map((account) => ({
+                    value: account.iban,
+                    label: account.label,
+                  })),
+                ]}
                 value={accountIban}
-                onChange={(event) => setAccountIban(event.target.value)}
-              >
-                <option value="">Alle Konten</option>
-                {(accounts.data ?? []).map((account) => (
-                  <option key={account.id} value={account.iban}>
-                    {account.label}
-                  </option>
-                ))}
-              </SelectField>
+                onChoose={setAccountIban}
+                placeholder="Alle Konten"
+              />
             </span>
             <span className="w-full max-w-[12.5rem]">
               <SelectField

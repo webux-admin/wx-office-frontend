@@ -130,6 +130,41 @@ describe('ChoiceField', () => {
     expect(chosen).toEqual(['ohne', ''])
   })
 
+  /**
+   * A click on a choice types nothing; the box tells the dialog around it all the same, as a select
+   * sent `change` for a pick. The choice that stands already tells nothing.
+   */
+  it('choiceFieldTellsTheDialogOfAPickTest', () => {
+    let heard = 0
+    render(
+      <div onInputCapture={() => (heard += 1)}>
+        <Single initial="12" />
+      </div>,
+    )
+    focus()
+
+    act(() => (options().find((option) => option.textContent?.includes('Wartung')) as HTMLElement).click())
+    // The focus stays in the field; a click opens the list again.
+    act(() => input().click())
+    act(() => (options().find((option) => option.textContent?.includes('Wartung')) as HTMLElement).click())
+
+    expect(chosen).toEqual(['13'])
+    expect(heard).toBe(1)
+  })
+
+  /** The choice that stands already is no change, as a select fires none. */
+  it('choiceFieldTakesTheChosenAgainTest', () => {
+    render(<Single initial="12" />)
+    focus()
+
+    type('web')
+    press('Enter')
+
+    expect(chosen).toEqual([])
+    expect(input().value).toBe('P-00012 Website')
+    expect(options()).toHaveLength(0)
+  })
+
   /** Escape shuts the list without a change and is not handed on to the mask around. */
   it('choiceFieldShutsWithEscapeTest', () => {
     render(<Single initial="12" />)
@@ -207,5 +242,35 @@ describe('ChoiceField', () => {
 
     expect(labels()).toEqual(['Projekt 420', 'Projekt 421', 'Projekt 422', 'Projekt 423', 'Projekt 424', 'Projekt 425', 'Projekt 426', 'Projekt 427', 'Projekt 428', 'Projekt 429'])
     expect(took).toBeLessThan(500)
+  })
+
+  /** In a form it carries required, a message and a lock like every field (#115). */
+  it('choiceFieldInAFormTest', () => {
+    render(
+      <ChoiceField
+        label="Lagerort"
+        choices={PROJECTS}
+        value="12"
+        onChoose={() => {}}
+        required
+        error="Bitte einen Lagerort wählen."
+        locked="Steht fest."
+      />,
+    )
+
+    expect(input().getAttribute('aria-required')).toBe('true')
+    expect(input().getAttribute('aria-invalid')).toBe('true')
+    expect(container.textContent).toContain('Bitte einen Lagerort wählen.')
+    expect(container.querySelector('[aria-label="Lagerort: nicht änderbar"]')).not.toBeNull()
+  })
+
+  /** In a row of a table the column names the field: the label is there for a screen reader only. */
+  it('choiceFieldWithAHiddenLabelTest', () => {
+    render(<ChoiceField label="Preisgruppe der Zeile 1" choices={PROJECTS} value="" onChoose={() => {}} labelHidden />)
+
+    const label = container.querySelector('label') as HTMLLabelElement
+    expect(label.textContent).toBe('Preisgruppe der Zeile 1')
+    expect(label.parentElement?.className).toBe('sr-only')
+    expect(label.htmlFor).toBe(input().id)
   })
 })

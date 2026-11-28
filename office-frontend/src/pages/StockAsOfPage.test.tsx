@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthState } from '../auth/authContext'
+import { chooseOption } from '../components/choiceTesting'
 import type { StockAsOfEntry, StockAsOfSummary, StockLocation } from '../lib/types'
 import { StockAsOfPage } from './StockAsOfPage'
 
@@ -38,6 +39,7 @@ const TENANT = 1
 const TODAY = new Date(2026, 0, 21, 14, 3)
 
 const MAIN: StockLocation = { id: 7, code: 'HAUPT', name: 'Hauptlager', active: true }
+const OUTER: StockLocation = { id: 8, code: 'AUSSEN', name: 'Aussenlager', active: true }
 
 /** Three lines without a cost, which is the case the value column has to disappear for. */
 const ROWS: StockAsOfEntry[] = [
@@ -116,6 +118,8 @@ let root: Root
 let auth: AuthState
 /** The rows the report answers with. */
 let rows: StockAsOfEntry[]
+/** The active locations of the tenant; the field «Lagerort» needs two. */
+let locations: StockLocation[]
 /** The figures over the whole report; a test that cares about them sets its own. */
 let facts: StockAsOfSummary
 /** Set by a test that wants the page request to be refused. */
@@ -183,7 +187,7 @@ function stubFetch() {
   // demand `date`, and one that goes out without it earns a 400 nobody would see here.
   vi.stubGlobal('fetch', (url: string) => {
     sent.push(url)
-    if (url.includes('/inventory/locations')) return json([MAIN])
+    if (url.includes('/inventory/locations')) return json(locations)
     if (url.includes('/inventory/as-of/pdf')) {
       return pdfFailure === null ? pdf() : problem(pdfFailure)
     }
@@ -211,6 +215,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: TODAY })
   auth = session(['INVENTORY_READ'])
   rows = ROWS
+  locations = [MAIN]
   facts = summary()
   reportFailure = null
   summaryFailure = null
@@ -272,6 +277,13 @@ const searchField = () =>
   [...container.querySelectorAll('input')].find(
     (input) => input.placeholder === 'Nummer oder Bezeichnung',
   ) as HTMLInputElement
+/** The control a label points at. */
+function fieldNamed(label: string): HTMLInputElement {
+  const caption = [...container.querySelectorAll('label')].find((entry) => entry.textContent === label)
+  const found = caption ? document.getElementById(caption.htmlFor) : null
+  if (found === null) throw new Error(`no field labelled ${label}`)
+  return found as HTMLInputElement
+}
 const zeroRowsBox = () => container.querySelector('input[type="checkbox"]') as HTMLInputElement
 const alerts = () => [...container.querySelectorAll('[role="alert"]')]
 const buttonNamed = (label: string) =>
@@ -398,6 +410,20 @@ describe('StockAsOfPage', () => {
     // their way to a smaller inventory.
     expect(summaryCalls().at(-1)).toBe(
       '/api/tenants/1/inventory/as-of/summary?date=2026-01-21&includeZero=true',
+    )
+  })
+
+  /** A location searched among the active ones narrows the rows and the figures alike (#115). */
+  it('stockAsOfPageFiltersByALocationTest', async () => {
+    locations = [MAIN, OUTER]
+    await render()
+
+    await chooseOption(fieldNamed('Lagerort'), 'AUSSEN · Aussenlager', 'aussen')
+    await settle()
+
+    expect(listCalls().at(-1)).toContain('locationId=8')
+    expect(summaryCalls().at(-1)).toBe(
+      '/api/tenants/1/inventory/as-of/summary?date=2026-01-21&locationId=8',
     )
   })
 

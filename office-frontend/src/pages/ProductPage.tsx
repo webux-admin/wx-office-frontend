@@ -32,7 +32,7 @@ import type {
 } from '../lib/types'
 import { CatalogueSelect } from '../masterdata/CatalogueSelect'
 import { MasterDataSelect } from '../masterdata/MasterDataSelect'
-import { AccountSelect } from './accounting/AccountSelect'
+import { AccountField } from './accounting/AccountField'
 import { ProductFreeFields } from './product/ProductFreeFields'
 import { ProductPrices } from './product/ProductPrices'
 import { ProductStock } from './product/ProductStock'
@@ -196,7 +196,7 @@ function ProductMask({ tenantId, product }: { tenantId: number; product: Product
 
   // Whether the revenue account is offered at all. Both answers again, and for the same two
   // reasons as the stock: the chart of accounts is read with `ACCOUNTING_READ`, so a clerk
-  // holding only the product rights would be shown a dropdown that answers 403 — and a tenant
+  // holding only the product rights would be shown a field that answers 403 — and a tenant
   // that keeps no books here has no chart to pick from (backend ADR-0119).
   const showsRevenueAccount = runs(ACCOUNTING_MODULE) && can(ACCOUNTING_RIGHTS.read)
 
@@ -528,7 +528,7 @@ function ProductMask({ tenantId, product }: { tenantId: number; product: Product
                   `revenueAccount` clears the stored account, so a clerk without a bookkeeping
                   right would otherwise wipe it off every article they correct. */}
               {showsRevenueAccount && (
-                <AccountSelect
+                <AccountField
                   label="Ertragskonto"
                   tenantId={tenantId}
                   value={form.revenueAccount}

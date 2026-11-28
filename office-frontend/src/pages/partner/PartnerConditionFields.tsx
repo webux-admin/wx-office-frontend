@@ -12,7 +12,7 @@ import type { PartnerForm } from './partnerForm'
  *
  * <p>The same fields on the create mask and on the stored record. Currency and language always
  * carry a value and start from the tenant's default. The payment term may stay empty: then the
- * record follows the tenant's default, and the empty option names which one that is.
+ * record follows the tenant's default, and the empty choice names which one that is.
  */
 export function PartnerConditionFields({
   tenantId,

@@ -7,7 +7,7 @@ import { normalizeCatalogue } from './catalogue'
 /**
  * The forms of a tenant.
  *
- * <p>Its own query key, so every dropdown and the designer share one request.
+ * <p>Its own query key, so every field over the forms and the designer share one request.
  *
  * @param tenantId the tenant, null while none is chosen
  */

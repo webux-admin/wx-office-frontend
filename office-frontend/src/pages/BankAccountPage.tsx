@@ -19,7 +19,7 @@ import {
   fetchBankLedgerAccounts,
   saveBankLedgerAccount,
 } from '../lib/accounting'
-import { AccountSelect } from './accounting/AccountSelect'
+import { AccountField } from './accounting/AccountField'
 import {
   BANKING_MODULE,
   BANKING_RIGHTS,
@@ -174,7 +174,7 @@ function LedgerAccountPanel({
             <ErrorNotice error={save.error} />
           )}
           {accounts.map((account) => (
-            <AccountSelect
+            <AccountField
               key={account.id}
               label={`${account.label} · ${account.iban}`}
               tenantId={tenantId}

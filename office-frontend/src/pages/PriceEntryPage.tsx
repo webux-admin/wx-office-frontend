@@ -3,6 +3,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { Check } from 'lucide-react'
 import { Button } from '../components/Button'
 import { CheckboxField } from '../components/CheckboxField'
+import { ChoiceField } from '../components/ChoiceField'
 import { DataTable, type Column } from '../components/DataTable'
 import { Dialog } from '../components/Dialog'
 import { EmptyState, ErrorNotice } from '../components/Notice'
@@ -348,22 +349,18 @@ function PriceEntry({ tenantId }: { tenantId: number }) {
             </SelectField>
 
             {targetKind === 'group' ? (
-              <SelectField
+              <ChoiceField
                 label="Preisgruppe"
+                choices={(groups.data ?? []).map((group) => ({
+                  value: `${group.id}`,
+                  label: `${group.name}${group.isDefault === true ? ' (Standard)' : ''}`,
+                }))}
                 value={groupId}
-                onChange={(event) => {
-                  const next = event.target.value
-                  changeTarget(() => setChosenGroup(next))
-                }}
+                onChoose={(next) => changeTarget(() => setChosenGroup(next))}
+                placeholder="Bitte wählen"
+                emptyText="Es ist noch keine Preisgruppe erfasst."
                 hint={groups.data?.length === 0 ? 'Es ist noch keine Preisgruppe erfasst.' : undefined}
-              >
-                {groups.data?.map((group) => (
-                  <option key={group.id} value={group.id}>
-                    {group.name}
-                    {group.isDefault === true ? ' (Standard)' : ''}
-                  </option>
-                ))}
-              </SelectField>
+              />
             ) : (
               <PartnerQuickSearch
                 source={partnerCustomerSource(tenantId)}

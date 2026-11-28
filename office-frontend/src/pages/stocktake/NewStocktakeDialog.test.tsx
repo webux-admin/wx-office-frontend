@@ -3,6 +3,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { chooseOption } from '../../components/choiceTesting'
 import type { Product, StockLocation, Stocktake } from '../../lib/types'
 import { NewStocktakeDialog } from './NewStocktakeDialog'
 
@@ -12,6 +13,7 @@ import { NewStocktakeDialog } from './NewStocktakeDialog'
 const TENANT = 1
 
 const MAIN: StockLocation = { id: 7, code: 'HAUPT', name: 'Hauptlager', defaultLocation: true }
+const OUTER: StockLocation = { id: 8, code: 'AUSSEN', name: 'Aussenlager' }
 
 /** Three stock managed articles, the way the catalogue answers a search. */
 const PRODUCTS: Product[] = [
@@ -55,6 +57,8 @@ let root: Root
 let posted: Record<string, unknown>[]
 /** Set by a test that wants the creation refused with 409 and that detail. */
 let refusal: string | null
+/** The active locations of the tenant; the field «Lagerort» needs two. */
+let locations: StockLocation[]
 
 function json(body: unknown, status = 200) {
   return Promise.resolve(
@@ -72,7 +76,7 @@ function stubFetch() {
       if (refusal !== null) return json({ detail: refusal }, 409)
       return json({ id: 99, locationId: MAIN.id, status: 'DRAFT', scope: 'ALL' } as Stocktake)
     }
-    if (url.includes('/inventory/locations')) return json([MAIN])
+    if (url.includes('/inventory/locations')) return json(locations)
     if (url.includes('/products')) {
       const term = decodeURIComponent(/[?&]search=([^&]*)/.exec(url)?.[1] ?? '').toLowerCase()
       const found = PRODUCTS.filter(
@@ -97,6 +101,7 @@ function stubFetch() {
 beforeEach(() => {
   posted = []
   refusal = null
+  locations = [MAIN]
   stubFetch()
   Object.defineProperty(Element.prototype, 'scrollIntoView', {
     configurable: true,
@@ -197,6 +202,30 @@ async function take(term: string) {
 }
 
 describe('NewStocktakeDialog', () => {
+  /** With one location there is nothing to choose, and the list counts that one. */
+  it('newStocktakeDialogHidesTheLocationWithOneLocationTest', async () => {
+    await show()
+
+    expect(control('Lagerort')).toBeNull()
+  })
+
+  /** The location is searched among the active ones and sent by its id (#115). */
+  it('newStocktakeDialogCountsAnotherLocationTest', async () => {
+    locations = [MAIN, OUTER]
+    await show()
+    // Nothing chosen yet counts the first location, and the field says so.
+    expect((control('Lagerort') as HTMLInputElement).value).toBe('HAUPT · Hauptlager')
+
+    await chooseOption(control('Lagerort') as HTMLInputElement, 'AUSSEN · Aussenlager', 'aussen')
+    await act(async () => {
+      button('Anlegen')?.click()
+    })
+    await settle()
+
+    expect(posted).toHaveLength(1)
+    expect(posted[0].locationId).toBe(8)
+  })
+
   /** The whole location is the everyday case, and it has nothing to pick. */
   it('newStocktakeDialogHidesThePickerForTheWholeLocationTest', async () => {
     await show()

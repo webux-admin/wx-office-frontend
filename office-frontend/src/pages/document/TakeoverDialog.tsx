@@ -2,9 +2,9 @@ import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { AlertTriangle } from 'lucide-react'
 import { Button } from '../../components/Button'
+import { ChoiceField } from '../../components/ChoiceField'
 import { Dialog } from '../../components/Dialog'
 import { ErrorNotice, LoadingBlock } from '../../components/Notice'
-import { SelectField } from '../../components/SelectField'
 import { useAuth } from '../../auth/useAuth'
 import { api } from '../../lib/api'
 import { formatAmount, formatDate, formatQuantity } from '../../lib/format'
@@ -154,20 +154,20 @@ export function TakeoverDialog({
         ) : (
           <>
             {takeoverTypes.length > 1 && (
-              <SelectField
+              <ChoiceField
                 label="Belegart"
-                value={documentTypeId === '' ? String(chosenType?.id ?? '') : documentTypeId}
-                onChange={(event) => {
-                  setDocumentTypeId(event.target.value)
+                choices={takeoverTypes.map((type) => ({
+                  value: String(type.id),
+                  label: type.name,
+                  detail: type.code,
+                }))}
+                value={String(chosenType?.id ?? '')}
+                onChoose={(value) => {
+                  setDocumentTypeId(value)
                   setSourceId(null)
                 }}
-              >
-                {takeoverTypes.map((type) => (
-                  <option key={type.id} value={type.id}>
-                    {type.name}
-                  </option>
-                ))}
-              </SelectField>
+                placeholder="Bitte wählen"
+              />
             )}
 
             {candidates.isPending && <LoadingBlock label="Belege werden geladen" />}

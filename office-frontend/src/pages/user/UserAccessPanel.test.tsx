@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthState } from '../../auth/authContext'
+import { chooseOption } from '../../components/choiceTesting'
 import type { PermissionCatalogue, TenantAccess, User, UserAccess } from '../../lib/types'
 import { UserAccessPanel } from './UserAccessPanel'
 
@@ -12,6 +13,7 @@ import { UserAccessPanel } from './UserAccessPanel'
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const TENANT: TenantAccess = { id: 1, code: 'WX', name: 'Webux', isDefault: true, modules: [] }
+const BRANCH: TenantAccess = { id: 2, code: 'ZH', name: 'Webux Zürich', isDefault: false, modules: [] }
 
 const USER: User = {
   id: 42,
@@ -60,6 +62,8 @@ const ACCESS: UserAccess = {
 
 let container: HTMLDivElement
 let root: Root
+/** Every address the panel asked, in order. */
+let asked: string[]
 
 function json(body: unknown) {
   return Promise.resolve(
@@ -71,7 +75,9 @@ function json(body: unknown) {
 }
 
 beforeEach(() => {
+  asked = []
   vi.stubGlobal('fetch', (url: string) => {
+    asked.push(url)
     if (url.endsWith('/roles/permissions')) return json(CATALOGUE)
     if (url.endsWith('/roles')) return json([])
     if (url.startsWith('/api/users?')) return json([USER])
@@ -96,14 +102,14 @@ async function settle() {
   }
 }
 
-async function render() {
+async function render(tenants: TenantAccess[] = [TENANT]) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   await act(async () => {
     root.render(
       <MemoryRouter>
         <AuthContext.Provider value={SESSION}>
           <QueryClientProvider client={client}>
-            <UserAccessPanel user={USER} tenants={[TENANT]} />
+            <UserAccessPanel user={USER} tenants={tenants} />
           </QueryClientProvider>
         </AuthContext.Provider>
       </MemoryRouter>,
@@ -132,7 +138,35 @@ function lineOf(input: HTMLInputElement | undefined): string | undefined {
   return document.getElementById(id)?.textContent ?? undefined
 }
 
+/** The control a label points at. */
+function field(label: string): HTMLInputElement {
+  const caption = [...container.querySelectorAll('label')].find((entry) => entry.textContent === label)
+  const found = caption ? document.getElementById(caption.htmlFor) : null
+  if (found === null) throw new Error(`no field labelled ${label}`)
+  return found as HTMLInputElement
+}
+
 describe('UserAccessPanel', () => {
+  /** The panel opens on the first tenant and names it in the field. */
+  it('userAccessPanelOpensOnTheFirstTenantTest', async () => {
+    await render([TENANT, BRANCH])
+
+    expect(field('Mandant').value).toBe('WX · Webux')
+    expect(asked).toContain('/api/users/42/tenants/1')
+  })
+
+  /** Another tenant is searched among those of the session and read with its id (#115). */
+  it('userAccessPanelSwitchesTheTenantTest', async () => {
+    await render([TENANT, BRANCH])
+
+    await chooseOption(field('Mandant'), 'ZH · Webux Zürich', 'zürich')
+    await settle()
+
+    expect(field('Mandant').value).toBe('ZH · Webux Zürich')
+    expect(asked).toContain('/api/users/42/tenants/2')
+    expect(asked).toContain('/api/tenants/2/roles')
+  })
+
   /**
    * A right granted to one person directly is still a right over the times of everybody: the
    * extra rights explain it the way the role mask does (backend ADR-0159).

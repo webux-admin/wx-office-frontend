@@ -3,6 +3,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { Search, X } from 'lucide-react'
 import { Button } from '../../components/Button'
 import { CheckboxField } from '../../components/CheckboxField'
+import { ChoiceField } from '../../components/ChoiceField'
 import { Dialog } from '../../components/Dialog'
 import { ErrorNotice } from '../../components/Notice'
 import { SelectField } from '../../components/SelectField'
@@ -12,7 +13,7 @@ import { useDebouncedValue } from '../../components/useDebouncedValue'
 import { api } from '../../lib/api'
 import {
   showsLocationChoice,
-  stockLocationLabel,
+  stockLocationChoices,
   stockLocationsKey,
   stockLocationsUrl,
   stocktakesUrl,
@@ -119,18 +120,15 @@ export function NewStocktakeDialog({
     >
       <div className="grid gap-4">
         {showsLocations && (
-          <SelectField
+          <ChoiceField
             label="Lagerort"
-            value={locationId}
-            onChange={(event) => setLocationId(event.target.value)}
+            choices={stockLocationChoices(active)}
+            // Nothing chosen yet means the first location, so the field names that one.
+            value={chosen === undefined ? '' : `${chosen}`}
+            onChoose={setLocationId}
+            placeholder="Bitte wählen"
             tooltip="Wer zwei Lager zählt, legt zwei Zähllisten an."
-          >
-            {active.map((location) => (
-              <option key={location.id} value={`${location.id}`}>
-                {stockLocationLabel(location)}
-              </option>
-            ))}
-          </SelectField>
+          />
         )}
 
         <SelectField

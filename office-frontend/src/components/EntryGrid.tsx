@@ -7,6 +7,7 @@ import {
   searchAccounts,
   type EntryDraftRow,
 } from '../lib/accounting'
+import { choicesMatching, type Choice } from '../lib/choices'
 import { formatAmount } from '../lib/format'
 import { isSubmitShortcut } from '../lib/shortcuts'
 import type { Account, TaxCode } from '../lib/types'
@@ -21,6 +22,9 @@ const COLUMNS = [
 ]
 
 const LAST_COLUMN = COLUMNS.length - 1
+
+/** The choice of the tax code cell that stands for a line without VAT. */
+const NO_TAX_CODE = '— ohne MWST —'
 
 type EntryGridProps = {
   rows: EntryDraftRow[]
@@ -64,8 +68,8 @@ type EntryGridProps = {
  *
  * <p>Keys, after ADR-0012 and the clearing basket: Tab and Enter move to the next field, Enter
  * on the last column adds the next row, Escape discards the row, Ctrl+S and Ctrl+Enter save.
- * The up and down arrows always move between rows — while the account list is open they move
- * inside it, and that is the one exception.
+ * The up and down arrows always move between rows — while the list of the account or of the tax
+ * code cell is open they move inside it, and that is the one exception.
  */
 export function EntryGrid({
   rows,
@@ -129,11 +133,13 @@ export function EntryGrid({
    * Whether the left or right arrow may leave the cell.
    *
    * <p>In a text field it only does so once the caret sits at the edge of what is written —
-   * otherwise the arrow keys would stop working inside the field somebody is typing in. A
-   * dropdown has no caret and hands the key over at once.
+   * otherwise the arrow keys would stop working inside the field somebody is typing in. The tax
+   * code cell stands where a dropdown stood: until somebody types in it, it shows a choice and
+   * no text to move through, and hands the key over at once, as the dropdown did.
    */
   function mayLeaveCell(target: EventTarget | null, towards: 'left' | 'right'): boolean {
     if (!(target instanceof HTMLInputElement)) return true
+    if (target.dataset.untouched === 'true') return true
     const { selectionStart, selectionEnd, value } = target
     if (selectionStart === null || selectionEnd === null) return true
     if (selectionStart !== selectionEnd) return false
@@ -276,36 +282,16 @@ export function EntryGrid({
             />
 
             <span role="gridcell" aria-colindex={4} className={`${COLUMNS[3].width} min-w-0`}>
-              <select
-                aria-label={`Steuercode Zeile ${rowIndex + 1}`}
-                value={row.taxCodeId === null ? '' : String(row.taxCodeId)}
+              <TaxCodeCell
+                row={row}
+                rowNumber={rowIndex + 1}
+                taxCodes={taxCodes}
                 disabled={disabled}
-                tabIndex={focus.row === rowIndex && focus.column === 3 ? 0 : -1}
-                ref={(element) => {
-                  if (
-                    element
-                    && focus.row === rowIndex
-                    && focus.column === 3
-                    && gridRef.current?.contains(document.activeElement)
-                  ) {
-                    element.focus()
-                  }
-                }}
-                onFocus={() => setWanted({ row: rowIndex, column: 3 })}
-                onChange={(event) =>
-                  change(rowIndex, {
-                    taxCodeId: event.target.value === '' ? null : Number(event.target.value),
-                  })
-                }
-                className="h-8 w-full rounded-[var(--radius-sm)] border border-transparent bg-transparent px-2 text-[13px] text-text-primary outline-none hover:border-line focus:border-accent"
-              >
-                <option value="">— ohne MWST —</option>
-                {taxCodes.map((code) => (
-                  <option key={code.id} value={code.id}>
-                    {code.code} · {code.name}
-                  </option>
-                ))}
-              </select>
+                focused={focus.row === rowIndex && focus.column === 3}
+                inGrid={() => gridRef.current?.contains(document.activeElement) ?? false}
+                onFocused={() => setWanted({ row: rowIndex, column: 3 })}
+                onChange={(taxCodeId) => change(rowIndex, { taxCodeId })}
+              />
             </span>
           </div>
         ))}
@@ -551,6 +537,193 @@ function AccountCell({
                 {account.accountNumber}
               </span>{' '}
               {account.name}
+            </li>
+          ))}
+        </ul>
+      )}
+    </span>
+  )
+}
+
+/**
+ * The tax code cell of one row: one field that searches code and name of the tax codes the grid
+ * was given, with «— ohne MWST —» as the way back to a line without VAT. It replaced a dropdown
+ * (frontend ADR-0097).
+ *
+ * <p><b>Built like the account cell and not on `ChoiceField`.</b> `ChoiceField` opens its list
+ * when it takes the focus, and in this grid the focus moves onto a cell with every arrow key: each
+ * move would open a list, and the next arrow would land in it instead of on the next row. Here the
+ * list opens the way a dropdown opens — on typing, on a click and on Alt+Down.
+ *
+ * <p><b>What the cell shows comes from `row.taxCodeId`.</b> Only what is being typed lives in the
+ * cell, and it is given up on leaving: the mask starts a new entry on the same row keys, and a
+ * term kept longer would stand over the code of a row that no longer carries it (see
+ * `AccountCell`). Emptied and left, the cell means no tax code, which is what the empty field
+ * says.
+ *
+ * <p>Until something is typed the cell is marked untouched, so the left and right arrow leave it
+ * at once, as they left the dropdown (see `mayLeaveCell`).
+ */
+function TaxCodeCell({
+  row,
+  rowNumber,
+  taxCodes,
+  disabled,
+  focused,
+  inGrid,
+  onFocused,
+  onChange,
+}: {
+  row: EntryDraftRow
+  rowNumber: number
+  taxCodes: readonly TaxCode[]
+  disabled: boolean
+  focused: boolean
+  /** Whether the cursor is inside the grid at all; without it the page would steal the focus. */
+  inGrid: () => boolean
+  onFocused: () => void
+  onChange: (taxCodeId: number | null) => void
+}) {
+  const [open, setOpen] = useState(false)
+  // What was typed since the cell was entered; null while it shows the chosen code.
+  const [term, setTerm] = useState<string | null>(null)
+  const [highlight, setHighlight] = useState(0)
+
+  const choices: Choice[] = [
+    { value: '', label: NO_TAX_CODE, quiet: true },
+    ...taxCodes.map((code) => ({ value: String(code.id), label: code.name, detail: code.code })),
+  ]
+  const chosenValue = row.taxCodeId === null ? '' : String(row.taxCodeId)
+  const chosen = taxCodes.find((code) => code.id === row.taxCodeId)
+  const shown = term === null ? choices : choicesMatching(choices, term)
+  const active = Math.min(highlight, Math.max(0, shown.length - 1))
+  const listOpen = open && !disabled && shown.length > 0
+  const listId = `entry-tax-codes-${row.key}`
+  const optionId = (choice: Choice) => `${listId}-${choice.value === '' ? 'none' : choice.value}`
+
+  function openList() {
+    setOpen(true)
+    setHighlight(Math.max(0, choices.findIndex((choice) => choice.value === chosenValue)))
+  }
+
+  function close() {
+    setOpen(false)
+    setTerm(null)
+    setHighlight(0)
+  }
+
+  function take(choice: Choice) {
+    close()
+    // The code the row carries already is no change, as the dropdown fired none.
+    if (choice.value === chosenValue) return
+    onChange(choice.value === '' ? null : Number(choice.value))
+  }
+
+  function type(next: string) {
+    setTerm(next)
+    setHighlight(0)
+    setOpen(true)
+    // Emptied is «ohne MWST» at once, as picking it in the dropdown was: Ctrl+S saves the draft
+    // without leaving the cell first.
+    if (next.trim() === '' && row.taxCodeId !== null) onChange(null)
+  }
+
+  function leave() {
+    if (term !== null && term.trim() === '' && row.taxCodeId !== null) onChange(null)
+    close()
+  }
+
+  function onKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+    // Saving belongs to the grid, also while a list stands open.
+    if (isSubmitShortcut(event)) return
+    // Answered while the cell is being typed in, list drawn or not: handed to the grid, Escape
+    // would discard the whole row where somebody only meant to take the typing back.
+    if (event.key === 'Escape' && (open || term !== null)) {
+      event.preventDefault()
+      event.stopPropagation()
+      close()
+      return
+    }
+    if (event.key === 'ArrowDown' && event.altKey && !listOpen) {
+      event.preventDefault()
+      event.stopPropagation()
+      openList()
+      return
+    }
+    if (!listOpen) return
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      event.stopPropagation()
+      setHighlight(clamp(active + (event.key === 'ArrowDown' ? 1 : -1), shown.length - 1))
+      return
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      event.stopPropagation()
+      take(shown[active])
+    }
+  }
+
+  return (
+    <span className="relative block">
+      <input
+        aria-label={`Steuercode Zeile ${rowNumber}`}
+        role="combobox"
+        aria-expanded={listOpen}
+        aria-autocomplete="list"
+        aria-controls={listOpen ? listId : undefined}
+        aria-activedescendant={listOpen ? optionId(shown[active]) : undefined}
+        data-untouched={term === null ? 'true' : undefined}
+        value={term ?? (chosen === undefined ? '' : `${chosen.code} · ${chosen.name}`)}
+        disabled={disabled}
+        // Only where the row carries no code: a code the grid was not given is left blank, as the
+        // dropdown left it, rather than reading «ohne MWST» over a row that carries one.
+        placeholder={row.taxCodeId === null ? NO_TAX_CODE : undefined}
+        autoComplete="off"
+        tabIndex={focused ? 0 : -1}
+        ref={(element) => {
+          if (element && focused && inGrid()) element.focus()
+        }}
+        onFocus={(event) => {
+          // Typing replaces the code that stands, as a first letter did in the dropdown.
+          event.currentTarget.select()
+          onFocused()
+        }}
+        onBlur={leave}
+        onClick={() => {
+          if (!listOpen) openList()
+        }}
+        onKeyDown={onKeyDown}
+        onChange={(event) => type(event.target.value)}
+        className="h-8 w-full rounded-[var(--radius-sm)] border border-transparent bg-transparent px-2 text-[13px] text-text-primary outline-none placeholder:text-text-tertiary hover:border-line focus:border-accent"
+      />
+      {listOpen && (
+        <ul
+          id={listId}
+          role="listbox"
+          aria-label="Steuercodes"
+          // Anchored on the right: the cell is the last column, and the list is wider than it.
+          className="absolute right-0 top-9 z-10 max-h-64 w-[320px] overflow-y-auto rounded-[var(--radius-md)] border border-line bg-surface py-1 shadow-lg"
+        >
+          {shown.map((choice, index) => (
+            <li
+              key={choice.value}
+              id={optionId(choice)}
+              role="option"
+              aria-selected={index === active}
+              // The field keeps the focus, so the click lands as a pick and not as a blur.
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => take(choice)}
+              className={`cursor-pointer px-3 py-1.5 text-[13px] ${
+                index === active ? 'bg-accent/12' : 'hover:bg-sunken'
+              } ${choice.quiet ? 'text-text-secondary' : ''}`}
+            >
+              {choice.detail !== undefined && (
+                <>
+                  <span className="font-mono text-[12px] text-text-tertiary">{choice.detail}</span>{' '}
+                </>
+              )}
+              {choice.label}
             </li>
           ))}
         </ul>

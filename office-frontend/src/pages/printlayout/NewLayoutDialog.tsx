@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { Button } from '../../components/Button'
+import { ChoiceField } from '../../components/ChoiceField'
 import { Dialog } from '../../components/Dialog'
 import { ErrorNotice } from '../../components/Notice'
-import { SelectField } from '../../components/SelectField'
 import { TextField } from '../../components/TextField'
 import { api } from '../../lib/api'
 import type { PrintLayout } from '../../lib/types'
+import { layoutChoice } from '../../printlayout/layoutChoices'
 import {
   MAX_LAYOUT_CODE_LENGTH,
   MAX_LAYOUT_NAME_LENGTH,
@@ -21,6 +22,9 @@ import {
  * <p>One dialog for both ways, because both need the same two values. The primary button of
  * the list used to copy whichever form came first alphabetically, which was neither what it
  * said nor what anybody wanted.
+ *
+ * <p>A retired form may be copied too — its drawing is as good a start as any — but it is
+ * marked, so nobody takes it for one that still prints.
  *
  * @param tenantId the tenant
  * @param source the form the dialog opens on, `undefined` to start from an empty arrangement
@@ -86,26 +90,24 @@ export function NewLayoutDialog({
       }
     >
       <div className="grid gap-4">
-        <SelectField
+        <ChoiceField
           label="Vorlage übernehmen von"
+          choices={[
+            { value: '', label: 'Leere Standardanordnung', quiet: true },
+            ...layouts.map(layoutChoice),
+          ]}
           value={form.sourceId}
-          onChange={(event) => {
-            const chosen = layouts.find((entry) => `${entry.id}` === event.target.value)
+          onChoose={(sourceId) => {
+            const chosen = layouts.find((entry) => `${entry.id}` === sourceId)
             setForm(
-              event.target.value === ''
+              sourceId === ''
                 ? { ...form, sourceId: '' }
-                : { ...suggestCopy(chosen), sourceId: event.target.value },
+                : { ...suggestCopy(chosen), sourceId },
             )
           }}
+          placeholder="Leere Standardanordnung"
           tooltip="Ohne Vorlage beginnt die neue mit der eingebauten Standardanordnung."
-        >
-          <option value="">Leere Standardanordnung</option>
-          {layouts.map((entry) => (
-            <option key={entry.id} value={entry.id}>
-              {entry.name}
-            </option>
-          ))}
-        </SelectField>
+        />
 
         <TextField
           label="Code"

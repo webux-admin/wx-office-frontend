@@ -227,7 +227,7 @@ function PartnerCreateMask({ tenantId, wording }: { tenantId: number; wording: R
 
   const kinds = useCatalogue(tenantId, 'partner-type')
   const languages = useMasterDataEntries(tenantId, 'languages')
-  // The dropdown fills in the tenant's language once the list is there; until then the
+  // The field fills in the tenant's language once the list is there; until then the
   // default stands in, so a quick save does not trip over a list still loading.
   const complete: PartnerForm = { ...form, language: form.language || defaultCodeOf(languages) }
   const fullAddress: AddressForm = { ...address, name: displayNameOf(form) }

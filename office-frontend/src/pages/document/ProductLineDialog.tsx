@@ -22,7 +22,7 @@ import type {
 import { DiscountPair, MoreDetails, ServiceDateFields } from './LineDialogParts'
 import { ProductFacts } from './ProductFacts'
 import { ProductQuickSearch } from './ProductQuickSearch'
-import { AccountSelect } from '../accounting/AccountSelect'
+import { AccountField } from '../accounting/AccountField'
 import { LotAllocationField } from '../inventory/LotAllocationField'
 import {
   carriedLots,
@@ -492,7 +492,7 @@ export function ProductLineDialog({
               dialog carries the field in its body because a free line has no product to ask. */}
           {showsAccount && (
             <div className="mt-4 sm:max-w-[50%]">
-              <AccountSelect
+              <AccountField
                 label="Ertragskonto"
                 tenantId={tenantId}
                 value={revenueAccount}

@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
-import { SelectField } from '../components/SelectField'
+import { ChoiceField } from '../components/ChoiceField'
 import type { PrintLayout } from '../lib/types'
+import { layoutChoice } from './layoutChoices'
 import { usePrintLayouts } from './usePrintLayouts'
 
 /** The form every tenant starts with, and the one an empty field falls back to. */
@@ -19,7 +20,7 @@ function fallbackLayout(forms: readonly PrintLayout[]): PrintLayout | undefined 
 }
 
 /**
- * A dropdown over the forms the tenant prints on.
+ * A search field over the forms the tenant prints on (frontend ADR-0097).
  *
  * <p>There is no "nothing chosen": a kind of document always prints on a form, and an empty
  * field fills itself with the tenant's standard one. The entry used to exist and stood next
@@ -58,10 +59,12 @@ export function PrintLayoutSelect({
   const offered = forms.filter((form) => form.active || `${form.id}` === value)
 
   return (
-    <SelectField
+    <ChoiceField
       label="Druckvorlage"
+      choices={offered.map(layoutChoice)}
       value={value}
-      onChange={(event) => onChange(event.target.value)}
+      onChoose={onChange}
+      placeholder="Wird geladen …"
       disabled={disabled || layouts.isPending}
       hint={
         layouts.error !== null
@@ -69,13 +72,6 @@ export function PrintLayoutSelect({
           : undefined
       }
       invalid={layouts.error !== null}
-    >
-      {value === '' && <option value="">Wird geladen …</option>}
-      {offered.map((form) => (
-        <option key={form.id} value={form.id}>
-          {form.active ? form.name : `${form.name} (deaktiviert)`}
-        </option>
-      ))}
-    </SelectField>
+    />
   )
 }

@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthState } from '../auth/authContext'
+import { chooseOption } from '../components/choiceTesting'
 import { ACCOUNTING_MODULE, ACCOUNTING_RIGHTS } from '../lib/accounting'
 import type { Account, Page, Product } from '../lib/types'
 import { ProductPage } from './ProductPage'
@@ -62,10 +63,19 @@ const REVENUE_ACCOUNTS: Page<Account> = {
       directPostingAllowed: true,
       active: true,
     },
+    {
+      id: 4,
+      accountNumber: '3400',
+      name: 'Dienstleistungsertrag',
+      accountType: 'REVENUE',
+      orPosition: 'ER_NETTOERLOESE',
+      directPostingAllowed: true,
+      active: true,
+    },
   ],
   page: 0,
-  size: 200,
-  totalElements: 1,
+  size: 20,
+  totalElements: 2,
   totalPages: 1,
   sort: 'accountNumber,asc',
 }
@@ -92,6 +102,8 @@ const PRICE_GROUPS = [
 
 /** What the next write answers with, when it is meant to be refused. */
 let refusal: unknown = null
+/** The product the mask reads; {@link STORED} unless a test is about its prices. */
+let product: Product = STORED
 
 function stubFetch() {
   vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
@@ -106,13 +118,13 @@ function stubFetch() {
           }),
         )
       }
-      return json(STORED)
+      return json(product)
     }
     if (url.includes('/vat-rates')) return json({ STANDARD: 8.1, REDUCED: 2.6 })
     if (url.includes('/accounting/accounts')) return json(REVENUE_ACCOUNTS)
     if (url.includes('/price-groups')) return json(PRICE_GROUPS)
     if (url.includes('/units')) return json(UNITS)
-    if (url.includes('/products/7')) return json(STORED)
+    if (url.includes('/products/7')) return json(product)
     return json([])
   })
 }
@@ -120,6 +132,7 @@ function stubFetch() {
 beforeEach(() => {
   written = []
   refusal = null
+  product = STORED
   stubFetch()
   container = document.createElement('div')
   document.body.appendChild(container)
@@ -314,7 +327,25 @@ describe('ProductPage', () => {
 
     expect(text()).toContain('Ertragskonto')
     // Out of the chart, not out of a maintained list: number and name in one line.
-    expect(text()).toContain('3000 · Warenertrag')
+    expect(fieldNamed('Ertragskonto').value).toBe('3000 · Warenertrag')
+  })
+
+  /** The account is searched in the chart, and the product carries its number. */
+  it('productPageSendsTheRevenueAccountChosenInTheChartTest', async () => {
+    await render(
+      session([...READS_PRODUCTS, ACCOUNTING_RIGHTS.read], [ACCOUNTING_MODULE]),
+      '7',
+    )
+    await openAccountingRegister()
+
+    await chooseOption(fieldNamed('Ertragskonto'), '3400 Dienstleistungsertrag', 'Dienst')
+    await settle()
+
+    expect(fieldNamed('Ertragskonto').value).toBe('3400 · Dienstleistungsertrag')
+    await act(async () => save()?.click())
+    await settle()
+    const put = written.find((request) => request.method === 'PUT')
+    expect(put?.body.revenueAccount).toBe('3400')
   })
 
   it('productPageHidesTheRevenueAccountWithoutTheRightTest', async () => {
@@ -333,6 +364,44 @@ describe('ProductPage', () => {
 
     expect(text()).not.toContain('Ertragskonto')
     expect(text()).toContain('MwSt-Behandlung')
+  })
+
+  /** A line of the price table takes its group through the search, and is saved with it. */
+  it('productPagePricesChoosesTheGroupOfALineTest', async () => {
+    await render(session(READS_PRODUCTS, []), '7')
+    await act(async () => register('Preise')?.click())
+    await settle()
+    await act(async () => register('Zeile hinzufügen')?.click())
+    await settle()
+
+    const group = fieldNamed('Preisgruppe der Zeile Grundpreis')
+    await chooseOption(group, 'WIEDER · Wiederverkauf', 'wieder')
+    await settle()
+    const price = container.querySelector(
+      '[aria-label="Preis der Zeile WIEDER · Wiederverkauf"]',
+    ) as HTMLInputElement
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(price, '140')
+      price.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => save()?.click())
+    await settle()
+
+    const put = written.find((request) => request.url.endsWith('/products/7/prices'))
+    expect(put?.body.prices).toEqual([{ priceGroupId: 4, price: 140 }])
+  })
+
+  /** A stored line reads with its group; the base price is the quiet first choice. */
+  it('productPagePricesShowsTheGroupOfAStoredLineTest', async () => {
+    product = { ...STORED, prices: [{ id: 1, priceGroupId: 4, price: 140 }, { id: 2, price: 150 }] }
+    await render(session(['PRODUCT_READ'], []), '7')
+    await act(async () => register('Preise')?.click())
+    await settle()
+
+    expect(fieldNamed('Preisgruppe der Zeile WIEDER').value).toBe('WIEDER · Wiederverkauf')
+    expect(fieldNamed('Preisgruppe der Zeile Grundpreis').value).toBe('Grundpreis')
+    // Without the write right the line is only read.
+    expect(fieldNamed('Preisgruppe der Zeile WIEDER').disabled).toBe(true)
   })
 
   /**

@@ -3,9 +3,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Badge } from '../../components/Badge'
 import { Button } from '../../components/Button'
 import { CheckboxField } from '../../components/CheckboxField'
+import { ChoiceField } from '../../components/ChoiceField'
 import { ErrorNotice } from '../../components/Notice'
 import { Panel } from '../../components/Panel'
-import { SelectField } from '../../components/SelectField'
 import { useAuth } from '../../auth/useAuth'
 import { api } from '../../lib/api'
 import { PERMISSION_MODULES, labelOf, permissionAction, permissionHint } from '../../lib/labels'
@@ -113,18 +113,17 @@ export function UserAccessPanel({
     >
       <div className="grid gap-5">
         <div className="flex flex-wrap items-end gap-3">
-          <SelectField
+          <ChoiceField
             label="Mandant"
-            value={tenantId ?? ''}
-            onChange={(event) => setTenantId(Number(event.target.value))}
+            choices={tenants.map((tenant) => ({
+              value: String(tenant.id),
+              label: `${tenant.code} · ${tenant.name}`,
+            }))}
+            value={tenantId === null ? '' : String(tenantId)}
+            onChoose={(value) => setTenantId(Number(value))}
+            placeholder="Bitte wählen"
             className="min-w-[15rem] flex-1"
-          >
-            {tenants.map((tenant) => (
-              <option key={tenant.id} value={tenant.id}>
-                {tenant.code} · {tenant.name}
-              </option>
-            ))}
-          </SelectField>
+          />
 
           {mayWrite &&
             tenantId !== null &&

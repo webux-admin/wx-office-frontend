@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthState } from '../auth/authContext'
+import { chooseOption, optionText, shownOptions } from '../components/choiceTesting'
 import { JOURNAL_NUMBER_RANGE_CODE } from '../lib/accounting'
 import type { DocumentType, NumberRange } from '../lib/types'
 import { NumberRangePage } from './NumberRangePage'
@@ -67,10 +68,13 @@ const RANGES: NumberRange[] = [
 const TYPES: DocumentType[] = [
   { id: 1, code: 'RE', name: 'Rechnung', category: 'INVOICE', active: true },
   { id: 2, code: JOURNAL_NUMBER_RANGE_CODE, name: 'Journal', category: 'INVOICE', active: true },
+  { id: 3, code: 'AU', name: 'Auftrag', category: 'ORDER', active: true },
 ]
 
 let container: HTMLDivElement
 let root: Root
+/** Every write the page sent, by method and address. */
+let written: { request: string; body: unknown }[]
 
 function json(body: unknown) {
   return Promise.resolve(
@@ -82,9 +86,13 @@ function json(body: unknown) {
 }
 
 beforeEach(() => {
-  vi.stubGlobal('fetch', (url: string) =>
-    url.includes('/document-types') ? json(TYPES) : json(RANGES),
-  )
+  written = []
+  vi.stubGlobal('fetch', (url: string, options?: RequestInit) => {
+    if (options?.method !== undefined && options.method !== 'GET') {
+      written.push({ request: `${options.method} ${url}`, body: JSON.parse(String(options.body ?? '{}')) })
+    }
+    return url.includes('/document-types') ? json(TYPES) : json(RANGES)
+  })
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -126,9 +134,20 @@ function button(text: string): HTMLButtonElement | undefined {
   ) as HTMLButtonElement | undefined
 }
 
-/** The codes the picker of the dialog offers. */
-function options(): string[] {
-  return [...container.querySelectorAll('option')].map((entry) => entry.value)
+/** The control a label points at, found the way a user finds it: by its wording. */
+function field(label: string): HTMLInputElement {
+  const found = [...container.querySelectorAll('label')].find(
+    (entry) => entry.textContent?.trim() === label,
+  )
+  const control = found?.htmlFor ? document.getElementById(found.htmlFor) : null
+  if (!control) throw new Error(`Kein Feld mit der Beschriftung "${label}"`)
+  return control as HTMLInputElement
+}
+
+/** The kinds the search field of the dialog offers, as they read. */
+async function offeredKinds(): Promise<string[]> {
+  await act(async () => field('Belegart').focus())
+  return shownOptions().map(optionText)
 }
 
 describe('NumberRangePage', () => {
@@ -163,7 +182,39 @@ describe('NumberRangePage', () => {
     })
     await settle()
 
-    expect(options()).toContain('RE')
-    expect(options()).not.toContain(JOURNAL_NUMBER_RANGE_CODE)
+    const offered = await offeredKinds()
+    expect(offered).toContain('RE · Rechnung')
+    expect(offered.some((kind) => kind.startsWith(JOURNAL_NUMBER_RANGE_CODE))).toBe(false)
+  })
+
+  /** A kind is searched by its name and the range is laid out under its code. */
+  it('numberRangePageLaysOutARangeForTheKindChosenTest', async () => {
+    await render()
+    await act(async () => {
+      button('Nummernkreis')?.click()
+    })
+    await settle()
+
+    await chooseOption(field('Belegart'), 'AU · Auftrag', 'Auf')
+    await act(async () => {
+      button('Speichern')?.click()
+    })
+    await settle()
+
+    expect(written[0].request).toBe(
+      `PUT /api/tenants/${TENANT}/number-ranges/AU/${new Date().getFullYear()}`,
+    )
+  })
+
+  /** Without a kind, there is nothing to lay out. */
+  it('numberRangePageSavesNothingWithoutAKindTest', async () => {
+    await render()
+    await act(async () => {
+      button('Nummernkreis')?.click()
+    })
+    await settle()
+
+    expect(field('Belegart').placeholder).toBe('Bitte wählen')
+    expect(button('Speichern')?.disabled).toBe(true)
   })
 })

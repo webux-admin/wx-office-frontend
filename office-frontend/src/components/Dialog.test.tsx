@@ -2,6 +2,7 @@
 import { act, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { ChoiceField } from './ChoiceField'
 import { Dialog } from './Dialog'
 import { DialogCancelButton } from './DialogCancelButton'
 
@@ -158,6 +159,41 @@ describe('Dialog', () => {
     let closed = false
     act(() => root.render(<Mask onClosed={() => (closed = true)} />))
     type(container.querySelector('input') as HTMLInputElement, 'A')
+
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    })
+
+    expect(closed).toBe(false)
+    expect(container.textContent).toContain('Änderungen verwerfen?')
+  })
+
+  /** A pick in a search field counts as a change, though nothing was typed — as a select did. */
+  it('dialogAsksBeforeDiscardingWhatWasPickedTest', () => {
+    let closed = false
+    function Picking() {
+      const [value, setValue] = useState('1')
+      return (
+        <Dialog open onClose={() => (closed = true)} title="Lagerort wählen" footer={<DialogCancelButton />}>
+          <ChoiceField
+            label="Lagerort"
+            choices={[
+              { value: '1', label: 'Hauptlager' },
+              { value: '2', label: 'Aussenlager' },
+            ]}
+            value={value}
+            onChoose={setValue}
+          />
+        </Dialog>
+      )
+    }
+    act(() => root.render(<Picking />))
+    act(() => (container.querySelector('input') as HTMLInputElement).focus())
+    act(() =>
+      ([...document.querySelectorAll('[role="option"]')].find((option) =>
+        option.textContent?.includes('Aussenlager'),
+      ) as HTMLElement).click(),
+    )
 
     act(() => {
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))

@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthState } from '../auth/authContext'
+import { chooseOption, typeIntoField } from '../components/choiceTesting'
 import {
   ACCOUNTING_RIGHTS,
   ACCOUNTING_SETTINGS_PATH,
@@ -328,13 +329,36 @@ function panelButton(title: string, text: string): HTMLButtonElement | undefined
   ) as HTMLButtonElement | undefined
 }
 
-/** Picks an option in one panel the way a person would. */
-async function chooseIn(title: string, value: string) {
-  const select = panel(title)?.querySelector('select') ?? undefined
-  expect(select).toBeDefined()
+/** The search field of one panel, or undefined while the panel shows none. */
+function searchIn(title: string): HTMLInputElement | undefined {
+  return panel(title)?.querySelector('input') ?? undefined
+}
+
+/**
+ * Picks an account in one panel the way a person would: types its number and takes the hit.
+ *
+ * @param option what the hit reads, number and name, for example «3000 Warenertrag»
+ */
+async function chooseIn(title: string, option: string) {
+  const input = searchIn(title)
+  expect(input).toBeDefined()
+  if (input === undefined) return
+  await chooseOption(input, option, option.split(' ')[0])
+  await settle()
+}
+
+/** Empties the search field of one panel and leaves it, which chooses no account. */
+async function clearIn(title: string) {
+  const input = searchIn(title)
+  expect(input).toBeDefined()
+  if (input === undefined) return
   await act(async () => {
-    if (select !== undefined) select.value = value
-    select?.dispatchEvent(new Event('change', { bubbles: true }))
+    input.focus()
+    typeIntoField(input, '')
+  })
+  // Not onto «Speichern»: it is shut until the field has chosen, and a shut button takes no focus.
+  await act(async () => {
+    input.blur()
   })
   await settle()
 }
@@ -576,7 +600,7 @@ describe('AccountingStatePage', () => {
   it('savesTheDefaultRevenueAccountTest', async () => {
     await render()
 
-    await chooseIn(ACCOUNT_PANEL, '3000')
+    await chooseIn(ACCOUNT_PANEL, '3000 Warenertrag')
     await act(async () => {
       panelButton(ACCOUNT_PANEL, 'Speichern')?.click()
     })
@@ -598,7 +622,7 @@ describe('AccountingStatePage', () => {
     settings = { ...STORED, defaultRevenueAccountNo: '3200' }
     await render()
 
-    await chooseIn(ACCOUNT_PANEL, '')
+    await clearIn(ACCOUNT_PANEL)
     await act(async () => {
       panelButton(ACCOUNT_PANEL, 'Speichern')?.click()
     })
@@ -620,7 +644,7 @@ describe('AccountingStatePage', () => {
     settings = { ...STORED, postingsLockedUntil: '2026-12-31' }
     await render()
 
-    await chooseIn(ACCOUNT_PANEL, '3000')
+    await chooseIn(ACCOUNT_PANEL, '3000 Warenertrag')
     await act(async () => {
       panelButton(ACCOUNT_PANEL, 'Speichern')?.click()
     })
@@ -654,9 +678,7 @@ describe('AccountingStatePage', () => {
     settings = { ...STORED, defaultRevenueAccountNo: '3200' }
     await render()
 
-    const select = panel(ACCOUNT_PANEL)?.querySelector('select')
-    expect(select?.value).toBe('3200')
-    expect(panel(ACCOUNT_PANEL)?.textContent).toContain('3200 · Dienstleistungsertrag')
+    expect(searchIn(ACCOUNT_PANEL)?.value).toBe('3200 · Dienstleistungsertrag')
   })
 
   /** Reading the settings is one right, setting the account is another. */
@@ -664,7 +686,7 @@ describe('AccountingStatePage', () => {
     settings = { ...STORED, defaultRevenueAccountNo: '3200' }
     await render(READ_ONLY)
 
-    expect(panel(ACCOUNT_PANEL)?.querySelector('select')).toBeNull()
+    expect(searchIn(ACCOUNT_PANEL)).toBeUndefined()
     // Shown all the same: whoever may read the settings may read what is set.
     expect(panel(ACCOUNT_PANEL)?.textContent).toContain('3200')
   })

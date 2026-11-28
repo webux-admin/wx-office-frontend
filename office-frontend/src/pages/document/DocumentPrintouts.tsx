@@ -4,14 +4,15 @@ import { Printer as PrinterIcon, X } from 'lucide-react'
 import { Badge } from '../../components/Badge'
 import { Button } from '../../components/Button'
 import { CheckboxField } from '../../components/CheckboxField'
+import { ChoiceField } from '../../components/ChoiceField'
 import { ErrorNotice, LoadingBlock } from '../../components/Notice'
 import { Panel } from '../../components/Panel'
 import { RowOrderButtons } from '../../components/RowOrderButtons'
-import { SelectField } from '../../components/SelectField'
 import { TextField } from '../../components/TextField'
 import { useAuth } from '../../auth/useAuth'
 import { api } from '../../lib/api'
 import type { DocumentPrintout, PrintLayout } from '../../lib/types'
+import { copyLayoutChoices } from '../../printlayout/layoutChoices'
 import { usePrintLayouts } from '../../printlayout/usePrintLayouts'
 import { PrintQueueDialog } from './PrintQueueDialog'
 import {
@@ -65,7 +66,7 @@ export function DocumentPrintouts({
     queryFn: () => api.get<DocumentPrintout[]>(`${base}/printouts`),
   })
 
-  // Only for the dropdown of the form a copy may print on. Asked only where the right is there: the name
+  // Only for the search field of the form a copy may print on. Asked only where the right is there: the name
   // travels with the copy, so a user without PRINT_LAYOUT_READ still sees what is set — and
   // asking anyway would be a 403 on every document.
   const mayReadLayouts = can('PRINT_LAYOUT_READ')
@@ -345,22 +346,15 @@ function EditableRow({
           tooltip={`Wie viele Blätter dieser Ausfertigung, 1 bis ${MAX_SHEETS}.`}
         />
         {mayReadLayouts ? (
-          <SelectField
+          <ChoiceField
             label="Druckvorlage"
+            choices={copyLayoutChoices(forms, row.documentLayoutId, 'Wie der Beleg')}
             value={row.documentLayoutId}
-            onChange={(event) => onChange({ documentLayoutId: event.target.value })}
+            onChoose={(documentLayoutId) => onChange({ documentLayoutId })}
+            placeholder="Wie der Beleg"
             className="sm:col-span-2 lg:col-span-1"
             tooltip="Eine eigene Vorlage, zum Beispiel ein Lieferschein ohne Preise. «Wie der Beleg» nimmt die Vorlage der Belegart."
-          >
-            <option value="">Wie der Beleg</option>
-            {forms
-              .filter((form) => form.active || `${form.id}` === row.documentLayoutId)
-              .map((form) => (
-                <option key={form.id} value={form.id}>
-                  {form.active ? form.name : `${form.name} (deaktiviert)`}
-                </option>
-              ))}
-          </SelectField>
+          />
         ) : (
           <p className="text-small text-text-tertiary sm:col-span-2 lg:col-span-1">
             Die Vorlage bleibt, wie sie ist. Zum Ändern brauchen Sie das Recht, Druckvorlagen zu

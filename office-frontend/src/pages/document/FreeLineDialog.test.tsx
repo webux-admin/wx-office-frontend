@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthState } from '../../auth/authContext'
+import { chooseOption } from '../../components/choiceTesting'
 import { fillRichText, isRichText } from '../../components/richTextTesting'
 import { ACCOUNTING_RIGHTS } from '../../lib/accounting'
 import type { DocumentLine } from '../../lib/types'
@@ -159,28 +160,6 @@ function button(label: string): HTMLButtonElement {
   return found
 }
 
-/** The dropdown behind a label, which `field` cannot return: a select is neither. */
-function selectField(label: string): HTMLSelectElement {
-  const owner = [...container.querySelectorAll('label')].find(
-    (candidate) => candidate.textContent?.trim() === label,
-  )
-  const id = owner?.getAttribute('for')
-  const control = id ? container.querySelector<HTMLSelectElement>(`[id="${id}"]`) : null
-  if (!control) throw new Error(`Keine Auswahl mit der Beschriftung "${label}"`)
-  return control
-}
-
-/** Picks an option the way a browser does. */
-function choose(control: HTMLSelectElement, value: string) {
-  Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set?.call(
-    control,
-    value,
-  )
-  act(() => {
-    control.dispatchEvent(new Event('change', { bubbles: true }))
-  })
-}
-
 function click(element: HTMLElement) {
   act(() => {
     element.click()
@@ -254,7 +233,7 @@ describe('FreeLineDialog', () => {
 
     type(field('Bezeichnung'), 'Anfahrt')
     type(field('Einzelpreis'), '120')
-    choose(selectField('Ertragskonto'), '3400')
+    await chooseOption(field('Ertragskonto'), '3400 Dienstleistungserlöse', '34')
     click(button('Hinzufügen'))
 
     expect(calls.sent[0].revenueAccount).toBe('3400')
@@ -269,7 +248,8 @@ describe('FreeLineDialog', () => {
 
     // The field stands on «Vorgabe», and «Vorgabe» is a key that is not sent: an empty string
     // would be a chosen account, and the backend would look for one under that number.
-    expect(selectField('Ertragskonto').value).toBe('')
+    expect(field('Ertragskonto').value).toBe('')
+    expect((field('Ertragskonto') as HTMLInputElement).placeholder).toBe('– Vorgabe –')
     expect(calls.sent[0]).not.toHaveProperty('revenueAccount')
   })
 

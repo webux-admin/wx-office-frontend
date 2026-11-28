@@ -4,7 +4,7 @@ import type { DocumentPrintout } from '../../lib/types'
 /**
  * The copies of one document while they are being edited.
  *
- * <p>Every field is a string, because that is what an input and a `<select>` hold. They become
+ * <p>Every field is a string, because that is what an input and a choice field hold. They become
  * numbers once, on the way out, rather than on every keystroke.
  */
 export type PrintoutRow = {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '../../components/Button'
+import { ChoiceField } from '../../components/ChoiceField'
 import { Dialog } from '../../components/Dialog'
 import { ErrorNotice, WarningNotice } from '../../components/Notice'
 import { TextField } from '../../components/TextField'
@@ -13,6 +14,7 @@ import {
   manualReasonsFor,
   stockBalanceKey,
   stockBalancesUrl,
+  stockLocationChoices,
   stockMovementsUrl,
   stockTransfersUrl,
   unknownBarcodeMessage,
@@ -284,41 +286,32 @@ export function BookStockDialog({
           />
 
           {withLocations && (
-            <SelectField
+            <ChoiceField
               label={form.kind === 'TRANSFER' ? 'Von' : 'Lagerort'}
+              choices={stockLocationChoices(locations)}
               value={form.locationId}
-              onChange={(event) => {
+              onChoose={(locationId) => {
                 setConfirmedShortfall(false)
-                change({ locationId: event.target.value })
+                change({ locationId })
               }}
-            >
-              {locations.map((location) => (
-                <option key={location.id} value={`${location.id}`}>
-                  {location.code} · {location.name}
-                </option>
-              ))}
-            </SelectField>
+              placeholder="Bitte wählen"
+            />
           )}
 
           {form.kind === 'TRANSFER' && (
-            <SelectField
+            <ChoiceField
               label="Nach"
+              choices={stockLocationChoices(locations)}
               value={form.toLocationId}
-              onChange={(event) => change({ toLocationId: event.target.value })}
+              onChoose={(toLocationId) => change({ toLocationId })}
+              placeholder="Ziel wählen"
               invalid={form.toLocationId !== '' && form.toLocationId === form.locationId}
               hint={
                 form.toLocationId !== '' && form.toLocationId === form.locationId
                   ? 'Quelle und Ziel müssen verschieden sein.'
                   : undefined
               }
-            >
-              <option value="">Ziel wählen</option>
-              {locations.map((location) => (
-                <option key={location.id} value={`${location.id}`}>
-                  {location.code} · {location.name}
-                </option>
-              ))}
-            </SelectField>
+            />
           )}
 
           {form.kind === 'IN' && (

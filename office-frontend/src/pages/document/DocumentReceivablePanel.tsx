@@ -11,7 +11,7 @@ import { TextField } from '../../components/TextField'
 import { useAuth } from '../../auth/useAuth'
 import { ACCOUNTING_MODULE, ACCOUNTING_RIGHTS } from '../../lib/accounting'
 import { useRunsModule } from '../../lib/modules'
-import { AccountSelect } from '../accounting/AccountSelect'
+import { AccountField } from '../accounting/AccountField'
 import { formatAmount, formatDate, formatDateTime, toIsoDate } from '../../lib/format'
 import {
   PAYMENT_KINDS,
@@ -532,7 +532,7 @@ export function DocumentReceivablePanel({
               booked, and nothing is guessed from the IBAN printed on the invoice either
               (backend ADR-0128). */}
           {booksHere && (
-            <AccountSelect
+            <AccountField
               label="Geldkonto"
               tenantId={tenantId}
               accountType="ASSET"

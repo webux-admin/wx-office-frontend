@@ -3,6 +3,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { chooseOption } from '../../components/choiceTesting'
 import type { Product, StockBalance, StockLocation } from '../../lib/types'
 import { BookStockDialog } from './BookStockDialog'
 
@@ -39,9 +40,13 @@ const BALANCES: StockBalance[] = [
 
 let container: HTMLDivElement
 let root: Root
+/** Every booking the dialog sent, as address and body. */
+let posted: { url: string; body: unknown }[]
 
 function stubFetch() {
-  vi.stubGlobal('fetch', (url: string) => {
+  posted = []
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+    if (init?.method === 'POST') posted.push({ url, body: JSON.parse(String(init.body)) })
     const body = url.includes('/inventory/balances')
       ? BALANCES
       : url.includes('/catalogues')
@@ -103,10 +108,6 @@ function field(label: string): HTMLInputElement {
   return document.getElementById(id ?? '') as HTMLInputElement
 }
 
-function select(label: string): HTMLSelectElement {
-  return field(label) as unknown as HTMLSelectElement
-}
-
 function type(input: HTMLInputElement, value: string) {
   const setter = Object.getOwnPropertyDescriptor(
     window.HTMLInputElement.prototype,
@@ -114,15 +115,6 @@ function type(input: HTMLInputElement, value: string) {
   )?.set
   setter?.call(input, value)
   input.dispatchEvent(new Event('input', { bubbles: true }))
-}
-
-function choose(element: HTMLSelectElement, value: string) {
-  const setter = Object.getOwnPropertyDescriptor(
-    window.HTMLSelectElement.prototype,
-    'value',
-  )?.set
-  setter?.call(element, value)
-  element.dispatchEvent(new Event('change', { bubbles: true }))
 }
 
 function button(text: string): HTMLButtonElement | undefined {
@@ -153,6 +145,19 @@ describe('BookStockDialog', () => {
 
     expect(field('Menge').value).toBe('3')
     expect(document.body.textContent).toContain('Hauptlager: 12 → 15')
+  })
+
+  /** Another location is searched among the active ones, and the preview follows it (#115). */
+  it('bookStockDialogBooksAtAnotherLocationTest', async () => {
+    await show([MAIN, OUTER])
+    expect(field('Lagerort').value).toBe('HAUPT · Hauptlager')
+
+    await chooseOption(field('Lagerort'), 'AUSSEN · Aussenlager', 'aussen')
+    await act(async () => {
+      type(field('Menge'), '8')
+    })
+
+    expect(document.body.textContent).toContain('Aussenlager: 0 → 8')
   })
 
   /** One location is nothing to choose, so the field is not drawn at all. */
@@ -241,17 +246,36 @@ describe('BookStockDialog', () => {
     await act(async () => {
       type(field('Menge'), '5')
     })
-    await act(async () => {
-      choose(select('Nach'), '1')
-    })
+    await chooseOption(field('Nach'), 'HAUPT · Hauptlager', 'haupt')
 
     expect(button('Buchen')?.disabled).toBe(true)
+    expect(field('Nach').getAttribute('aria-invalid')).toBe('true')
     expect(document.body.textContent).toContain('Quelle und Ziel müssen verschieden sein.')
 
-    await act(async () => {
-      choose(select('Nach'), '2')
-    })
+    await chooseOption(field('Nach'), 'AUSSEN · Aussenlager', 'aussen')
 
     expect(button('Buchen')?.disabled).toBe(false)
+  })
+
+  /** A transfer sends the two locations chosen through the search, by their ids. */
+  it('bookStockDialogSendsTheTransferTest', async () => {
+    await show([MAIN, OUTER])
+    await act(async () => {
+      button('Umlagerung')?.click()
+    })
+    expect(field('Nach').value).toBe('')
+    expect(field('Nach').placeholder).toBe('Ziel wählen')
+
+    await act(async () => {
+      type(field('Menge'), '5')
+    })
+    await chooseOption(field('Nach'), 'AUSSEN · Aussenlager', 'aussen')
+    await act(async () => {
+      button('Buchen')?.click()
+    })
+
+    expect(posted).toHaveLength(1)
+    expect(posted[0].url).toBe('/api/tenants/1/inventory/transfers')
+    expect(posted[0].body).toMatchObject({ productId: 42, fromLocationId: 1, toLocationId: 2, quantity: 5 })
   })
 })

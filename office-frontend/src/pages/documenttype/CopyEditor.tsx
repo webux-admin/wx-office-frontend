@@ -1,10 +1,11 @@
 import { X } from 'lucide-react'
 import { CheckboxField } from '../../components/CheckboxField'
+import { ChoiceField } from '../../components/ChoiceField'
 import { Panel } from '../../components/Panel'
 import { RowOrderButtons } from '../../components/RowOrderButtons'
-import { SelectField } from '../../components/SelectField'
 import { TextField } from '../../components/TextField'
 import { useAuth } from '../../auth/useAuth'
+import { copyLayoutChoices } from '../../printlayout/layoutChoices'
 import { usePrintLayouts } from '../../printlayout/usePrintLayouts'
 import {
   MAX_COPIES,
@@ -109,25 +110,16 @@ export function CopyEditor({
                   tooltip={`Wie viele Blätter, 1 bis ${MAX_SHEETS}.`}
                 />
                 {mayReadLayouts ? (
-                  <SelectField
+                  <ChoiceField
                     label="Druckvorlage"
+                    choices={copyLayoutChoices(forms, row.documentLayoutId, 'Wie der Beleg')}
                     value={row.documentLayoutId}
+                    onChoose={(documentLayoutId) => replace(index, { documentLayoutId })}
+                    placeholder="Wie der Beleg"
                     disabled={disabled || layouts.isPending}
-                    onChange={(event) =>
-                      replace(index, { documentLayoutId: event.target.value })
-                    }
                     className="sm:col-span-2 lg:col-span-1"
                     tooltip="Nur für diese Ausfertigung, zum Beispiel ohne Preise. «Wie der Beleg» nimmt die Vorlage oben."
-                  >
-                    <option value="">Wie der Beleg</option>
-                    {forms
-                      .filter((form) => form.active || `${form.id}` === row.documentLayoutId)
-                      .map((form) => (
-                        <option key={form.id} value={form.id}>
-                          {form.active ? form.name : `${form.name} (deaktiviert)`}
-                        </option>
-                      ))}
-                  </SelectField>
+                  />
                 ) : (
                   <p className="text-small text-text-tertiary sm:col-span-2 lg:col-span-1">
                     Ohne Recht für Druckvorlagen bleibt die Vorlage unverändert.

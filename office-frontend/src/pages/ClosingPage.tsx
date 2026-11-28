@@ -3,6 +3,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { Check, CircleAlert, CircleDashed, FileText } from 'lucide-react'
 import { Button } from '../components/Button'
 import { CheckboxField } from '../components/CheckboxField'
+import { ChoiceField } from '../components/ChoiceField'
 import { DataTable, type Column } from '../components/DataTable'
 import {
   EmptyState,
@@ -135,20 +136,18 @@ function Closing({ tenantId }: { tenantId: number }) {
       />
 
       <div className="grid gap-4 px-8 pb-12">
-        <SelectField
+        <ChoiceField
           label="Geschäftsjahr"
+          choices={available.map((entry) => ({
+            value: String(entry.id),
+            label: `${entry.label} — ${FISCAL_YEAR_STATUS[entry.status]}`,
+          }))}
           value={chosen === null ? '' : String(chosen)}
-          onChange={(event) =>
-            setFiscalYearId(event.target.value === '' ? null : Number(event.target.value))
-          }
+          onChoose={(value) => setFiscalYearId(Number(value))}
+          placeholder="Bitte wählen"
+          emptyText="Noch kein Geschäftsjahr."
           className="w-[13.75rem]"
-        >
-          {available.map((entry) => (
-            <option key={entry.id} value={entry.id}>
-              {entry.label} — {FISCAL_YEAR_STATUS[entry.status]}
-            </option>
-          ))}
-        </SelectField>
+        />
 
         {/* One of the five states at a time, and the failure first of them. A list that could
             not be read is not an empty list: «Es gibt noch kein Geschäftsjahr» beside «Das

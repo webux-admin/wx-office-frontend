@@ -1,12 +1,13 @@
 import type { ReactNode } from 'react'
 import { Badge } from '../components/Badge'
+import { ChoiceField } from '../components/ChoiceField'
 import { DataTable, type Column } from '../components/DataTable'
 import { EmptyState, ErrorNotice, WarningNotice } from '../components/Notice'
 import { MarkdownLine } from '../components/MarkdownLine'
 import { Panel } from '../components/Panel'
 import { SegmentedControl } from '../components/SegmentedControl'
-import { SelectField } from '../components/SelectField'
 import { TextField } from '../components/TextField'
+import type { Choice } from '../lib/choices'
 import { formatDurationShort } from '../lib/duration'
 import { isToldByFields } from '../lib/fieldErrors'
 import { formatAmount, formatDate, formatPercent } from '../lib/format'
@@ -25,11 +26,32 @@ import {
   totalLabel,
 } from '../lib/timeBilling'
 import type { TimesOf } from '../lib/timetracking'
-import type { TimeBillingCandidate, TimeBillingLine, TimeBillingPreview } from '../lib/types'
+import type {
+  DocumentSummary,
+  TimeBillingCandidate,
+  TimeBillingLine,
+  TimeBillingPreview,
+} from '../lib/types'
 import type { TimeBilling } from './useTimeBilling'
 
 /** The fields of the mask the backend can name a message for (backend ADR-0132). */
 const FIELDS = ['until', 'grouping', 'documentId', 'entryIds'] as const
+
+/** The target that writes a draft of its own rather than into one the customer has. */
+const NEW_INVOICE = 'Neue Rechnung'
+
+/**
+ * The choices of «Ziel»: a new invoice first, then the drafts of the customer, then a chosen
+ * draft the list does not name (yet), so the field never shows a target nobody can see.
+ */
+function targetChoices(drafts: readonly DocumentSummary[], documentId: number | null): Choice[] {
+  const listed = drafts.map((draft) => ({ value: String(draft.id), label: draftOptionLabel(draft) }))
+  const missing =
+    documentId !== null && !drafts.some((draft) => draft.id === documentId)
+      ? [{ value: String(documentId), label: `Entwurf ${documentId}` }]
+      : []
+  return [{ value: '', label: NEW_INVOICE }, ...listed, ...missing]
+}
 
 /**
  * The body of «Zeiten abrechnen»: day, grouping and target above, the entries with their ticks,
@@ -94,26 +116,15 @@ export function TimeBillingForm({
             )}
           </div>
           {choosesTarget && (
-            <SelectField
+            <ChoiceField
               label="Ziel"
+              choices={targetChoices(billing.drafts, form.documentId)}
               value={form.documentId === null ? '' : String(form.documentId)}
-              onChange={(event) =>
-                billing.setDocumentId(event.target.value === '' ? null : Number(event.target.value))
-              }
+              onChoose={(value) => billing.setDocumentId(value === '' ? null : Number(value))}
+              placeholder={NEW_INVOICE}
               error={errors.documentId}
               tooltip="Ein neuer Rechnungsentwurf oder einer, den der Kunde schon hat. Ausgestellt wird am Beleg."
-            >
-              <option value="">Neue Rechnung</option>
-              {billing.drafts.map((draft) => (
-                <option key={draft.id} value={draft.id}>
-                  {draftOptionLabel(draft)}
-                </option>
-              ))}
-              {form.documentId !== null &&
-                !billing.drafts.some((draft) => draft.id === form.documentId) && (
-                  <option value={form.documentId}>Entwurf {form.documentId}</option>
-                )}
-            </SelectField>
+            />
           )}
         </div>
         {!choosesTarget && errors.documentId !== undefined && (

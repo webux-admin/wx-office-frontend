@@ -10,7 +10,7 @@ import { ACCOUNTING_MODULE, ACCOUNTING_RIGHTS } from '../../lib/accounting'
 import { parseDecimal } from '../../lib/format'
 import { useRunsModule } from '../../lib/modules'
 import type { DocumentLine, VatCategory } from '../../lib/types'
-import { AccountSelect } from '../accounting/AccountSelect'
+import { AccountField } from '../accounting/AccountField'
 import { CatalogueSelect } from '../../masterdata/CatalogueSelect'
 import { MasterDataSelect } from '../../masterdata/MasterDataSelect'
 import { DiscountPair, MoreDetails, ServiceDateFields } from './LineDialogParts'
@@ -232,7 +232,7 @@ export function FreeLineDialog({
         {/* Only where this tenant keeps books and this session may read them: the dropdown
             behind it runs on ACCOUNTING_READ and would stand empty otherwise. */}
         {showsAccount && (
-          <AccountSelect
+          <AccountField
             label="Ertragskonto"
             tenantId={tenantId}
             value={revenueAccount}

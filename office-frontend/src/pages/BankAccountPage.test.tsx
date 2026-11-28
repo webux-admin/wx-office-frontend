@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthState } from '../auth/authContext'
+import { chooseOption } from '../components/choiceTesting'
 import { ACCOUNTING_RIGHTS } from '../lib/accounting'
 import { BANKING_RIGHTS } from '../lib/banking'
 import { BankAccountPage } from './BankAccountPage'
@@ -52,9 +53,27 @@ const BANKING_ONLY = auth(['BANKING'], [BANKING_RIGHTS.read])
 const WITH_ACCOUNTING = auth(['BANKING', 'ACCOUNTING'],
   [BANKING_RIGHTS.read, ACCOUNTING_RIGHTS.read])
 
+/** The same, and a session that may also decide where the money is booked. */
+const CONFIGURES_ACCOUNTING = auth(['BANKING', 'ACCOUNTING'],
+  [BANKING_RIGHTS.read, ACCOUNTING_RIGHTS.read, ACCOUNTING_RIGHTS.configure])
+
+/** What the screen wrote, in order. */
+let written: { url: string; method: string; body: unknown }[] = []
+
 /** Answers the three lists this screen reads. */
 function stubFetch() {
-  vi.stubGlobal('fetch', (url: string) => {
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+    const method = init?.method ?? 'GET'
+    if (method !== 'GET') {
+      const sent: unknown = JSON.parse(String(init?.body))
+      written.push({ url, method, body: sent })
+      return Promise.resolve(
+        new Response(JSON.stringify(sent), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+    }
     let body: unknown = []
     if (url.includes('/accounting/bank-accounts')) {
       body = [
@@ -69,7 +88,10 @@ function stubFetch() {
       ]
     } else if (url.includes('/accounting/accounts')) {
       body = {
-        content: [{ id: 42, accountNumber: '1020', name: 'Bankguthaben', accountType: 'ASSET' }],
+        content: [
+          { id: 42, accountNumber: '1020', name: 'Bankguthaben', accountType: 'ASSET' },
+          { id: 43, accountNumber: '1021', name: 'Bankguthaben EUR', accountType: 'ASSET' },
+        ],
         page: { number: 0, size: 50, totalElements: 1, totalPages: 1 },
       }
     } else if (url.includes('/bank-accounts')) {
@@ -94,6 +116,7 @@ function stubFetch() {
 }
 
 beforeEach(() => {
+  written = []
   stubFetch()
   container = document.createElement('div')
   document.body.appendChild(container)
@@ -142,9 +165,25 @@ describe('BankAccountPage', () => {
     await render(WITH_ACCOUNTING)
 
     expect(text()).toContain('Fibu-Konten')
-    // The picker stores the number, and the row is labelled by the account it belongs to.
-    const select = container.querySelector('select') as HTMLSelectElement | null
-    expect(select?.value).toBe('1020')
+    // The field stores the number and reads it with the name the chart gives it.
+    const input = container.querySelector('input')
+    expect(input?.value).toBe('1020 · Bankguthaben')
+  })
+
+  /** A chosen account is saved at once, by number, for the IBAN of its row. */
+  it('bankAccountPageSavesTheChosenLedgerAccountTest', async () => {
+    await render(CONFIGURES_ACCOUNTING)
+
+    const input = container.querySelector('input') as HTMLInputElement
+    await chooseOption(input, '1021 Bankguthaben EUR', '1021')
+
+    expect(written).toEqual([
+      {
+        url: expect.stringContaining('/accounting/bank-accounts'),
+        method: 'PUT',
+        body: { accountIban: 'CH93 0076 2011 6238 5295 7', accountNumber: '1021' },
+      },
+    ])
   })
 
   it('bankAccountPageNamesTheBankAccountOfEachRowTest', async () => {

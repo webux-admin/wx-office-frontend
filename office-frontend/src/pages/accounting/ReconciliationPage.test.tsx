@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthState } from '../../auth/authContext'
+import { chooseOption } from '../../components/choiceTesting'
 import { ACCOUNTING_RIGHTS } from '../../lib/accounting'
 import { ReconciliationPage } from './ReconciliationPage'
 
@@ -78,6 +79,14 @@ function stubFetch() {
             startDate: '2026-01-01',
             endDate: '2026-12-31',
             status: 'OPEN',
+          },
+          {
+            id: 6,
+            label: '2025',
+            year: 2025,
+            startDate: '2025-01-01',
+            endDate: '2025-12-31',
+            status: 'CLOSED',
           },
         ],
       }
@@ -321,6 +330,21 @@ describe('ReconciliationPage', () => {
     await render()
 
     expect(asked.some((url) => url.includes('/reconciliation?fiscalYearId=7'))).toBe(true)
+  })
+
+  /** Another year is found by typing it, and the report is asked for that year. */
+  it('reconciliationPageAsksForTheChosenYearTest', async () => {
+    await render()
+    const caption = [...container.querySelectorAll('label')].find(
+      (entry) => entry.textContent?.trim() === 'Geschäftsjahr',
+    )
+    const picker = document.getElementById(caption?.htmlFor ?? '') as HTMLInputElement
+
+    await chooseOption(picker, '2025')
+    await settle()
+
+    expect(picker.value).toBe('2025')
+    expect(asked.some((url) => url.includes('/reconciliation?fiscalYearId=6'))).toBe(true)
   })
 
   /**

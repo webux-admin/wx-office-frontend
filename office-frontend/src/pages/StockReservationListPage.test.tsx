@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthState } from '../auth/authContext'
+import { chooseOption } from '../components/choiceTesting'
 import type { DocumentType, StockLocation, StockReservation } from '../lib/types'
 import { StockReservationListPage } from './StockReservationListPage'
 
@@ -14,6 +15,7 @@ import { StockReservationListPage } from './StockReservationListPage'
 const TENANT = 1
 
 const MAIN: StockLocation = { id: 7, code: 'HAUPT', name: 'Hauptlager', active: true }
+const OUTER: StockLocation = { id: 8, code: 'AUSSEN', name: 'Aussenlager', active: true }
 
 const ROWS: StockReservation[] = [
   {
@@ -92,6 +94,8 @@ let rows: StockReservation[]
 let documentTypes: DocumentType[]
 /** Every reservation request the list sent, in order. */
 let asked: string[]
+/** The active locations of the tenant; the field «Lagerort» needs two. */
+let locations: StockLocation[]
 /** Every release the dialog posted, as `[url, body]`. */
 let released: [string, string][]
 
@@ -108,7 +112,7 @@ function stubFetch() {
   asked = []
   released = []
   vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
-    if (url.includes('/inventory/locations')) return json([MAIN])
+    if (url.includes('/inventory/locations')) return json(locations)
     if (url.includes('/document-types')) return json(documentTypes)
     if (url.includes('/release')) {
       released.push([url, String(init?.body ?? '')])
@@ -135,6 +139,7 @@ function stubFetch() {
 beforeEach(() => {
   rows = ROWS
   documentTypes = [ORDER_TYPE]
+  locations = [MAIN]
   stubFetch()
   container = document.createElement('div')
   document.body.appendChild(container)
@@ -296,5 +301,17 @@ describe('StockReservationListPage', () => {
     expect(released).toHaveLength(1)
     expect(released[0][0]).toContain('/inventory/reservations/11/release')
     expect(released[0][1]).toContain('Kunde hat abbestellt')
+  })
+
+  /** The location is searched among the active ones and narrows the list by its id (#115). */
+  it('stockReservationListPageFiltersByALocationTest', async () => {
+    locations = [MAIN, OUTER]
+    await render()
+    expect(fieldLabelled('Lagerort').value).toBe('Alle')
+
+    await chooseOption(fieldLabelled('Lagerort'), 'AUSSEN · Aussenlager', 'aussen')
+    await settle(0)
+
+    expect(asked.at(-1)).toContain('locationId=8')
   })
 })

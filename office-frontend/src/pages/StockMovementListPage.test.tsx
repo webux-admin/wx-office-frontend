@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthState } from '../auth/authContext'
+import { chooseOption } from '../components/choiceTesting'
 import type { StockLocation, StockMovement } from '../lib/types'
 import { StockMovementListPage } from './StockMovementListPage'
 
@@ -17,6 +18,7 @@ const TENANT = 1
 const STOCKTAKE_NUMBER = 'INV-2026-0001'
 
 const MAIN: StockLocation = { id: 7, code: 'HAUPT', name: 'Hauptlager', active: true }
+const OUTER: StockLocation = { id: 8, code: 'AUSSEN', name: 'Aussenlager', active: true }
 
 /** A count adjustment: what booking a stocktake leaves in the journal. */
 const ADJUSTMENT: StockMovement = {
@@ -74,6 +76,8 @@ let container: HTMLDivElement
 let root: Root
 /** Every journal request the list sent, in order. */
 let asked: string[]
+/** The active locations of the tenant; the field «Lagerort» needs two. */
+let locations: StockLocation[]
 
 function json(body: unknown) {
   return Promise.resolve(
@@ -90,7 +94,7 @@ const ROWS = [ADJUSTMENT, ISSUE]
 function stubFetch() {
   asked = []
   vi.stubGlobal('fetch', (url: string) => {
-    if (url.includes('/inventory/locations')) return json([MAIN])
+    if (url.includes('/inventory/locations')) return json(locations)
     if (url.includes('/inventory/movements')) {
       asked.push(url)
       // The quick search of the journal reads the source number as well, which is what makes
@@ -114,6 +118,7 @@ function stubFetch() {
 }
 
 beforeEach(() => {
+  locations = [MAIN]
   stubFetch()
   container = document.createElement('div')
   document.body.appendChild(container)
@@ -163,6 +168,14 @@ function searchField(): HTMLInputElement | undefined {
   )
 }
 
+/** The control a label points at. */
+function field(label: string): HTMLInputElement {
+  const caption = [...container.querySelectorAll('label')].find((entry) => entry.textContent === label)
+  const found = caption ? document.getElementById(caption.htmlFor) : null
+  if (found === null) throw new Error(`no field labelled ${label}`)
+  return found as HTMLInputElement
+}
+
 describe('StockMovementListPage', () => {
   /**
    * A link into the journal carries what it wants to see. The «Buchungen» panel of a booked
@@ -198,5 +211,30 @@ describe('StockMovementListPage', () => {
 
     expect(lastRequest()).not.toContain('search=')
     expect(text()).toContain('Mutter M6')
+  })
+
+  /** The location is searched among the active ones and narrows the journal by its id (#115). */
+  it('stockMovementListPageFiltersByALocationTest', async () => {
+    locations = [MAIN, OUTER]
+    await render()
+
+    await chooseOption(field('Lagerort'), 'AUSSEN · Aussenlager', 'aussen')
+    await settle()
+
+    expect(lastRequest()).toContain('locationId=8')
+  })
+
+  /** A link that names a location shows it in the field, and «Alle» takes the filter out. */
+  it('stockMovementListPageWidensALocationFromTheLinkTest', async () => {
+    locations = [MAIN, OUTER]
+    await render('/lagerbewegungen?lagerort=8')
+    expect(field('Lagerort').value).toBe('AUSSEN · Aussenlager')
+    expect(lastRequest()).toContain('locationId=8')
+
+    await chooseOption(field('Lagerort'), 'Alle')
+    await settle()
+
+    expect(lastRequest()).not.toContain('locationId=')
+    expect(field('Lagerort').value).toBe('Alle')
   })
 })

@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { ArrowRightLeft } from 'lucide-react'
 import { Button } from '../../components/Button'
+import { ChoiceField } from '../../components/ChoiceField'
 import { ErrorNotice } from '../../components/Notice'
 import { Panel } from '../../components/Panel'
-import { SelectField } from '../../components/SelectField'
 import { TextField } from '../../components/TextField'
 import { api } from '../../lib/api'
 import {
@@ -99,6 +99,8 @@ export function DocumentHeaderPanel({
   // fallback — so it can be put in brackets truthfully. Once the document names one, the name
   // is that one, and the bracket is left off rather than filled with something wrong.
   const fallbackName = document.stockLocationId === undefined ? document.stockLocationName : undefined
+  const fallbackLabel =
+    fallbackName === undefined ? 'Vorgabe der Belegart' : `Vorgabe der Belegart (${fallbackName})`
 
   const save = useMutation({
     // Two endpoints, because their silences mean opposite things: in the header request a
@@ -236,23 +238,20 @@ export function DocumentHeaderPanel({
 
         {showsStore &&
           (editable ? (
-            <SelectField
+            <ChoiceField
               label="Lagerort"
+              choices={[
+                { value: '', label: fallbackLabel, quiet: true },
+                ...active.map((location) => ({
+                  value: `${location.id}`,
+                  label: stockLocationLabel(location),
+                })),
+              ]}
               value={form.stockLocation}
-              onChange={(event) => set('stockLocation', event.target.value)}
+              onChoose={(value) => set('stockLocation', value)}
+              placeholder={fallbackLabel}
               tooltip="Wirkt erst beim Ausstellen. Preise und Mengen bleiben unberührt."
-            >
-              <option value="">
-                {fallbackName === undefined
-                  ? 'Vorgabe der Belegart'
-                  : `Vorgabe der Belegart (${fallbackName})`}
-              </option>
-              {active.map((location) => (
-                <option key={location.id} value={`${location.id}`}>
-                  {stockLocationLabel(location)}
-                </option>
-              ))}
-            </SelectField>
+            />
           ) : (
             <div className="grid gap-0.5 text-body">
               <span className="text-small text-text-tertiary">Lagerort</span>

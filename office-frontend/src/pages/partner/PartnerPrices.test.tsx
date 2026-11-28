@@ -4,7 +4,8 @@ import { createRoot, type Root } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { PartnerPrice } from '../../lib/types'
+import { chooseOption, typeIntoField } from '../../components/choiceTesting'
+import type { PartnerPrice, PriceGroup } from '../../lib/types'
 import { PartnerPrices } from './PartnerPrices'
 
 // React refuses to run act() without this flag; jsdom has no bundler that would set it.
@@ -16,6 +17,11 @@ const BASE = '/api/tenants/1/partners/3/prices'
 
 /** One agreed price: 1'250.00 for product 7 from ten pieces on. */
 const PRICE: PartnerPrice = { id: 21, productId: 7, minQuantity: 10, price: 1250 }
+
+const GROUPS = [
+  { id: 4, code: 'GH', name: 'Grosshandel' },
+  { id: 5, code: 'DET', name: 'Detailhandel' },
+] as PriceGroup[]
 
 let container: HTMLDivElement
 let root: Root
@@ -33,10 +39,12 @@ beforeEach(() => {
     const body = url.includes('/products?')
       ? { content: [{ id: 7, name: 'Wartung' }], number: 0, size: 1, totalElements: 1, totalPages: 1 }
       : url.endsWith('/price-groups')
-        ? []
-        : method === 'GET'
-          ? [PRICE]
-          : PRICE
+        ? GROUPS
+        : url.includes('/availability')
+          ? []
+          : method === 'GET'
+            ? [PRICE]
+            : PRICE
     return Promise.resolve(
       method === 'DELETE'
         ? new Response(null, { status: 204 })
@@ -91,6 +99,13 @@ async function press(label: string) {
 
 const writes = () => sent.filter((request) => request.method !== 'GET')
 
+function control(label: string): HTMLInputElement {
+  const caption = [...document.querySelectorAll('label')].find((entry) => entry.textContent === label)
+  const found = caption ? document.getElementById(caption.htmlFor) : null
+  if (found === null) throw new Error(`Kein Feld "${label}"`)
+  return found as HTMLInputElement
+}
+
 describe('PartnerPrices', () => {
   /** Editing keeps the id, so the backend rewrites the row instead of adding one. */
   it('partnerPricesEditTest', async () => {
@@ -116,6 +131,47 @@ describe('PartnerPrices', () => {
 
     await press('Entfernen')
     expect(writes()).toEqual([{ url: `${BASE}/21`, method: 'DELETE', body: undefined }])
+  })
+
+  /** A new price searches its product in the catalogue on the server and sends its id (#115). */
+  it('partnerPricesNewSearchesTheProductTest', async () => {
+    await render()
+    await press('Preis')
+
+    await act(async () => {
+      control('Produkt').focus()
+      typeIntoField(control('Produkt'), 'Wart')
+      // The search waits for the typing to settle.
+      await new Promise((resolve) => setTimeout(resolve, 260))
+    })
+    await settle()
+    expect(sent.some((request) => request.url.includes('/products?') && request.url.includes('search=Wart'))).toBe(true)
+
+    await chooseOption(control('Produkt'), 'Wartung', 'Wart')
+    await act(async () => typeIntoField(control('Preis'), '980.00'))
+    await press('Hinzufügen')
+
+    expect(writes()).toEqual([{ url: BASE, method: 'PUT', body: { productId: 7, minQuantity: 1, price: 980 } }])
+  })
+
+  /** A stored price keeps its product: the field names it, locked, and searches nothing. */
+  it('partnerPricesEditKeepsTheProductTest', async () => {
+    await render()
+
+    await press('Preis für Wartung bearbeiten')
+
+    expect(control('Produkt').value).toBe('Wartung')
+    expect(control('Produkt').disabled).toBe(true)
+  })
+
+  /** The price group is searched among the groups of the tenant and assigned by its id. */
+  it('partnerPricesAssignsAGroupTest', async () => {
+    await render()
+
+    await chooseOption(control('Preisgruppe'), 'DET · Detailhandel', 'Detail')
+    await press('Zuweisen')
+
+    expect(writes()).toEqual([{ url: '/api/tenants/1/partners/3/price-group/5', method: 'PUT', body: undefined }])
   })
 
   /** Nothing chosen yet: the dialog cannot send a price without a product. */

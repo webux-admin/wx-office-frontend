@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthState } from '../../auth/authContext'
+import { chooseOption } from '../../components/choiceTesting'
 import { ACCOUNTING_RIGHTS } from '../../lib/accounting'
 import { originState } from '../../lib/origin'
 import type { DocumentLine, LotProposal, Product, StockEffect } from '../../lib/types'
@@ -349,30 +350,6 @@ function button(label: string): HTMLButtonElement {
   return found
 }
 
-/** The dropdown behind a label: a select is neither an input nor a textarea. */
-function selectField(label: string): HTMLSelectElement {
-  const owner = [...container.querySelectorAll('label')].find(
-    (candidate) => candidate.textContent?.trim() === label,
-  )
-  const id = owner?.getAttribute('for')
-  const control = id
-    ? container.querySelector<HTMLSelectElement>(`[id="${id}"]`)
-    : null
-  if (!control) throw new Error(`Keine Auswahl mit der Beschriftung "${label}"`)
-  return control
-}
-
-/** Picks an option the way a browser does. */
-function choose(control: HTMLSelectElement, value: string) {
-  Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set?.call(
-    control,
-    value,
-  )
-  act(() => {
-    control.dispatchEvent(new Event('change', { bubbles: true }))
-  })
-}
-
 function click(element: HTMLElement) {
   act(() => {
     element.click()
@@ -487,7 +464,7 @@ describe('ProductLineDialog', () => {
     // No module, no field, and nothing about an account in what goes out: the position keeps
     // the one its product names. Asked for the control and not for the word — the fact box
     // above names the account of the product, and that stays either way.
-    expect(() => selectField('Ertragskonto')).toThrow()
+    expect(() => field('Ertragskonto')).toThrow()
 
     click(button('Hinzufügen'))
     expect(calls.sent[0]).not.toHaveProperty('revenueAccount')
@@ -498,7 +475,7 @@ describe('ProductLineDialog', () => {
 
     takeFirstProduct()
     click(button('Weitere Angaben'))
-    choose(selectField('Ertragskonto'), '3600')
+    await chooseOption(field('Ertragskonto'), '3600 Übrige Erlöse', '36')
     click(button('Hinzufügen'))
 
     expect(calls.sent[0].revenueAccount).toBe('3600')

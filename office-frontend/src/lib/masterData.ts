@@ -7,6 +7,8 @@
  * serve them.
  */
 
+import type { Choice } from './choices'
+
 /** The least a value needs to be offered: a code that is stored, a name that is shown. */
 export type SelectableEntry = {
   code: string
@@ -46,6 +48,29 @@ export function selectOptions(
 
   const known = entries.find((entry) => entry.code === stored)
   return [...options, { value: stored, label: known?.name ?? storedLabel ?? stored }]
+}
+
+/**
+ * The choices of a field over values of the tenant: the empty one first where the field may
+ * stay empty, then the values the list still offers, then a stored value it no longer offers.
+ *
+ * @param entries the values as the API returned them
+ * @param value the code the record carries, empty for none
+ * @param storedLabel the label of a stored value the list no longer offers
+ * @param emptyLabel the text of «nothing chosen»; absent for a field that always carries a value
+ * @returns the choices in that order
+ */
+export function codeChoices(
+  entries: readonly SelectableEntry[],
+  value: string,
+  storedLabel?: string | null,
+  emptyLabel?: string,
+): Choice[] {
+  const options = selectOptions(entries, value, storedLabel).map((option) => ({
+    value: option.value,
+    label: option.label,
+  }))
+  return emptyLabel === undefined ? options : [{ value: '', label: emptyLabel, quiet: true }, ...options]
 }
 
 /**

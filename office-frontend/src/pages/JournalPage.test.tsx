@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthState } from '../auth/authContext'
+import { chooseOption } from '../components/choiceTesting'
 import { ACCOUNTING_RIGHTS, JOURNAL_PATH } from '../lib/accounting'
 import type { JournalRow, Page } from '../lib/types'
 import { JournalPage } from './JournalPage'
@@ -380,17 +381,9 @@ async function typeInto(label: string, value: string) {
   await settle()
 }
 
-/** Picks a value in one of the dropdowns of the filter row. */
-async function chooseIn(label: string, value: string) {
-  const control = select(label)
-  await act(async () => {
-    const setter = Object.getOwnPropertyDescriptor(
-      window.HTMLSelectElement.prototype,
-      'value',
-    )?.set
-    setter?.call(control, value)
-    control.dispatchEvent(new Event('change', { bubbles: true }))
-  })
+/** Picks a year in the search field over the years, the way a person does: types it and takes it. */
+async function chooseYear(label: string) {
+  await chooseOption(field('Geschäftsjahr'), label)
   await settle()
 }
 
@@ -906,8 +899,9 @@ describe('JournalPage', () => {
     await typeInto('Stichtag', '2026-06-30')
     expect(field('Stichtag').value).toBe('2026-06-30')
 
-    await chooseIn('Geschäftsjahr', '2')
+    await chooseYear('2025')
 
+    expect(field('Geschäftsjahr').value).toBe('2025')
     expect(field('Stichtag').value).toBe('2025-12-31')
     expect(field('Stichtag').min).toBe('2025-01-01')
     expect(field('Stichtag').max).toBe('2025-12-31')

@@ -2,11 +2,11 @@ import { useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Button } from '../../components/Button'
+import { ChoiceField } from '../../components/ChoiceField'
 import { useSubmitShortcut } from '../../components/useSubmitShortcut'
 import { ErrorNotice } from '../../components/Notice'
 import { PageHeader } from '../../components/PageHeader'
 import { Panel } from '../../components/Panel'
-import { SelectField } from '../../components/SelectField'
 import { TextField } from '../../components/TextField'
 import { api } from '../../lib/api'
 import { originOf } from '../../lib/origin'
@@ -96,7 +96,7 @@ export function NewDocumentMask({
     setDocumentTypeId(`${suggestedType}`)
   }
 
-  // The payment term arrives as an id and the dropdown speaks codes: the terms of the tenant
+  // The payment term arrives as an id and the field speaks codes: the terms of the tenant
   // are the only place that knows both.
   const terms = usePaymentTerms(tenantId)
   const suggested = useMemo(
@@ -239,10 +239,17 @@ export function NewDocumentMask({
                 />
               </div>
 
-              <SelectField
+              {/* No empty choice once a customer stands: there is always a kind, and the
+                  backend named it. Before that the field is disabled anyway. */}
+              <ChoiceField
                 label="Belegart"
+                choices={activeTypes.map((type) => ({
+                  value: `${type.id}`,
+                  label: `${type.code} · ${type.name}`,
+                }))}
                 value={documentTypeId}
-                onChange={(event) => setDocumentTypeId(event.target.value)}
+                onChoose={setDocumentTypeId}
+                placeholder={chosen ? 'Wird ermittelt …' : 'Zuerst den Kunden wählen'}
                 disabled={documentTypes.isPending || !chosen}
                 hint={
                   !chosen
@@ -255,17 +262,7 @@ export function NewDocumentMask({
                         : 'Weicht vom Vorschlag für diesen Kunden ab.'
                 }
                 invalid={chosen && activeTypes.length === 0 && !documentTypes.isPending}
-              >
-                {/* No empty entry once a customer stands: there is always a kind, and the
-                    backend named it. Before that the field is disabled anyway. */}
-                {!chosen && <option value="">Zuerst den Kunden wählen</option>}
-                {chosen && documentTypeId === '' && <option value="">Wird ermittelt …</option>}
-                {activeTypes.map((type) => (
-                  <option key={type.id} value={type.id}>
-                    {type.code} · {type.name}
-                  </option>
-                ))}
-              </SelectField>
+              />
 
               <TextField
                 label="Belegdatum"

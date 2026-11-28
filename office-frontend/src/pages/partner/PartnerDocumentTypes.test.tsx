@@ -3,6 +3,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { chooseOption, optionText, shownOptions } from '../../components/choiceTesting'
 import type { DocumentType, PartnerDocumentType } from '../../lib/types'
 import { PartnerDocumentTypes } from './PartnerDocumentTypes'
 
@@ -110,8 +111,9 @@ function text(): string {
   return container.textContent ?? ''
 }
 
-function selects(): HTMLSelectElement[] {
-  return [...container.querySelectorAll('select')]
+/** The search fields of the steps, one per row, in the order of the rows. */
+function steps(): HTMLInputElement[] {
+  return [...container.querySelectorAll<HTMLInputElement>('[role="combobox"]')]
 }
 
 /** The input a label points at, found the way a user finds it: by its wording. */
@@ -156,15 +158,6 @@ function buttonNamed(label: string): HTMLButtonElement {
   return found as HTMLButtonElement
 }
 
-/** Picks an option the way a browser does: set the value, then fire the native event. */
-function pick(select: HTMLSelectElement, value: string) {
-  const setValue = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set
-  setValue?.call(select, value)
-  act(() => {
-    select.dispatchEvent(new Event('change', { bubbles: true }))
-  })
-}
-
 function click(element: HTMLElement) {
   act(() => {
     element.dispatchEvent(new MouseEvent('click', { bubbles: true }))
@@ -175,8 +168,8 @@ describe('PartnerDocumentTypes', () => {
   it('partnerDocumentTypesShowsOneRowPerStepTest', async () => {
     await render()
 
-    expect(selects()).toHaveLength(2)
-    expect(text()).toContain('Standardbelegart')
+    expect(steps()).toHaveLength(2)
+    expect(steps()[0].value).toBe('Standardbelegart (Offerte)')
   })
 
   /** A step nobody overrode says so, and names the kind it falls back to. */
@@ -184,7 +177,7 @@ describe('PartnerDocumentTypes', () => {
     await render()
 
     expect(text()).toContain('Es gilt die Standardbelegart: Rechnung')
-    expect(selects()[1].value).toBe('')
+    expect(steps()[1].value).toBe('Standardbelegart (Rechnung)')
   })
 
   it('partnerDocumentTypesMarksAnAgreementOfItsOwnTest', async () => {
@@ -202,13 +195,13 @@ describe('PartnerDocumentTypes', () => {
     await render()
 
     expect(text()).toContain('Fest für diesen Kunden.')
-    expect(selects()[0].value).toBe('9')
+    expect(steps()[0].value).toBe('RE2 · Behördenrechnung')
   })
 
   it('partnerDocumentTypesSavesOnlyTheOverriddenStepsTest', async () => {
     await render()
 
-    pick(selects()[1], '9')
+    await chooseOption(steps()[1], 'RE2 · Behördenrechnung', 'Behörde')
     click(buttonNamed('Übernehmen'))
     await settle()
 
@@ -234,17 +227,85 @@ describe('PartnerDocumentTypes', () => {
 
     await render()
 
-    pick(selects()[0], '')
+    await chooseOption(steps()[0], 'Standardbelegart (Rechnung)', 'Standard')
     click(buttonNamed('Übernehmen'))
     await settle()
 
     expect(sent.find((request) => request.method === 'PUT')?.body).toEqual({ assignments: [] })
   })
 
+  /** The search offers only the kinds of the row's own step, behind the default. */
+  it('partnerDocumentTypesOffersTheKindsOfTheStepTest', async () => {
+    await render()
+
+    await act(async () => steps()[1].focus())
+
+    expect(shownOptions().map(optionText)).toEqual([
+      'Standardbelegart (Rechnung)',
+      'RE · Rechnung',
+      'RE2 · Behördenrechnung',
+    ])
+  })
+
+  /** A kind is taken by a part of its name, and nothing is sent before «Übernehmen». */
+  it('partnerDocumentTypesChoosesAKindByItsNameTest', async () => {
+    await render()
+
+    await chooseOption(steps()[1], 'RE · Rechnung', 'rechnung')
+
+    expect(steps()[1].value).toBe('RE · Rechnung')
+    expect(sent.some((request) => request.method === 'PUT')).toBe(false)
+  })
+
+  /** A kind switched off since stays where the customer carries it, marked as such and last. */
+  it('partnerDocumentTypesKeepsADeactivatedKindTest', async () => {
+    const retired: DocumentType = {
+      id: 12,
+      code: 'RE3',
+      category: 'INVOICE',
+      name: 'Alte Rechnung',
+      active: false,
+      categoryDefault: false,
+    }
+    vi.stubGlobal('fetch', (url: string) =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify(
+            url.includes('/partners/')
+              ? [
+                  ASSIGNED[0],
+                  {
+                    category: 'INVOICE',
+                    documentTypeId: 12,
+                    documentTypeCode: 'RE3',
+                    documentTypeName: 'Alte Rechnung',
+                    overridden: true,
+                    active: false,
+                  },
+                ]
+              : [...TYPES, retired],
+          ),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    )
+
+    await render()
+
+    expect(steps()[1].value).toBe('RE3 · Alte Rechnung (deaktiviert)')
+    await act(async () => steps()[1].focus())
+    expect(shownOptions().map(optionText)).toEqual([
+      'Standardbelegart (Rechnung)',
+      'RE · Rechnung',
+      'RE2 · Behördenrechnung',
+      'RE3 · Alte Rechnung (deaktiviert)',
+    ])
+  })
+
   it('partnerDocumentTypesWithoutTheRightToWriteTest', async () => {
     await render(false)
 
-    expect(selects().every((select) => select.disabled)).toBe(true)
+    expect(steps().every((step) => step.disabled)).toBe(true)
     expect(
       [...container.querySelectorAll('button')].some(
         (button) => button.textContent?.trim() === 'Übernehmen',

@@ -86,6 +86,19 @@ const UST81: TaxCode = {
   sortOrder: 100,
 }
 
+const VSM81: TaxCode = {
+  ...UST81,
+  id: 12,
+  code: 'VSM81',
+  name: 'Vorsteuer Material 8.1 %',
+  direction: 'INPUT',
+  taxAccountNumber: '1170',
+  taxAccountName: 'Vorsteuer Material',
+  estvDigit: '400',
+  inTurnoverTotal: false,
+  sortOrder: 200,
+}
+
 function row(over: Partial<EntryDraftRow>): EntryDraftRow {
   return { ...emptyEntryRow(1), ...over }
 }
@@ -108,24 +121,43 @@ afterEach(() => {
 })
 
 /** Holds the rows the way the screen does, so the grid can change them. */
-function Harness({ initial }: { initial: EntryDraftRow[] }) {
+function Harness({
+  initial,
+  taxCodes = [UST81],
+}: {
+  initial: EntryDraftRow[]
+  taxCodes?: TaxCode[]
+}) {
   const [rows, setRows] = useState(initial)
   return (
     <EntryGrid
       rows={rows}
       onRowsChange={setRows}
       accounts={CHART}
-      taxCodes={[UST81]}
+      taxCodes={taxCodes}
       currencyCode="CHF"
     />
   )
 }
 
-function paintGrid(initial: EntryDraftRow[]) {
+function paintGrid(initial: EntryDraftRow[], taxCodes?: TaxCode[]) {
   act(() => {
-    root.render(<Harness initial={initial} />)
+    root.render(<Harness initial={initial} taxCodes={taxCodes} />)
   })
 }
+
+/** The options a list of the grid shows right now, as they read. */
+function options(): string[] {
+  return [...container.querySelectorAll('[role="option"]')].map(
+    (option) => option.textContent?.replace(/\s+/g, ' ').trim() ?? '',
+  )
+}
+
+/** A revenue of 1080.10 against the bank: the second row is where a tax code goes. */
+const TAXABLE_ROWS = [
+  row({ key: 1, accountId: 1, accountText: '1020 Bankguthaben', debit: '1080.10' }),
+  row({ key: 2, accountId: 3, accountText: '3400 Dienstleistungsertrag', credit: '1080.10' }),
+]
 
 function cell(label: string): HTMLElement {
   const found = container.querySelector<HTMLElement>(`[aria-label="${label}"]`)
@@ -367,6 +399,137 @@ describe('EntryGrid', () => {
     expect(container.textContent).toContain('999.17')
     expect(container.textContent).toContain('80.93')
     expect(container.textContent).toContain('MWST UST81 zu Zeile 2')
+  })
+
+  /** The tax code cell searches the name, and Enter takes the hit without adding a row. */
+  it('entryGridSearchesTheTaxCodeByNameTest', () => {
+    paintGrid(TAXABLE_ROWS, [UST81, VSM81])
+
+    act(() => cell('Steuercode Zeile 2').focus())
+    type(cell('Steuercode Zeile 2'), 'umsatz')
+    expect(options()).toEqual(['UST81 Umsatzsteuer 8.1 %'])
+    press('Enter')
+
+    expect((cell('Steuercode Zeile 2') as HTMLInputElement).value).toBe('UST81 · Umsatzsteuer 8.1 %')
+    expect(container.textContent).toContain('MWST UST81 zu Zeile 2')
+    expect(container.querySelector('[aria-label="Konto Zeile 3"]')).toBeNull()
+  })
+
+  /** The code a bookkeeper types finds its tax code as well. */
+  it('entryGridSearchesTheTaxCodeByCodeTest', () => {
+    paintGrid(TAXABLE_ROWS, [UST81, VSM81])
+
+    act(() => cell('Steuercode Zeile 2').focus())
+    type(cell('Steuercode Zeile 2'), 'vsm')
+
+    expect(options()).toEqual(['VSM81 Vorsteuer Material 8.1 %'])
+  })
+
+  /** «— ohne MWST —» is the way back to a line without VAT. */
+  it('entryGridTakesTheTaxCodeBackToNoneTest', () => {
+    paintGrid([TAXABLE_ROWS[0], { ...TAXABLE_ROWS[1], taxCodeId: 11 }])
+
+    act(() => cell('Steuercode Zeile 2').focus())
+    type(cell('Steuercode Zeile 2'), 'ohne')
+    expect(options()).toEqual(['— ohne MWST —'])
+    act(() => {
+      ;(container.querySelector('[role="option"]') as HTMLElement).click()
+    })
+
+    const field = cell('Steuercode Zeile 2') as HTMLInputElement
+    expect(field.value).toBe('')
+    expect(field.placeholder).toBe('— ohne MWST —')
+    expect(container.textContent).not.toContain('MWST UST81')
+  })
+
+  /** Emptied and left, the cell carries no tax code — what the empty field says. */
+  it('entryGridEmptiedTaxCodeMeansNoneTest', () => {
+    paintGrid([TAXABLE_ROWS[0], { ...TAXABLE_ROWS[1], taxCodeId: 11 }])
+
+    act(() => cell('Steuercode Zeile 2').focus())
+    type(cell('Steuercode Zeile 2'), '')
+    press('ArrowLeft')
+
+    expect(document.activeElement).toBe(cell('Haben Zeile 2'))
+    expect((cell('Steuercode Zeile 2') as HTMLInputElement).value).toBe('')
+    expect(container.textContent).not.toContain('MWST UST81')
+  })
+
+  /** Emptied, the row carries no tax code at once — Ctrl+S saves without leaving the cell first. */
+  it('entryGridEmptiedTaxCodeMeansNoneAtOnceTest', () => {
+    paintGrid([TAXABLE_ROWS[0], { ...TAXABLE_ROWS[1], taxCodeId: 11 }])
+
+    act(() => cell('Steuercode Zeile 2').focus())
+    type(cell('Steuercode Zeile 2'), '')
+
+    expect(document.activeElement).toBe(cell('Steuercode Zeile 2'))
+    expect(container.textContent).not.toContain('MWST UST81')
+  })
+
+  /** Arriving in a cell with a code, its text is selected, so the first key typed replaces it. */
+  it('entryGridSelectsTheTaxCodeOnArrivalTest', () => {
+    paintGrid([TAXABLE_ROWS[0], { ...TAXABLE_ROWS[1], taxCodeId: 11 }])
+
+    act(() => cell('Steuercode Zeile 2').focus())
+
+    const field = cell('Steuercode Zeile 2') as HTMLInputElement
+    expect(field.selectionStart).toBe(0)
+    expect(field.selectionEnd).toBe(field.value.length)
+  })
+
+  /** While the tax list is open, the arrows move inside it and not to the next row. */
+  it('entryGridMovesInsideTheOpenTaxListTest', () => {
+    paintGrid(TAXABLE_ROWS, [UST81, VSM81])
+
+    act(() => cell('Steuercode Zeile 1').focus())
+    type(cell('Steuercode Zeile 1'), '81')
+    press('ArrowDown')
+
+    expect(document.activeElement).toBe(cell('Steuercode Zeile 1'))
+    const selected = [...container.querySelectorAll('[role="option"]')].map((option) =>
+      option.getAttribute('aria-selected'),
+    )
+    expect(selected).toEqual(['false', 'true'])
+    press('Enter')
+    expect((cell('Steuercode Zeile 1') as HTMLInputElement).value).toBe(
+      'VSM81 · Vorsteuer Material 8.1 %',
+    )
+  })
+
+  /** Alt+Down opens the whole list, the way it opened the dropdown, and keeps the cursor here. */
+  it('entryGridOpensTheTaxListOnAltArrowDownTest', () => {
+    paintGrid(TAXABLE_ROWS)
+
+    act(() => cell('Steuercode Zeile 1').focus())
+    press('ArrowDown', { altKey: true })
+
+    expect(options()).toEqual(['— ohne MWST —', 'UST81 Umsatzsteuer 8.1 %'])
+    expect(document.activeElement).toBe(cell('Steuercode Zeile 1'))
+  })
+
+  /** Escape in the tax code cell takes the typing back, not the line. */
+  it('entryGridKeepsTheRowWhenEscapeTakesBackTaxCodeTypingTest', () => {
+    paintGrid([TAXABLE_ROWS[0], { ...TAXABLE_ROWS[1], taxCodeId: 11 }])
+
+    act(() => cell('Steuercode Zeile 2').focus())
+    type(cell('Steuercode Zeile 2'), 'V')
+    press('Escape')
+
+    expect((cell('Haben Zeile 2') as HTMLInputElement).value).toBe('1080.10')
+    expect((cell('Steuercode Zeile 2') as HTMLInputElement).value).toBe('UST81 · Umsatzsteuer 8.1 %')
+  })
+
+  /**
+   * A chosen tax code shows text, but nobody typed it: the left arrow leaves the cell at once,
+   * as it left the dropdown, instead of walking through «UST81 · Umsatzsteuer 8.1 %» first.
+   */
+  it('entryGridLeavesAChosenTaxCodeOnArrowLeftTest', () => {
+    paintGrid([TAXABLE_ROWS[0], { ...TAXABLE_ROWS[1], taxCodeId: 11 }])
+
+    act(() => cell('Steuercode Zeile 2').focus())
+    press('ArrowLeft')
+
+    expect(document.activeElement).toBe(cell('Haben Zeile 2'))
   })
 
   /** Nothing typed yet: the box says what it is waiting for rather than standing empty. */

@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthState } from '../auth/authContext'
+import { chooseOption } from '../components/choiceTesting'
 import type { PriceEntryRow, PriceGroup } from '../lib/types'
 import { PriceEntryPage } from './PriceEntryPage'
 
@@ -157,6 +158,15 @@ const searchField = () =>
     'input[placeholder="Nummer, Bezeichnung oder Strichcode"]',
   ) as HTMLInputElement
 
+/** The search field of the price groups, found by its label. */
+function groupField(): HTMLInputElement {
+  const label = [...container.querySelectorAll('label')].find(
+    (entry) => entry.textContent === 'Preisgruppe',
+  )
+  if (label === undefined) throw new Error('Feld «Preisgruppe» nicht gefunden')
+  return document.getElementById(label.htmlFor) as HTMLInputElement
+}
+
 function type(control: HTMLInputElement, value: string) {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(control, value)
   act(() => {
@@ -278,12 +288,42 @@ describe('PriceEntryPage', () => {
     await render()
     type(priceFields()[0], '140')
 
-    const select = container.querySelectorAll('select')[1] as HTMLSelectElement
-    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set?.call(select, '4')
-    act(() => select.dispatchEvent(new Event('change', { bubbles: true })))
+    await chooseOption(groupField(), 'Handel')
 
     expect(container.textContent).toContain('Erfasste Preise verwerfen?')
     // Still counted: nothing is thrown away until the question is answered.
+    expect(container.textContent).toContain('1 Preis geändert')
+  })
+
+  /** Until one is picked the default group is priced, and the field says which. */
+  it('priceEntryPageStartsOnTheDefaultGroupTest', async () => {
+    await render()
+
+    expect(groupField().value).toBe('Standard (Standard)')
+  })
+
+  /** A group is searched by its name, and the prices are written to it. */
+  it('priceEntryPageWritesThePricesOfTheGroupChosenTest', async () => {
+    await render()
+
+    await chooseOption(groupField(), 'Handel', 'hand')
+    await settle()
+    type(priceFields()[0], '135')
+    act(() => saveButton().click())
+    await settle()
+
+    expect(groupField().value).toBe('Handel')
+    expect(saved[0]).toMatchObject({ priceGroupId: 4, rows: [{ productId: 7, price: 135 }] })
+  })
+
+  /** Taking the group again changes nothing, so it does not ask to drop the typed prices. */
+  it('priceEntryPageTakesTheSameGroupWithoutAskingTest', async () => {
+    await render()
+    type(priceFields()[0], '140')
+
+    await chooseOption(groupField(), 'Standard (Standard)', 'Stand')
+
+    expect(container.textContent).not.toContain('Erfasste Preise verwerfen?')
     expect(container.textContent).toContain('1 Preis geändert')
   })
 })

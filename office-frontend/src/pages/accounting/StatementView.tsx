@@ -3,10 +3,10 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { Button } from '../../components/Button'
 import { CheckboxField } from '../../components/CheckboxField'
+import { ChoiceField } from '../../components/ChoiceField'
 import { DataTable, type Column } from '../../components/DataTable'
 import { EmptyState, ErrorNotice, WarningNotice } from '../../components/Notice'
 import { PageHeader } from '../../components/PageHeader'
-import { SelectField } from '../../components/SelectField'
 import { TextField } from '../../components/TextField'
 import { useAuth } from '../../auth/useAuth'
 import {
@@ -24,7 +24,7 @@ import { formatAmount, formatDate } from '../../lib/format'
 import { originState } from '../../lib/origin'
 import type { Statement, StatementNoteKind, StatementRow } from '../../lib/types'
 import { NoteWithLink } from './AccountingNotices'
-import { defaultYearOf } from './fiscalYears'
+import { defaultYearOf, fiscalYearChoices } from './fiscalYears'
 import { ReportToolbar } from './ReportToolbar'
 import {
   columnDateOf,
@@ -144,20 +144,15 @@ export function StatementView({
 
       <div className="grid gap-4 px-8 pb-12">
         <div className="flex flex-wrap items-end gap-4">
-          <SelectField
+          <ChoiceField
             label="Geschäftsjahr"
+            choices={fiscalYearChoices(available)}
             value={chosen === null ? '' : String(chosen)}
-            onChange={(event) =>
-              setFiscalYearId(event.target.value === '' ? null : Number(event.target.value))
-            }
+            onChoose={(value) => setFiscalYearId(Number(value))}
+            placeholder="Bitte wählen"
+            emptyText="Noch kein Geschäftsjahr."
             className="w-[10.625rem]"
-          >
-            {available.map((year) => (
-              <option key={year.id} value={year.id}>
-                {year.label}
-              </option>
-            ))}
-          </SelectField>
+          />
           <TextField
             label="Stichtag"
             type="date"

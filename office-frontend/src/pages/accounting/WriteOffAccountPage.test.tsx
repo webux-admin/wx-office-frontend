@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthState } from '../../auth/authContext'
+import { chooseOption } from '../../components/choiceTesting'
 import { ACCOUNTING_RIGHTS } from '../../lib/accounting'
 import { WriteOffAccountPage } from './WriteOffAccountPage'
 
@@ -128,6 +129,14 @@ async function render(session: AuthState = CONFIGURER) {
 
 const text = () => container.textContent ?? ''
 
+/** The fields carrying this label, one per reason, in the order of the reasons. */
+function fieldsLabelled(label: string): HTMLInputElement[] {
+  return [...container.querySelectorAll('label')]
+    .filter((caption) => caption.textContent?.trim() === label)
+    .map((caption) => document.getElementById(caption.htmlFor))
+    .filter((field): field is HTMLInputElement => field instanceof HTMLInputElement)
+}
+
 describe('WriteOffAccountPage', () => {
   it('writeOffAccountPageShowsTheSevenReasonsTest', async () => {
     await render()
@@ -195,16 +204,8 @@ describe('WriteOffAccountPage', () => {
     ]
     await render()
 
-    const select = [...container.querySelectorAll('select')].find(
-      (one) => one.value === '' || one.value === 'USTMIN81',
-    ) as HTMLSelectElement
-    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set?.call(
-      select,
-      'USTMIN81',
-    )
-    await act(async () => {
-      select.dispatchEvent(new Event('change', { bubbles: true }))
-    })
+    // The first row is «Skonto»: the reasons stand in their fixed order.
+    await chooseOption(fieldsLabelled('Art der Korrektur')[0], 'USTMIN81 · Minderung 8.1 %', 'USTMIN')
 
     expect(sent).toEqual([
       {
@@ -216,11 +217,28 @@ describe('WriteOffAccountPage', () => {
     ])
   })
 
+  /**
+   * An account is found by typing its number. On a reason without a row yet, the other
+   * direction takes the same account, so the row the endpoint replaces is whole.
+   */
+  it('writeOffAccountPageSendsTheChosenAccountTest', async () => {
+    await render()
+
+    await chooseOption(fieldsLabelled('Minderung')[0], '3800 Erlösminderungen', '3800')
+
+    expect(sent).toEqual([{ reason: 'SKONTO', debitAccount: '3800', creditAccount: '3800' }])
+  })
+
   it('writeOffAccountPageLocksTheFieldsWithoutTheRightTest', async () => {
     await render(READER)
 
-    const selects = [...container.querySelectorAll('select')]
-    expect(selects.length).toBeGreaterThan(0)
-    expect(selects.every((one) => one.disabled)).toBe(true)
+    // Three fields per reason: two accounts and the kind of correction.
+    const fields = [
+      ...fieldsLabelled('Minderung'),
+      ...fieldsLabelled('Gegenrichtung'),
+      ...fieldsLabelled('Art der Korrektur'),
+    ]
+    expect(fields).toHaveLength(21)
+    expect(fields.every((one) => one.disabled)).toBe(true)
   })
 })

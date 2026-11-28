@@ -3,16 +3,17 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Badge } from '../components/Badge'
 import { Button } from '../components/Button'
+import { ChoiceField } from '../components/ChoiceField'
 import { Dialog } from '../components/Dialog'
 import { ErrorNotice, LoadingBlock } from '../components/Notice'
 import { FormMask } from '../components/FormMask'
 import { Panel } from '../components/Panel'
-import { SelectField } from '../components/SelectField'
 import { TextAreaField } from '../components/TextAreaField'
 import { TextField } from '../components/TextField'
 import { useAuth } from '../auth/useAuth'
 import { RequireTenant } from '../layout/RequireTenant'
 import { api } from '../lib/api'
+import type { Choice } from '../lib/choices'
 import { formatDateTime } from '../lib/format'
 import { useRunsModule } from '../lib/modules'
 import { originOf } from '../lib/origin'
@@ -430,12 +431,18 @@ function ContactChoice({
     enabled: chosenId !== null,
   })
   const people = contacts.data ?? []
+  const choices: Choice[] = [
+    { value: '', label: 'Keine', quiet: true },
+    ...people.map((person) => ({ value: String(person.contactId), label: person.name })),
+  ]
 
   return (
-    <SelectField
+    <ChoiceField
       label="Kontaktperson"
+      choices={choices}
       value={contactPersonId}
-      onChange={(event) => onChange(event.target.value)}
+      onChoose={onChange}
+      placeholder="Keine"
       disabled={disabled || chosenId === null}
       hint={
         chosenId === null
@@ -444,14 +451,7 @@ function ContactChoice({
             ? 'Bei diesem Kunden ist keine Kontaktperson erfasst.'
             : undefined
       }
-    >
-      <option value="">Keine</option>
-      {people.map((person) => (
-        <option key={person.contactId} value={person.contactId}>
-          {person.name}
-        </option>
-      ))}
-    </SelectField>
+    />
   )
 }
 
@@ -481,21 +481,23 @@ function ResponsibleChoice({
   const offered = (users.data ?? []).filter(
     (user) => user.active || user.userId === storedUserId,
   )
+  const choices: Choice[] = [
+    { value: '', label: 'Noch niemand', quiet: true },
+    ...offered.map((user) => ({
+      value: String(user.userId),
+      label: user.active ? user.name : `${user.name} (deaktiviert)`,
+      quiet: !user.active,
+    })),
+  ]
 
   return (
-    <SelectField
+    <ChoiceField
       label="Verantwortlich"
+      choices={choices}
       value={responsibleUserId}
-      onChange={(event) => onChange(event.target.value)}
+      onChoose={onChange}
+      placeholder="Noch niemand"
       disabled={disabled}
-    >
-      <option value="">Noch niemand</option>
-      {offered.map((user) => (
-        <option key={user.userId} value={user.userId}>
-          {user.name}
-          {user.active ? '' : ' (deaktiviert)'}
-        </option>
-      ))}
-    </SelectField>
+    />
   )
 }

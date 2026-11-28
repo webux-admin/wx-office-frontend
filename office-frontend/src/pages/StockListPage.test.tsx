@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthState } from '../auth/authContext'
+import { chooseOption, optionText, shownOptions } from '../components/choiceTesting'
 import type { StockLocation, StockRow } from '../lib/types'
 import { StockListPage } from './StockListPage'
 
@@ -163,6 +164,12 @@ const text = () => container.textContent ?? ''
 const bodyRows = () => [...container.querySelectorAll('tbody tr')]
 const searchField = () => container.querySelector('input[type="search"], input') as HTMLInputElement
 
+/** The control a label points at, or null where the page draws no such field. */
+function field(label: string): HTMLInputElement | null {
+  const caption = [...container.querySelectorAll('label')].find((entry) => entry.textContent === label)
+  return caption ? (document.getElementById(caption.htmlFor) as HTMLInputElement | null) : null
+}
+
 function type(value: string) {
   const control = searchField()
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(control, value)
@@ -189,7 +196,7 @@ describe('StockListPage', () => {
     await render()
 
     expect(text()).not.toContain('Lagerort')
-    expect(container.querySelector('select')).toBeNull()
+    expect(field('Lagerort')).toBeNull()
   })
 
   it('stockListPageShowsTheLocationColumnWithTwoLocationsTest', async () => {
@@ -197,8 +204,27 @@ describe('StockListPage', () => {
     await render()
 
     expect(text()).toContain('Lagerort')
-    expect(text()).toContain('Aussenlager')
-    expect(container.querySelector('select')).not.toBeNull()
+    expect(field('Lagerort')?.value).toBe('Alle')
+
+    act(() => field('Lagerort')?.focus())
+
+    expect(shownOptions().map(optionText)).toEqual([
+      'Alle',
+      'HAUPT · Hauptlager',
+      'AUSSEN · Aussenlager',
+    ])
+  })
+
+  /** The location is searched among the active ones and narrows the list by its id (#115). */
+  it('stockListPageFiltersByALocationTest', async () => {
+    locations = [MAIN, OUTER]
+    await render()
+
+    await chooseOption(field('Lagerort') as HTMLInputElement, 'AUSSEN · Aussenlager', 'aussen')
+    await settle(0)
+
+    expect(asked.at(-1)).toContain('locationId=8')
+    expect(field('Lagerort')?.value).toBe('AUSSEN · Aussenlager')
   })
 
   /**

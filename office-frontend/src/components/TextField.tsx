@@ -31,6 +31,7 @@ export function TextField({
   error,
   tooltip,
   locked,
+  labelHidden,
   className = '',
   ...rest
 }: TextFieldProps) {
@@ -53,6 +54,7 @@ export function TextField({
       error={error}
       tooltip={tooltip}
       locked={locked}
+      labelHidden={labelHidden}
       className={className}
     >
       {icon && (

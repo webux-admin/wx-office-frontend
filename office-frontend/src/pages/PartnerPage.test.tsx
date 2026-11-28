@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthState } from '../auth/authContext'
+import { chooseOption } from '../components/choiceTesting'
 import type { Partner } from '../lib/types'
 import { PartnerPage } from './PartnerPage'
 
@@ -188,6 +189,12 @@ function field(label: string): HTMLInputElement | HTMLSelectElement | undefined 
   return id ? (document.getElementById(id) as HTMLInputElement | HTMLSelectElement) : undefined
 }
 
+/** Chooses a value in a search field by what its option reads, the way a user does. */
+async function choose(label: string, option: string, term?: string) {
+  await chooseOption(field(label) as HTMLInputElement, option, term)
+  await settle()
+}
+
 async function type(label: string, value: string) {
   const input = field(label) as HTMLInputElement
   const prototype = Object.getPrototypeOf(input) as object
@@ -228,7 +235,7 @@ describe('PartnerPage', () => {
     await render('/kunden/neu')
 
     await type('Firmenname', 'Muster AG')
-    await type('Rechtsform', 'AG')
+    await choose('Rechtsform', 'AG')
     await type('Strasse', 'Bahnhofstrasse')
     await type('PLZ', '8001')
     await type('Ort', 'Zürich')
@@ -237,6 +244,7 @@ describe('PartnerPage', () => {
     expect(written).toHaveLength(1)
     const sent = written[0].body
     expect(sent.name).toBe('Muster AG')
+    expect(sent.legalForm).toBe('AG')
     // Not asked on the mask, filled in from the tenant's default.
     expect(sent.language).toBe('de')
     expect(sent.addresses).toEqual([
@@ -268,19 +276,19 @@ describe('PartnerPage', () => {
   it('partnerPageFillsInTheTenantDefaultsTest', async () => {
     await render('/kunden/neu')
 
-    expect(field('Sprache')?.value).toBe('de')
-    expect(field('Währung')?.value).toBe('CHF')
-    const term = field('Zahlungskondition') as HTMLSelectElement
-    expect(term.value).toBe('')
-    expect(term.selectedOptions[0]?.textContent).toBe('Vorgabe des Mandanten: 30 Tage netto')
+    expect(field('Sprache')?.value).toBe('Deutsch')
+    expect(field('Währung')?.value).toBe('Schweizer Franken')
+    // The payment term stays empty and names the tenant's default it follows.
+    expect(field('Zahlungskondition')?.value).toBe('Vorgabe des Mandanten: 30 Tage netto')
 
     await type('Firmenname', 'Muster AG')
-    await type('Rechtsform', 'AG')
+    await choose('Rechtsform', 'AG')
     await type('PLZ', '8001')
     await type('Ort', 'Zürich')
     await click('Speichern')
 
     expect(written[0].body).toEqual(expect.objectContaining({ language: 'de', currency: 'CHF' }))
+    expect(written[0].body).not.toHaveProperty('paymentTerm')
   })
 
   it('partnerPageShowsARefusedUidOnTheCreateMaskTest', async () => {
@@ -293,7 +301,7 @@ describe('PartnerPage', () => {
       },
     }
     await type('Firmenname', 'Muster AG')
-    await type('Rechtsform', 'AG')
+    await choose('Rechtsform', 'AG')
     await type('PLZ', '8001')
     await type('Ort', 'Zürich')
     await type('UID', 'CHE-1')
@@ -319,7 +327,7 @@ describe('PartnerPage', () => {
   it('partnerPageRequiresPostcodeAndTownTest', async () => {
     await render('/kunden/neu')
     await type('Firmenname', 'Muster AG')
-    await type('Rechtsform', 'AG')
+    await choose('Rechtsform', 'AG')
 
     await click('Speichern')
 
@@ -333,7 +341,7 @@ describe('PartnerPage', () => {
   it('partnerPageCreatesACustomerWithItsContactsTest', async () => {
     await render('/kunden/neu')
     await type('Firmenname', 'Muster AG')
-    await type('Rechtsform', 'AG')
+    await choose('Rechtsform', 'AG')
     await type('PLZ', '8001')
     await type('Ort', 'Zürich')
 

@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthState } from '../auth/authContext'
+import { chooseOption } from '../components/choiceTesting'
 import { ACCOUNTING_RIGHTS, PRIOR_YEAR_PATH } from '../lib/accounting'
 import type { FiscalYear, FiscalYearList, Statement, StatementRow } from '../lib/types'
 import { BalanceSheetPage } from './BalanceSheetPage'
@@ -162,6 +163,7 @@ let container: HTMLDivElement
 let root: Root
 let asked: string[]
 let answer: Statement
+let years: FiscalYearList
 
 function json(body: unknown) {
   return Promise.resolve(
@@ -174,10 +176,11 @@ function json(body: unknown) {
 
 beforeEach(() => {
   asked = []
+  years = YEARS
   answer = statement()
   vi.stubGlobal('fetch', (url: string) => {
     asked.push(url)
-    if (url.includes('/accounting/fiscal-years')) return json(YEARS)
+    if (url.includes('/accounting/fiscal-years')) return json(years)
     return json(answer)
   })
   container = document.createElement('div')
@@ -256,6 +259,24 @@ describe('BalanceSheetPage', () => {
     expect(container.textContent).toContain('TOTAL AKTIVEN')
     // The year is compulsory at the endpoint, so the screen picks one before it asks at all.
     expect(asked.some((url) => url.includes('/balance-sheet?fiscalYearId=3'))).toBe(true)
+  })
+
+  /** Another year is found by typing it, and the statement is asked for that year. */
+  it('balanceSheetAsksForTheChosenYearTest', async () => {
+    years = {
+      ...YEARS,
+      years: [
+        YEAR,
+        { ...YEAR, id: 2, label: '1999', startDate: '1999-01-01', endDate: '1999-12-31' },
+      ],
+    }
+    await paint()
+
+    await chooseOption(fieldNamed('Geschäftsjahr'), '1999')
+    await settle()
+
+    expect(fieldNamed('Geschäftsjahr').value).toBe('1999')
+    expect(asked.some((url) => url.includes('/balance-sheet?fiscalYearId=2'))).toBe(true)
   })
 
   /**

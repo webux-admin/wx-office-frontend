@@ -4,12 +4,12 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../auth/useAuth'
 import { Badge } from '../../components/Badge'
 import { Button } from '../../components/Button'
+import { ChoiceField } from '../../components/ChoiceField'
 import { DataTable, type Column } from '../../components/DataTable'
 import { Dialog } from '../../components/Dialog'
 import { EmptyState, ErrorNotice, WarningNotice } from '../../components/Notice'
 import { PageHeader } from '../../components/PageHeader'
 import { Panel } from '../../components/Panel'
-import { SelectField } from '../../components/SelectField'
 import { Tabs } from '../../components/Tabs'
 import { TextField } from '../../components/TextField'
 import { RequireTenant } from '../../layout/RequireTenant'
@@ -47,7 +47,7 @@ import {
   type PendingSource,
   type ReconciliationRow,
 } from '../../lib/accounting'
-import { defaultYearOf } from './fiscalYears'
+import { defaultYearOf, fiscalYearChoices } from './fiscalYears'
 
 /**
  * «Abstimmung»: the collective accounts held against the subsidiary ledgers behind them.
@@ -214,20 +214,15 @@ function ReconciliationRegister({
   return (
     <>
       <div className="flex flex-wrap items-end gap-4">
-        <SelectField
+        <ChoiceField
           label="Geschäftsjahr"
+          choices={fiscalYearChoices(available)}
           value={chosen === null ? '' : String(chosen)}
-          onChange={(event) =>
-            setFiscalYearId(event.target.value === '' ? null : Number(event.target.value))
-          }
+          onChoose={(value) => setFiscalYearId(Number(value))}
+          placeholder="Bitte wählen"
+          emptyText="Noch kein Geschäftsjahr."
           className="w-[10.625rem]"
-        >
-          {available.map((year) => (
-            <option key={year.id} value={year.id}>
-              {year.label}
-            </option>
-          ))}
-        </SelectField>
+        />
         <TextField
           label="Stichtag"
           type="date"

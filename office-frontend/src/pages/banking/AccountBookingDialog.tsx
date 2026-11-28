@@ -12,8 +12,8 @@ import {
   taxCodesKey,
 } from '../../lib/accounting'
 import { bookTransactionToAccount } from '../../lib/clearing'
-import { CodeSelect } from '../../masterdata/CodeSelect'
-import { AccountSelect } from '../accounting/AccountSelect'
+import { CodeChoiceField } from '../../masterdata/CodeChoiceField'
+import { AccountField } from '../accounting/AccountField'
 
 /**
  * What the dialog needs to know about the movement it books.
@@ -169,7 +169,7 @@ export function AccountBookingDialog({
           </WarningNotice>
         )}
 
-        <AccountSelect
+        <AccountField
           label="Konto"
           tenantId={tenantId}
           accountType="ALL"
@@ -179,11 +179,13 @@ export function AccountBookingDialog({
           tooltip="Wohin der Betrag gehört. Die Gegenseite ist das Fibu-Konto dieses Bankkontos."
         />
 
-        <CodeSelect
+        <CodeChoiceField
           label="Steuercode"
+          // An inactive code stays in the catalogue for the reports, but is not booked any more.
           entries={(taxCodes.data?.codes ?? []).map((code) => ({
             code: code.code,
             name: `${code.code} · ${code.name}`,
+            active: code.active,
           }))}
           value={taxCode}
           onChange={setTaxCode}

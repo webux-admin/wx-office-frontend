@@ -26,6 +26,7 @@ import { onlyBarCodeMatched } from '../../lib/productSearch'
 import type { Page, Product, VatCategory } from '../../lib/types'
 import { productMeta } from './productInfo'
 import { useAvailabilities } from './stockInfo'
+import { noteInput } from '../../components/noteInput'
 
 /**
  * Hits shown at a time.
@@ -202,6 +203,7 @@ export function ProductQuickSearch({
     setOpen(false)
     setScanned(null)
     onChoose(product, andAdd)
+    noteInput(box.current)
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {

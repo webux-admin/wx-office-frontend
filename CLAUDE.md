@@ -249,6 +249,11 @@ src/
 - **Masken bauen auf den gemeinsamen Bausteinen**: `FormMask` für Vollmasken, `Dialog` mit
   `DialogCancelButton` im Fuss, `ConfirmDialog` für Rückfragen. Esc bricht ab und fragt vorher,
   wenn etwas geändert wurde; Strg+S und Strg+Enter speichern (ADR-0012, ADR-0048).
+- **Was der Mandant pflegt, wird gesucht, nicht aus einem Dropdown gewählt.** Ganz geladene Listen
+  mit `ChoiceField` (Stammdaten und Zahlungskonditionen über `CodeChoiceField`), grosse Listen auf
+  dem Server: Produkte `ProductQuickSearch`, Kunden `PartnerQuickSearch`, Konten `AccountField`.
+  Feste Listen — Konstanten im Code und Kataloge des Backends — bleiben `SelectField` und
+  `CatalogueSelect`. Tests wählen mit `chooseOption` aus `components/choiceTesting` (ADR-0097).
 - **Ein Hinweis zu einem Feld ist ein `tooltip`, kein Satz darunter** — und nur, wo er etwas
   sagt, das man dem Feld nicht ansieht. Fehler stehen mit `error` am Feld, Pflichtfelder tragen
   `required` (ADR-0050).

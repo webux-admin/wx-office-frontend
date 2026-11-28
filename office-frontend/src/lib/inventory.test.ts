@@ -30,6 +30,7 @@ import {
   stockBalanceKey,
   stockBalancesUrl,
   stockLocationLabel,
+  stockLocationChoices,
   stockLocationsKey,
   stockLocationsUrl,
   stockListKey,
@@ -123,6 +124,34 @@ describe('stockLocationLabel', () => {
 
   it('stockLocationLabelWithoutALocationTest', () => {
     expect(stockLocationLabel(undefined)).toBe('')
+  })
+})
+
+describe('stockLocationChoices', () => {
+  /** A filter: «Alle» first and quiet, then the locations by their id. */
+  it('stockLocationChoicesTest', () => {
+    const choices = stockLocationChoices(
+      [location({ id: 7 }), location({ id: 8, code: 'AUSSEN', name: 'Aussenlager' })],
+      'Alle',
+    )
+
+    expect(choices).toEqual([
+      { value: '', label: 'Alle', quiet: true },
+      { value: '7', label: 'HAUPT · Hauptlager' },
+      { value: '8', label: 'AUSSEN · Aussenlager' },
+    ])
+  })
+
+  /** A field that always names a location offers no empty choice. */
+  it('stockLocationChoicesWithoutAllTest', () => {
+    expect(stockLocationChoices([location({ id: 7 })])).toEqual([
+      { value: '7', label: 'HAUPT · Hauptlager' },
+    ])
+  })
+
+  it('stockLocationChoicesWithoutLocationsTest', () => {
+    expect(stockLocationChoices([])).toEqual([])
+    expect(stockLocationChoices([], 'Alle')).toEqual([{ value: '', label: 'Alle', quiet: true }])
   })
 })
 

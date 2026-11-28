@@ -5,13 +5,13 @@ import { Plus } from 'lucide-react'
 import { Badge } from '../components/Badge'
 import { Button } from '../components/Button'
 import { CheckboxField } from '../components/CheckboxField'
+import { ChoiceField } from '../components/ChoiceField'
 import { DataTable, type Column } from '../components/DataTable'
 import { EmptyState } from '../components/Notice'
 import { LinkButton } from '../components/LinkButton'
 import { PageHeader } from '../components/PageHeader'
 import { Panel } from '../components/Panel'
 import { QuickSearchField } from '../components/QuickSearch'
-import { SelectField } from '../components/SelectField'
 import { useQuickSearch } from '../components/useQuickSearch'
 import { useAuth } from '../auth/useAuth'
 import { RequireTenant } from '../layout/RequireTenant'
@@ -25,6 +25,7 @@ import {
   STOCK_MOVEMENT_PATH,
   STOCK_RESERVATION_PATH,
   stockListKey,
+  stockLocationChoices,
   stockLocationsKey,
   stockLocationsUrl,
   stockUrl,
@@ -249,22 +250,17 @@ function StockList({ tenantId }: { tenantId: number }) {
               maxLength={140}
             />
             {showsLocations && (
-              <SelectField
+              <ChoiceField
                 label="Lagerort"
+                choices={stockLocationChoices(active, 'Alle')}
                 value={locationId}
-                onChange={(event) => {
-                  setLocationId(event.target.value)
+                onChoose={(next) => {
+                  setLocationId(next)
                   setPage(0)
                 }}
+                placeholder="Alle"
                 className="w-[11.875rem]"
-              >
-                <option value="">Alle</option>
-                {active.map((location) => (
-                  <option key={location.id} value={`${location.id}`}>
-                    {location.code} · {location.name}
-                  </option>
-                ))}
-              </SelectField>
+              />
             )}
             <CheckboxField
               label="Nur mit Bestand"

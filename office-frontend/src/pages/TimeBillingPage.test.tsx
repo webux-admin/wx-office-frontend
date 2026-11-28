@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthState } from '../auth/authContext'
+import { chooseOption, optionText, shownOptions } from '../components/choiceTesting'
 import type {
   DocumentSummary,
   Page,
@@ -124,6 +125,8 @@ let targetRefusal: { status: number; body: unknown } | null
 /** What every preview answers instead of success, whatever its target. */
 let previewRefusal: { status: number; body: unknown } | null
 let nothingOpen: boolean
+/** The drafts the invoice list answers with for the customer. */
+let draftsListed: DocumentSummary[]
 /** Whether the tenant is registered for VAT, as the preview says. */
 let vatLiable: boolean
 /** Why the entry of 28.11. is skipped, with the sentence of the backend. */
@@ -202,6 +205,7 @@ beforeEach(() => {
   targetRefusal = null
   previewRefusal = null
   nothingOpen = false
+  draftsListed = [DRAFT]
   vatLiable = true
   smallStuffSkip = {
     reason: 'NO_VAT_RATE',
@@ -240,10 +244,10 @@ beforeEach(() => {
     }
     if (url.startsWith('/api/tenants/1/invoices?')) {
       const drafts: Page<DocumentSummary> = {
-        content: [DRAFT],
+        content: draftsListed,
         page: 0,
         size: 200,
-        totalElements: 1,
+        totalElements: draftsListed.length,
         totalPages: 1,
         sort: 'documentDate,desc',
       }
@@ -325,13 +329,13 @@ function button(label: string): HTMLButtonElement {
   return found
 }
 
-function control(label: string): HTMLInputElement & HTMLSelectElement {
+function control(label: string): HTMLInputElement {
   const caption = [...container.querySelectorAll('label')].find(
     (entry) => entry.textContent?.trim() === label,
   )
   const found = caption ? document.getElementById(caption.htmlFor) : null
   if (found === null) throw new Error(`no field labelled ${label}`)
-  return found as HTMLInputElement & HTMLSelectElement
+  return found as HTMLInputElement
 }
 
 /** The box of one entry, named by what its row says. */
@@ -351,12 +355,16 @@ async function click(element: Element) {
   await settle()
 }
 
-async function choose(select: HTMLSelectElement, value: string) {
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set?.call(select, value)
-    select.dispatchEvent(new Event('change', { bubbles: true }))
-  })
+/** Searches a choice field for an option and takes it, the way a user does. */
+async function choose(field: HTMLInputElement, option: string, term = option) {
+  await chooseOption(field, option, term)
   await settle()
+}
+
+/** What a choice field offers once it has the focus, before anything is typed. */
+function options(field: HTMLInputElement): string[] {
+  act(() => field.focus())
+  return shownOptions().map(optionText)
 }
 
 /** The lines of the preview, as their text. */
@@ -465,25 +473,55 @@ describe('TimeBillingPage', () => {
     await render()
 
     const target = control('Ziel')
-    expect([...target.options].map((option) => option.textContent)).toEqual([
+    expect(target.value).toBe('Neue Rechnung')
+    expect(options(target)).toEqual([
       'Neue Rechnung',
       'Entwurf vom 20.11.2026 · 1’081.00 CHF',
     ])
     expect(requests.some((request) => request.url.startsWith('/api/tenants/1/invoices?status=DRAFT&partnerId=11'))).toBe(true)
 
-    await choose(target, '42')
+    await choose(target, 'Entwurf vom 20.11.2026 · 1’081.00 CHF', '20.11.')
 
     expect(lastPreview()).toMatchObject({ documentId: 42 })
+    expect(target.value).toBe('Entwurf vom 20.11.2026 · 1’081.00 CHF')
     expect(text()).not.toContain('Kopftext der Rechnung')
     expect(text()).toContain('Neue Positionen netto1’560.00 CHF')
     expect(button('In den Entwurf übernehmen')).toBeDefined()
+  })
+
+  /** «Neue Rechnung» is searched like a draft and takes the target back (#115). */
+  it('timeBillingPageReturnsToANewInvoiceTest', async () => {
+    await render()
+    await choose(control('Ziel'), 'Entwurf vom 20.11.2026 · 1’081.00 CHF', '20.11.')
+
+    await choose(control('Ziel'), 'Neue Rechnung', 'neu')
+
+    expect(lastPreview()).toEqual({ projectId: 51, until: '2026-11-30', grouping: 'BY_SERVICE' })
+    expect(control('Ziel').value).toBe('Neue Rechnung')
+    expect(button('Rechnungsentwurf erstellen')).toBeDefined()
+  })
+
+  /** A chosen draft the list no longer names stays the target, and the field still names it. */
+  it('timeBillingPageKeepsADraftTheListNoLongerNamesTest', async () => {
+    await render()
+    await choose(control('Ziel'), 'Entwurf vom 20.11.2026 · 1’081.00 CHF', '20.11.')
+    draftsListed = []
+    billRefusal = {
+      status: 409,
+      body: { detail: 'Der Entwurf wurde inzwischen ausgestellt. Neu laden und ein anderes Ziel wählen.', entryIds: [] },
+    }
+
+    await click(button('In den Entwurf übernehmen'))
+
+    expect(control('Ziel').value).toBe('Entwurf 42')
+    expect(lastPreview()).toMatchObject({ documentId: 42 })
   })
 
   /** Without INVOICE_READ the drafts cannot be listed: a new invoice is the only target. */
   it('timeBillingPageWithoutTheInvoiceListTest', async () => {
     await render('/zeiten-abrechnen/projekt/51', ['TIME_BILL', 'INVOICE_WRITE'])
 
-    expect([...control('Ziel').options].map((option) => option.textContent)).toEqual(['Neue Rechnung'])
+    expect(options(control('Ziel'))).toEqual(['Neue Rechnung'])
     expect(requests.some((request) => request.url.startsWith('/api/tenants/1/invoices'))).toBe(false)
   })
 
@@ -557,7 +595,7 @@ describe('TimeBillingPage', () => {
     }
     await render()
 
-    await choose(control('Ziel'), '42')
+    await choose(control('Ziel'), 'Entwurf vom 20.11.2026 · 1’081.00 CHF', 'Entwurf')
 
     expect(control('Ziel').getAttribute('aria-invalid')).toBe('true')
     expect(text()).toContain('Der Entwurf lautet auf EUR, die Zeiten auf CHF.')

@@ -30,7 +30,7 @@ import { api } from '../lib/api'
 import { formatDate, isCompleteIsoDate } from '../lib/format'
 import { MODULE_PATH } from '../lib/modules'
 import type { AccountingSettings } from '../lib/types'
-import { AccountSelect } from './accounting/AccountSelect'
+import { AccountField } from './accounting/AccountField'
 
 /**
  * The settings of the bookkeeping of this tenant, and the state it is in.
@@ -412,7 +412,7 @@ function DefaultRevenueAccountPanel({
         <div className="grid gap-3">
           <div className="flex flex-wrap items-end gap-3">
             <span className="w-full max-w-[20rem]">
-              <AccountSelect
+              <AccountField
                 label="Vorgabe"
                 tenantId={tenantId}
                 value={account}

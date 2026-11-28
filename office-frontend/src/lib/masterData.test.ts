@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  codeChoices,
   defaultCodeOf,
   labelForCode,
   labelForm,
@@ -179,5 +180,39 @@ describe('labelForm', () => {
 
   it('labelFormWithOnlyTheDefaultLanguageTest', () => {
     expect(labelForm({ de: 'Normalsatz' }, 'de')).toEqual({})
+  })
+})
+
+const COUNTRIES: SelectableEntry[] = [
+  { code: 'CH', name: 'Schweiz', active: true, isDefault: true },
+  { code: 'DE', name: 'Deutschland', active: true },
+  { code: 'AT', name: 'Österreich', active: true },
+  { code: 'LI', name: 'Liechtenstein', active: false },
+]
+
+describe('codeChoices', () => {
+  /** The empty choice first and quiet, then what the list still offers. */
+  it('codeChoicesTest', () => {
+    expect(codeChoices(COUNTRIES, 'DE', null, 'Kein Land')).toEqual([
+      { value: '', label: 'Kein Land', quiet: true },
+      { value: 'CH', label: 'Schweiz' },
+      { value: 'DE', label: 'Deutschland' },
+      { value: 'AT', label: 'Österreich' },
+    ])
+  })
+
+  /** A stored value the list no longer offers comes last; without an empty label none is first. */
+  it('codeChoicesWithAStoredValueTest', () => {
+    expect(codeChoices(COUNTRIES, 'LI')).toEqual([
+      { value: 'CH', label: 'Schweiz' },
+      { value: 'DE', label: 'Deutschland' },
+      { value: 'AT', label: 'Österreich' },
+      { value: 'LI', label: 'Liechtenstein' },
+    ])
+  })
+
+  it('codeChoicesWithoutEntriesTest', () => {
+    expect(codeChoices([], '', null, 'Kein Land')).toEqual([{ value: '', label: 'Kein Land', quiet: true }])
+    expect(codeChoices([], 'FR', 'Frankreich')).toEqual([{ value: 'FR', label: 'Frankreich' }])
   })
 })

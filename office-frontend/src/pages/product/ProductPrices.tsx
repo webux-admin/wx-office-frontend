@@ -2,14 +2,24 @@ import { useQuery } from '@tanstack/react-query'
 import { Plus, Trash2 } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Button } from '../../components/Button'
+import { ChoiceField } from '../../components/ChoiceField'
 import { EmptyState } from '../../components/Notice'
 import { Panel } from '../../components/Panel'
 import { api } from '../../lib/api'
+import type { Choice } from '../../lib/choices'
 import type { PriceGroup } from '../../lib/types'
 import { emptyPriceRow, type PriceRowForm } from './priceRows'
 
 /** The columns of the table, in the order they are drawn. */
 const HEADERS = ['Preisgruppe', 'Ab Menge', 'Gültig ab', 'Gültig bis', 'Preis']
+
+/** What a line without a price group is: the price everything falls back to. */
+const BASE_PRICE = 'Grundpreis'
+
+/** How a price group reads in the table: its code, then its name. */
+function groupLabel(group: PriceGroup): string {
+  return `${group.code} · ${group.name}`
+}
 
 /**
  * The prices of one product, editable in place.
@@ -48,10 +58,22 @@ export function ProductPrices({
   const remove = (key: string) => onChange(rows.filter((row) => row.key !== key))
 
   const nameOf = (row: PriceRowForm) => {
-    if (row.priceGroup === '') return 'Grundpreis'
+    if (row.priceGroup === '') return BASE_PRICE
     const group = groups.data?.find((entry) => entry.id === Number(row.priceGroup))
-    return group ? `${group.code} · ${group.name}` : `Gruppe ${row.priceGroup}`
+    return group ? groupLabel(group) : `Gruppe ${row.priceGroup}`
   }
+
+  const groupChoices: Choice[] = [
+    { value: '', label: BASE_PRICE, quiet: true },
+    ...(groups.data ?? []).map((group) => ({ value: `${group.id}`, label: groupLabel(group) })),
+  ]
+
+  // A group the list no longer holds stays on its line under the name the line gives it, so
+  // the field does not read «Grundpreis» for a price that is not one.
+  const choicesOf = (row: PriceRowForm): Choice[] =>
+    groupChoices.some((choice) => choice.value === row.priceGroup)
+      ? groupChoices
+      : [...groupChoices, { value: row.priceGroup, label: nameOf(row), quiet: true }]
 
   return (
     <Panel
@@ -104,19 +126,16 @@ export function ProductPrices({
               {rows.map((row) => (
                 <tr key={row.key} className="border-b border-line-subtle last:border-b-0">
                   <Cell className="pl-5">
-                    <GridSelect
+                    <ChoiceField
                       label={`Preisgruppe der Zeile ${nameOf(row)}`}
+                      labelHidden
+                      choices={choicesOf(row)}
                       value={row.priceGroup}
-                      onChange={(value) => set(row.key, 'priceGroup', value)}
+                      onChoose={(value) => set(row.key, 'priceGroup', value)}
+                      placeholder={BASE_PRICE}
                       disabled={!mayWrite || groups.isPending}
-                    >
-                      <option value="">Grundpreis</option>
-                      {(groups.data ?? []).map((group) => (
-                        <option key={group.id} value={group.id}>
-                          {group.code} · {group.name}
-                        </option>
-                      ))}
-                    </GridSelect>
+                      className="min-w-column-xl"
+                    />
                   </Cell>
 
                   <Cell>
@@ -234,31 +253,5 @@ function GridInput({
       }`}
       {...rest}
     />
-  )
-}
-
-function GridSelect({
-  label,
-  value,
-  onChange,
-  disabled,
-  children,
-}: {
-  label: string
-  value: string
-  onChange: (value: string) => void
-  disabled?: boolean
-  children: ReactNode
-}) {
-  return (
-    <select
-      aria-label={label}
-      value={value}
-      disabled={disabled}
-      onChange={(event) => onChange(event.target.value)}
-      className="h-9 w-full rounded-[var(--radius-sm)] border border-transparent bg-surface px-2 text-body text-text-primary outline-none transition-colors hover:border-line focus:border-accent disabled:text-text-secondary"
-    >
-      {children}
-    </select>
   )
 }

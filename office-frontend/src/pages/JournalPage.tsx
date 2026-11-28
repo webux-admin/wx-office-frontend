@@ -4,6 +4,7 @@ import { useLocation } from 'react-router-dom'
 import { ChevronDown, ChevronRight, Undo2 } from 'lucide-react'
 import { Badge } from '../components/Badge'
 import { Button } from '../components/Button'
+import { ChoiceField } from '../components/ChoiceField'
 import { DataTable, type Column } from '../components/DataTable'
 import { Dialog } from '../components/Dialog'
 import { EmptyState, ErrorNotice } from '../components/Notice'
@@ -33,7 +34,7 @@ import { emptyPage, listQuery, PAGE_SIZE } from '../lib/paging'
 import type { EntryLine, JournalRow } from '../lib/types'
 import { useCatalogue } from '../masterdata/useMasterData'
 import { ReportToolbar } from './accounting/ReportToolbar'
-import { defaultYearOf } from './accounting/fiscalYears'
+import { defaultYearOf, fiscalYearChoices } from './accounting/fiscalYears'
 
 /**
  * «Journal»: everything that is in the books, in the order it was written.
@@ -304,21 +305,18 @@ function Journal({ tenantId }: { tenantId: number }) {
 
       <div className="grid gap-4 px-8 pb-12">
         <div className="flex flex-wrap items-end gap-4">
-          <SelectField
+          <ChoiceField
             label="Geschäftsjahr"
+            choices={fiscalYearChoices(available)}
             value={chosen === null ? '' : String(chosen)}
-            onChange={(event) => {
-              setFiscalYearId(event.target.value === '' ? null : Number(event.target.value))
+            onChoose={(value) => {
+              setFiscalYearId(Number(value))
               setPage(0)
             }}
+            placeholder="Bitte wählen"
+            emptyText="Noch kein Geschäftsjahr."
             className="w-[10.625rem]"
-          >
-            {available.map((year) => (
-              <option key={year.id} value={year.id}>
-                {year.label}
-              </option>
-            ))}
-          </SelectField>
+          />
           {/* Only for the paper. `GET /journal` takes no cut-off day: it knows `from` and
               `to` and nothing else of the kind (backend `JournalController.getJournal`). So a day
               moved off the prefill narrows the PDF, the printable page and the filed copy, and

@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router-dom'
 import { Plus } from 'lucide-react'
 import { Badge } from '../components/Badge'
 import { Button } from '../components/Button'
+import { ChoiceField } from '../components/ChoiceField'
 import { DataTable, type Column } from '../components/DataTable'
 import { EmptyState } from '../components/Notice'
 import { PageHeader } from '../components/PageHeader'
@@ -19,6 +20,7 @@ import { formatCount, formatDate, formatQuantity } from '../lib/format'
 import {
   INVENTORY_MODULE, INVENTORY_RIGHTS,
   isReversible,
+  stockLocationChoices,
   stockLocationsKey,
   stockLocationsUrl,
   stockMovementListKey,
@@ -239,22 +241,17 @@ function StockMovements({ tenantId }: { tenantId: number }) {
               maxLength={140}
             />
             {active.length >= 2 && (
-              <SelectField
+              <ChoiceField
                 label="Lagerort"
+                choices={stockLocationChoices(active, 'Alle')}
                 value={locationId}
-                onChange={(event) => {
-                  setLocationId(event.target.value)
+                onChoose={(next) => {
+                  setLocationId(next)
                   setPage(0)
                 }}
+                placeholder="Alle"
                 className="w-[11.875rem]"
-              >
-                <option value="">Alle</option>
-                {active.map((location) => (
-                  <option key={location.id} value={`${location.id}`}>
-                    {location.code} · {location.name}
-                  </option>
-                ))}
-              </SelectField>
+              />
             )}
             <SelectField
               label="Grund"

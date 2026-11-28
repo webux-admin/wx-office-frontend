@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Button } from '../../components/Button'
+import { ChoiceField } from '../../components/ChoiceField'
 import { Dialog } from '../../components/Dialog'
 import { ErrorNotice } from '../../components/Notice'
-import { SelectField } from '../../components/SelectField'
 import { TextAreaField } from '../../components/TextAreaField'
 import { TextField } from '../../components/TextField'
 import { setDunningBlock } from '../../lib/dunning'
@@ -37,7 +37,12 @@ export function DunningBlockDialog({
 }) {
   const queryClient = useQueryClient()
   const reasons = useMasterDataList(tenantId, 'dunning-block-reasons')
-  const options = reasons.data ?? []
+  // By id, as the stop names its reason. No tenant default is filled in: the reason is a fact
+  // somebody states, not one the mask assumes.
+  const choices = (reasons.data ?? []).map((reason) => ({
+    value: String(reason.id),
+    label: reason.name,
+  }))
 
   const [reasonId, setReasonId] = useState('')
   const [note, setNote] = useState('')
@@ -83,20 +88,16 @@ export function DunningBlockDialog({
             : 'Solange der Stopp gilt, wird diese Rechnung nicht gemahnt. Die übrigen Rechnungen des Kunden laufen weiter.'}
         </p>
 
-        <SelectField
+        {/* The first field of the dialog, so the dialog puts the focus here. */}
+        <ChoiceField
           label="Grund"
+          choices={choices}
           value={reasonId}
-          onChange={(event) => setReasonId(event.target.value)}
+          onChoose={setReasonId}
+          placeholder="Bitte wählen"
+          emptyText="Es ist noch kein Mahnstopp-Grund erfasst."
           tooltip="Der Sachverhalt, aus dem Katalog. Zu pflegen unter Systemeinstellungen → Mahnstopp-Gründe."
-          autoFocus
-        >
-          <option value="">Bitte wählen</option>
-          {options.map((reason) => (
-            <option key={reason.id} value={reason.id}>
-              {reason.name}
-            </option>
-          ))}
-        </SelectField>
+        />
 
         <TextAreaField
           label="Bemerkung"

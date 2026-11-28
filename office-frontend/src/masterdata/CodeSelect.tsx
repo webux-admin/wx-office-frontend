@@ -24,7 +24,9 @@ type CodeSelectProps = FieldExtras & {
 }
 
 /**
- * A dropdown over values that belong to the tenant.
+ * A dropdown over values that belong to the tenant and that the tenant cannot add to: the
+ * structural catalogues, which it may only rename, reorder and hide. A list the tenant adds to is
+ * searched instead, in {@link CodeChoiceField} (frontend ADR-0097).
  *
  * <p>Where the field must carry a value, an empty one is filled with what the tenant marked
  * as its default — that is what the mark is for, and it saves the person entering a company

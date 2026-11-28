@@ -432,8 +432,8 @@ describe('DocumentReceivablePanel', () => {
 
     // The field decides whether the settlement is booked at all, and it starts on «do not
     // book»: nothing is guessed from the IBAN printed on the invoice.
-    expect(text()).toContain('Geldkonto')
-    expect(text()).toContain('nicht buchen')
+    expect(field('Geldkonto')?.value).toBe('')
+    expect(field('Geldkonto')?.placeholder).toBe('– nicht buchen –')
   })
 
   it('documentReceivablePanelHidesTheRateFieldsByDefaultTest', async () => {

@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthState } from '../auth/authContext'
+import { chooseOption, optionText, shownOptions } from '../components/choiceTesting'
 import { fillRichText, isRichText } from '../components/richTextTesting'
 import type {
   BillingMode,
@@ -468,6 +469,12 @@ function row(containing: string): HTMLElement {
 
 const writes = () => requests.filter((request) => request.method !== 'GET')
 
+/** Shows the week of somebody else through the search of «Zeiten von …». */
+async function showTimesOf(name: string) {
+  await chooseOption(control('Zeiten von', container), name)
+  await settle()
+}
+
 describe('TimeEntryPage', () => {
   it('timeEntryPageShowsTheWeekTest', async () => {
     await render()
@@ -622,12 +629,7 @@ describe('TimeEntryPage', () => {
     await render(['TIME_TRACK', 'TIME_READ'])
     expect(container.querySelector('[data-day-target]')).not.toBeNull()
 
-    const owner = control('Zeiten von', container)
-    await act(async () => {
-      owner.value = '42'
-      owner.dispatchEvent(new Event('change', { bubbles: true }))
-    })
-    await settle()
+    await showTimesOf('Beat Keller')
 
     expect(container.querySelector('[data-day-target]')).toBeNull()
   })
@@ -1032,12 +1034,7 @@ describe('TimeEntryPage', () => {
   /** The stopwatch is one's own: the week of a colleague offers no «Fortsetzen». */
   it('timeEntryPageContinuesNothingOfAColleagueTest', async () => {
     await render(['TIME_TRACK', 'TIME_READ', 'TIME_WRITE'])
-    const owner = control('Zeiten von', container)
-    await act(async () => {
-      owner.value = '42'
-      owner.dispatchEvent(new Event('change', { bubbles: true }))
-    })
-    await settle()
+    await showTimesOf('Beat Keller')
 
     expect(row('Ticket 4711').querySelector('button[aria-label$=" kopieren"]')).not.toBeNull()
     expect(row('Ticket 4711').querySelector('button[aria-label$="fortsetzen"]')).toBeNull()
@@ -1084,34 +1081,42 @@ describe('TimeEntryPage', () => {
   it('timeEntryPageShowsTheWeekOfAColleagueTest', async () => {
     await render(['TIME_TRACK', 'TIME_READ'])
     const owner = control('Zeiten von', container)
-    expect([...(owner as unknown as HTMLSelectElement).options].map((option) => option.text)).toEqual([
+    expect(owner.value).toBe('Anna Muster (ich)')
+    act(() => owner.focus())
+    expect(shownOptions().map(optionText)).toEqual([
       'Anna Muster (ich)',
       'Beat Keller',
       'Carla Frei (deaktiviert)',
     ])
 
-    await act(async () => {
-      owner.value = '42'
-      owner.dispatchEvent(new Event('change', { bubbles: true }))
-    })
+    await chooseOption(owner, 'Beat Keller', 'beat')
     await settle()
 
     expect(requests.at(-1)?.url).toBe(`${BASE}/sheet?userId=42&from=2026-11-23&to=2026-11-29`)
+    expect(owner.value).toBe('Beat Keller')
     expect(container.querySelector('h1')?.textContent).toBe('Zeiten von Beat Keller')
     expect(container.querySelector('form[aria-label="Neuer Eintrag"]')).toBeNull()
     expect(text()).toContain('TIME_WRITE')
     expect(row('Ticket 4711').querySelector('button')).toBeNull()
   })
 
+  /** «… (ich)» is searched like everybody else and leads back to one's own week (#115). */
+  it('timeEntryPageReturnsToTheOwnWeekTest', async () => {
+    await render(['TIME_TRACK', 'TIME_READ'])
+    await showTimesOf('Beat Keller')
+    expect(container.querySelector('h1')?.textContent).toBe('Zeiten von Beat Keller')
+
+    await chooseOption(control('Zeiten von', container), 'Anna Muster (ich)', 'ich')
+    await settle()
+
+    expect(container.querySelector('h1')?.textContent).toBe('Meine Zeiten')
+    expect(container.querySelector('form[aria-label="Neuer Eintrag"]')).not.toBeNull()
+  })
+
   /** With TIME_WRITE the line records for the colleague, without the chips of one's own. */
   it('timeEntryPageRecordsForAColleagueTest', async () => {
     await render(['TIME_TRACK', 'TIME_READ', 'TIME_WRITE'])
-    const owner = control('Zeiten von', container)
-    await act(async () => {
-      owner.value = '42'
-      owner.dispatchEvent(new Event('change', { bubbles: true }))
-    })
-    await settle()
+    await showTimesOf('Beat Keller')
 
     expect(text()).not.toContain('Zuletzt:')
     await type(control('Dauer'), '2h')

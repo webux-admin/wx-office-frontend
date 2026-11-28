@@ -7,6 +7,7 @@ import { useDebouncedValue } from '../../components/useDebouncedValue'
 import { matchParts } from '../../lib/highlight'
 import { nextIndex } from '../../lib/keyboardList'
 import { hitCountText, type CustomerHit, type CustomerSource } from './partnerSearch'
+import { noteInput } from '../../components/noteInput'
 
 /** How long the field has to stand still before the search goes out. */
 const DEBOUNCE = 200
@@ -103,6 +104,7 @@ export function PartnerQuickSearch<T extends CustomerHit>({
   const take = (partner: T) => {
     setOpen(false)
     onChoose(partner)
+    noteInput(box.current)
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
