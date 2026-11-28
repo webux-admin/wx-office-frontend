@@ -596,6 +596,18 @@ describe('TimeEntryPage', () => {
     expect(day('Donnerstag').getAttribute('aria-label')).toContain('Liegt in der Zukunft')
   })
 
+  /** On a Saturday today draws its bar like a weekday; the Sunday after it does not (ADR-0096). */
+  it('timeEntryPageDrawsTheDayTargetOnAWeekendTodayTest', async () => {
+    vi.setSystemTime(new Date(2026, 10, 28, 10, 0))
+    dayTarget = { shown: true, minutes: 480 }
+    await render()
+
+    expect(bar('Samstag')).toBe('0%')
+    expect(day('Samstag').getAttribute('aria-label')).toBe('Samstag, 28. November: keine Zeit von 8:00 erfasst')
+    expect(bar('Freitag')).not.toBeNull()
+    expect(bar('Sonntag')).toBeNull()
+  })
+
   /** A target switched off draws no bar at all; the days read as before (#143). */
   it('timeEntryPageDrawsNoBarWhileTheTargetIsOffTest', async () => {
     await render()

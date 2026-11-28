@@ -476,15 +476,16 @@ export function dayTargetKey(tenantId: number): readonly unknown[] {
 }
 
 /**
- * Whether a day of the week bar draws the day target: Monday to Friday, up to and with today. A
- * Saturday, a Sunday and a day after today never do; holidays the application does not know
- * (#143, backend ADR-0171).
+ * Whether a day of the week bar draws the day target: today, whatever day it is, and Monday to
+ * Friday before it. A past Saturday or Sunday and a day after today never do; holidays the
+ * application does not know (#143, backend ADR-0171, frontend ADR-0096).
  *
  * @param day the day, `yyyy-MM-dd`
  * @param today today, `yyyy-MM-dd`
  */
 export function drawsDayTarget(day: string, today: string): boolean {
-  return !isWeekend(day) && day <= today
+  if (day === today) return true
+  return !isWeekend(day) && day < today
 }
 
 /**

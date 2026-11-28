@@ -721,10 +721,19 @@ describe('the day target', () => {
     expect(drawsDayTarget('2026-11-25', '2026-11-25')).toBe(true)
   })
 
+  /** Today draws it on a Saturday and a Sunday too; the Saturday before a Sunday does not. */
+  it('drawsDayTargetOnAWeekendTodayTest', () => {
+    expect(drawsDayTarget('2026-11-28', '2026-11-28')).toBe(true)
+    expect(drawsDayTarget('2026-11-29', '2026-11-29')).toBe(true)
+    expect(drawsDayTarget('2026-11-27', '2026-11-28')).toBe(true)
+    expect(drawsDayTarget('2026-11-28', '2026-11-29')).toBe(false)
+  })
+
   it('drawsDayTargetOnAWeekendOrAheadTest', () => {
     expect(drawsDayTarget('2026-11-21', '2026-11-25')).toBe(false)
     expect(drawsDayTarget('2026-11-22', '2026-11-25')).toBe(false)
     expect(drawsDayTarget('2026-11-26', '2026-11-25')).toBe(false)
+    expect(drawsDayTarget('2026-11-29', '2026-11-28')).toBe(false)
   })
 
   /** 6:15 of 8:00 fills the bar to 78 %. */

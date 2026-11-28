@@ -1,6 +1,8 @@
 # ADR-0093 — Tagesziel als Balken in der Wochenleiste und Bereich in den Einstellungen
 
-- **Status:** Angenommen
+- **Status:** Angenommen; in Punkt 1 «nur Montag bis Freitag» für den heutigen Tag abgelöst durch
+  [ADR-0096](ADR-0096-tagesziel-auch-heute-am-wochenende.md) (heute zeigt immer einen Balken, auch am
+  Wochenende)
 - **Datum:** 2026-11-26
 - **Verhältnis:** Ergänzt [ADR-0082](ADR-0082-schnellzeile-und-wochenleiste-fuer-zeiten.md)
   (Wochenleiste) und [ADR-0092](ADR-0092-strich-fuer-jeden-tag-ohne-zeit.md) («–» für jeden leeren

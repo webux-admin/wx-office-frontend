@@ -21,10 +21,10 @@ const NOTHING_RECORDED = 'keine Zeit erfasst'
  * or a week without a minute reads «–» and tells a screen reader «keine Zeit erfasst»; a day after
  * today has no time anyway and keeps its reason (#142).
  *
- * <p>With a day target, Monday to Friday up to today carry a thin bar under the total that fills
- * with the time recorded, full at the target. It reminds, it does not judge: one colour, no figure,
- * nothing over the target; tooltip and screen reader say «6:15 von 8:00 erfasst» (#143, backend
- * ADR-0171, frontend ADR-0093).
+ * <p>With a day target, today — on a weekend too — and Monday to Friday before it carry a thin bar
+ * under the total that fills with the time recorded, full at the target. It reminds, it does not
+ * judge: one colour, no figure, nothing over the target; tooltip and screen reader say «6:15 von
+ * 8:00 erfasst» (#143, backend ADR-0171, frontend ADR-0093 and ADR-0096).
  *
  * @param totals the minutes per day as the backend sent them; empty while the week loads
  * @param weekTotal the minutes of the week, absent while it loads
