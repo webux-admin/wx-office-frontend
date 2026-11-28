@@ -75,8 +75,9 @@ Stand der Module (in dieser Reihenfolge gebaut):
   gesetzt wird es in den Einstellungen der Zeiterfassung (ADR-0093, Backend ADR-0171). Darunter die
   **Schnellzeile**: Projekt oder Kunde (eine Suche über `/lookups/targets`, leer heisst intern,
   ohne Projektmodul «Kunde»), Leistung, Dauer, Text, «verrechenbar» — Enter speichert aus jedem
-  Feld, auch aus dem Text: er ist ein kleiner Editor, der formatiert zeigt statt Zeichen (`RichTextField`
-  auf `contentEditable`, Leiste oben, mehrzeilig, Strg+B/I, Umschalt+Enter für die neue Zeile,
+  einzeiligen Feld; im Text beginnt Enter eine neue Zeile, und Strg+Enter speichert, in der Zeile wie
+  in der Stoppuhr (ADR-0095). Der Text ist ein kleiner Editor, der formatiert zeigt statt Zeichen
+  (`RichTextField` auf `contentEditable`, Leiste oben, mehrzeilig mit Griff zum Grösserziehen, Strg+B/I,
   gespeichert als Markdown-Teilmenge, ADR-0090 und ADR-0091) und steht in Listen auf einer Zeile
   (`MarkdownLine`); Projekt und Leistung bleiben stehen, der Fokus springt auf «Dauer». Die Dauer liest
   `lib/duration.ts` (`1:30`, `1.5`, `1.`, `90m`, `2h 15m`, `9-10:30`, `9.30-16.15` — im Bereich ist

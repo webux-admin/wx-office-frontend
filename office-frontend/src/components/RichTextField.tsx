@@ -66,13 +66,13 @@ const NOTHING_PRESSED: Pressed = { bold: false, italic: false, bullet: false, nu
  * starts one. The buttons take no tab stop, so Tab goes from the field before straight into the
  * text. Pasted text comes in plain; «Rückgängig» and «Wiederholen» are the field's own.
  *
- * <p>Shift+Enter starts a new line, going on with a list. Enter does the same, or with
- * `enterKey="form"` it is left to the form, so a line of the time tracking saves from here as from
- * every other field (frontend ADR-0082).
+ * <p>Enter and Shift+Enter start a new line, going on with a list, as in any text area; Ctrl+Enter
+ * is left to the form or the dialog, which saves with it. The box grows with its text up to ten
+ * lines, and its corner pulls it to any height; drawn by hand, it keeps that height and scrolls
+ * (frontend ADR-0095).
  *
  * @param maxLength the most characters the stored text may have, its markers included
  * @param rows the lines the box is high when empty; it grows up to ten
- * @param enterKey what Enter does: a new line, or left to the form
  */
 export function RichTextField({
   label,
@@ -84,7 +84,6 @@ export function RichTextField({
   hint,
   tooltip,
   rows = 3,
-  enterKey = 'newLine',
   className,
 }: {
   label: string
@@ -96,7 +95,6 @@ export function RichTextField({
   hint?: ReactNode
   tooltip?: ReactNode
   rows?: number
-  enterKey?: 'newLine' | 'form'
   className?: string
 }) {
   const id = useId()
@@ -117,6 +115,8 @@ export function RichTextField({
   const history = useRef(freshHistory())
   const [focused, setFocused] = useState(false)
   const [pressed, setPressed] = useState<Pressed>(NOTHING_PRESSED)
+  // Whether the box was pulled to a height by hand; it then keeps it, past the ten lines.
+  const [sized, setSized] = useState(false)
 
   useLayoutEffect(() => {
     const root = box.current
@@ -336,6 +336,17 @@ export function RichTextField({
 
   useEffect(() => {
     const root = box.current
+    if (root === null || sized) return
+    // Pulling the corner writes a height into the style of the box; nothing else does.
+    const watcher = new MutationObserver(() => {
+      if (root.style.height !== '') setSized(true)
+    })
+    watcher.observe(root, { attributes: true, attributeFilter: ['style'] })
+    return () => watcher.disconnect()
+  }, [sized])
+
+  useEffect(() => {
+    const root = box.current
     if (root === null) return
     const beforeInput = (event: Event) => onBeforeInput(event as InputEvent)
     const selectionChange = () => onSelectionChange()
@@ -362,8 +373,6 @@ export function RichTextField({
     }
     if (event.key === 'Enter' && !event.altKey) {
       if (event.nativeEvent.isComposing) return
-      // Left to the form, which saves from here as from any other field.
-      if (!event.shiftKey && enterKey === 'form') return
       event.preventDefault()
       newLine()
       return
@@ -472,9 +481,9 @@ export function RichTextField({
           }}
           style={{
             minHeight: `calc(${rows} * 1.5rem + 1rem)`,
-            maxHeight: `calc(${MAX_ROWS} * 1.5rem + 1rem)`,
+            maxHeight: sized ? undefined : `calc(${MAX_ROWS} * 1.5rem + 1rem)`,
           }}
-          className="rich-text w-full overflow-y-auto whitespace-pre-wrap break-words px-3 py-2 text-control leading-6 text-text-primary outline-none"
+          className="rich-text w-full resize-y overflow-y-auto whitespace-pre-wrap break-words px-3 py-2 text-control leading-6 text-text-primary outline-none"
         />
       </div>
     </Field>

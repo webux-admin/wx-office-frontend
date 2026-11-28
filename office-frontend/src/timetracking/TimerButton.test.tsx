@@ -350,9 +350,9 @@ async function type(input: HTMLInputElement, value: string, wait = 0) {
   await settle(wait)
 }
 
-async function press(target: Element, key: string) {
+async function press(target: Element, key: string, modifiers: KeyboardEventInit = {}) {
   await act(async () => {
-    target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+    target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...modifiers }))
   })
   await settle()
 }
@@ -410,6 +410,22 @@ describe('TimerButton', () => {
     await press(control('Projekt oder Kunde'), 'Enter')
 
     expect(writes()).toEqual([{ method: 'POST', url: TIMER, body: { projectId: 12, productId: 31 } }])
+  })
+
+  /** In the text Enter starts a new line and starts nothing; Ctrl+Enter starts (ADR-0095). */
+  it('timerButtonMakesANewLineWithEnterInTheTextTest', async () => {
+    await render()
+    await click(face())
+    await type(control('Text'), 'Konzept')
+
+    await press(control('Text'), 'Enter')
+
+    expect(writes()).toEqual([])
+    expect(control('Text').children).toHaveLength(2)
+
+    await press(control('Text'), 'Enter', { ctrlKey: true })
+
+    expect(writes()).toEqual([{ method: 'POST', url: TIMER, body: { description: 'Konzept' } }])
   })
 
   it('timerButtonShowsTheRunningStopwatchTest', async () => {

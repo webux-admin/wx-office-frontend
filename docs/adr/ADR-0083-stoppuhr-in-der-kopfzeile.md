@@ -1,6 +1,8 @@
 # ADR-0083 — Stoppuhr in der Kopfzeile
 
-- **Status:** Angenommen
+- **Status:** Angenommen; in Punkt 3 «Enter startet aus jedem Feld» und «Enter in einem Feld
+  speichert» für den Text abgelöst durch ADR-0095 (dort ist Enter die neue Zeile, Strg+Enter startet
+  oder speichert)
 - **Datum:** 2026-11-24
 - **Verhältnis:** Neu. Setzt Backend ADR-0161 (Issue webux-admin/wx-office#125, «Zeiterfassung
   (3/6) — Stoppuhr») um und baut auf der Schnellzeile auf (ADR-0082). Folgt den Fehlern am Feld

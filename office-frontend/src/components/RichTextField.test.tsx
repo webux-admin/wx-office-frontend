@@ -29,15 +29,7 @@ afterEach(() => {
   container.remove()
 })
 
-function Editor({
-  initial,
-  maxLength = 1000,
-  enterKey,
-}: {
-  initial: string
-  maxLength?: number
-  enterKey?: 'form' | 'newLine'
-}) {
+function Editor({ initial, maxLength = 1000 }: { initial: string; maxLength?: number }) {
   const [value, setValue] = useState(initial)
   useEffect(() => {
     outside.set = setValue
@@ -47,7 +39,6 @@ function Editor({
       label="Text"
       value={value}
       maxLength={maxLength}
-      enterKey={enterKey}
       placeholder="Was wurde gemacht?"
       onChange={(next) => {
         held = next
@@ -62,7 +53,7 @@ const button = (label: string) =>
   container.querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement
 const lineKinds = () => [...box().children].map((line) => (line as HTMLElement).dataset.block)
 
-function render(initial: string, options: { maxLength?: number; enterKey?: 'form' | 'newLine' } = {}) {
+function render(initial: string, options: { maxLength?: number } = {}) {
   act(() => root.render(<Editor initial={initial} {...options} />))
 }
 
@@ -247,9 +238,9 @@ describe('RichTextField', () => {
     expect(held).toBe('- Punkt')
   })
 
-  /** Shift+Enter goes on with the list; with the form taking Enter, plain Enter reaches it. */
+  /** Shift+Enter goes on with the list as Enter does; Ctrl+Enter is left to the form, which saves. */
   it('richTextFieldGoesOnWithTheListTest', () => {
-    render('- Wireframes', { enterKey: 'form' })
+    render('- Wireframes')
     select(0, 12)
 
     expect(press('Enter', { shiftKey: true })).toBe(true)
@@ -257,16 +248,16 @@ describe('RichTextField', () => {
     type('Review')
     expect(held).toBe('- Wireframes\n- Review')
 
-    expect(press('Enter')).toBe(false)
+    expect(press('Enter', { ctrlKey: true })).toBe(false)
     expect(lineKinds()).toEqual(['bullet', 'bullet'])
   })
 
-  /** Without the form, Enter is a new line like in any text area; on an empty entry it ends the list. */
+  /** Enter is a new line like in any text area and takes the press; on an empty entry it ends the list. */
   it('richTextFieldMakesANewLineWithEnterTest', () => {
     render('- A')
     select(0, 1)
 
-    press('Enter')
+    expect(press('Enter')).toBe(true)
     press('Enter')
 
     expect(lineKinds()).toEqual(['bullet', 'text'])
@@ -407,6 +398,37 @@ describe('RichTextField', () => {
 
     act(() => label.click())
     expect(document.activeElement).toBe(box())
+  })
+
+  /** By itself the box grows to ten lines; its corner pulls it to any height, which it then keeps. */
+  it('richTextFieldPulledToAHeightTest', async () => {
+    render('')
+    expect(box().classList).toContain('resize-y')
+    expect(box().style.maxHeight).not.toBe('')
+
+    // Pulling the corner is the browser writing a height into the style of the box.
+    await act(async () => {
+      box().style.height = '480px'
+      await Promise.resolve()
+    })
+    expect(box().style.maxHeight).toBe('')
+
+    act(() => outside.set('neu'))
+    expect(box().style.height).toBe('480px')
+    expect(box().style.maxHeight).toBe('')
+  })
+
+  /** A style that names no height leaves the box at its ten lines. */
+  it('richTextFieldNotPulledTest', async () => {
+    render('')
+    const limit = box().style.maxHeight
+
+    await act(async () => {
+      box().style.color = 'red'
+      await Promise.resolve()
+    })
+
+    expect(box().style.maxHeight).toBe(limit)
   })
 })
 

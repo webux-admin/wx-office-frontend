@@ -29,6 +29,7 @@ function render(busy = false) {
       <form onKeyDown={enterSubmits(() => (sent += 1), busy)}>
         <input aria-label="Dauer" />
         <div aria-label="Text" role="textbox" contentEditable suppressContentEditableWarning />
+        <textarea aria-label="Notiz" />
         <button type="button">Abbrechen</button>
       </form>,
     ),
@@ -49,14 +50,23 @@ function press(target: Element, init: KeyboardEventInit = {}): boolean {
 const control = (label: string) => container.querySelector(`[aria-label="${label}"]`) as HTMLElement
 
 describe('enterSubmits', () => {
-  /** Enter in an input sends the form, and so does Enter in the box of the formatted text. */
+  /** Enter in a field of one line sends the form. */
   it('enterSubmitsTest', () => {
     render()
 
     expect(press(control('Dauer'))).toBe(true)
-    expect(press(control('Text'))).toBe(true)
 
-    expect(sent).toBe(2)
+    expect(sent).toBe(1)
+  })
+
+  /** In a box of several lines Enter is the new line: the form leaves it to the box. */
+  it('enterSubmitsLeavesTheNewLineToTheTextTest', () => {
+    render()
+
+    expect(press(control('Text'))).toBe(false)
+    expect(press(control('Notiz'))).toBe(false)
+
+    expect(sent).toBe(0)
   })
 
   /** Not on a button, not with a modifier, not while composing, not where the press was taken. */
@@ -65,7 +75,7 @@ describe('enterSubmits', () => {
     const button = container.querySelector('button') as HTMLButtonElement
 
     expect(press(button)).toBe(false)
-    expect(press(control('Text'), { shiftKey: true })).toBe(false)
+    expect(press(control('Dauer'), { shiftKey: true })).toBe(false)
     expect(press(control('Dauer'), { ctrlKey: true })).toBe(false)
     expect(press(control('Dauer'), { key: 'a' })).toBe(false)
     act(() => {

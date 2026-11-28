@@ -16,9 +16,10 @@ import { enterSubmits } from '../../timetracking/enterSubmits'
  * The quick line: project or customer, service, duration, text and «verrechenbar» in one row,
  * in that order, and on a phone the same fields one under the other.
  *
- * <p>Enter saves from every field, except while a list is open on a marked hit — then Enter
- * takes the hit. The same form records a new entry at the top of the screen and changes a
- * stored one in its row of the list (frontend ADR-0082).
+ * <p>Enter saves from every field of one line, except while a list is open on a marked hit — then
+ * Enter takes the hit. In the text Enter starts a new line, and Ctrl+Enter saves (frontend
+ * ADR-0095). The same form records a new entry at the top of the screen and changes a stored one
+ * in its row of the list (frontend ADR-0082).
  *
  * <p>The line holds no state of its own: what stands in it belongs to the screen, which knows
  * whether an Escape throws something away.
@@ -115,8 +116,7 @@ export function TimeEntryLine({
         maxLength={TIME_ENTRY_DESCRIPTION_MAX_LENGTH}
         error={errors.description}
         rows={2}
-        enterKey="form"
-        tooltip="Fett, kursiv und Listen über die Leiste oben, mit Strg+B und Strg+I oder «- » am Zeilenanfang. Enter speichert, Umschalt+Enter beginnt eine neue Zeile."
+        tooltip="Fett, kursiv und Listen über die Leiste oben, mit Strg+B und Strg+I oder «- » am Zeilenanfang. Enter beginnt eine neue Zeile, Strg+Enter speichert."
       />
 
       {/* The two cells without a label start where the inputs do. */}

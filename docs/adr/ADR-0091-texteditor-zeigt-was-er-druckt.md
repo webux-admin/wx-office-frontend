@@ -1,6 +1,8 @@
 # ADR-0091 — Der Texteditor zeigt, was er druckt: formatiert statt Zeichen, Leiste oben, mehrzeilig
 
-- **Status:** Angenommen
+- **Status:** Angenommen; Punkt 5 (`enterKey`) abgelöst durch
+  [ADR-0095](ADR-0095-enter-im-text-ist-die-neue-zeile.md) (Enter ist überall die neue Zeile, das
+  Feld lässt sich ziehen)
 - **Datum:** 2026-11-26
 - **Verhältnis:** Löst [ADR-0090](ADR-0090-kleiner-texteditor-ohne-bibliothek.md) in den Punkten 1
   (Feld und Leiste) und den verworfenen Alternativen «WYSIWYG» und «Leiste immer zeigen» ab; die

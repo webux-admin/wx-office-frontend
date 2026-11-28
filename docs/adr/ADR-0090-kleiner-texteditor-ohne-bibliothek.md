@@ -1,7 +1,9 @@
 # ADR-0090 — Ein kleiner Texteditor ohne Bibliothek: Markdown-Teilmenge mit Leiste, Enter speichert
 
 - **Status:** Angenommen, in Punkt 1 abgelöst durch [ADR-0091](ADR-0091-texteditor-zeigt-was-er-druckt.md)
-  (Editor ohne Zeichen, Leiste oben, mehrzeilig)
+  (Editor ohne Zeichen, Leiste oben, mehrzeilig); in Punkt 2 und der verworfenen Alternative
+  «Enter macht eine neue Zeile» abgelöst durch [ADR-0095](ADR-0095-enter-im-text-ist-die-neue-zeile.md)
+  (Enter im Text ist die neue Zeile, Strg+Enter speichert)
 - **Datum:** 2026-11-26
 - **Verhältnis:** Ergänzt ADR-0082 (Schnellzeile) und ADR-0083 (Stoppuhr). Backend ADR-0168 hält
   die Speicherform fest. Issue webux-admin/wx-office#139, «Zeiterfassung verbessern (10/12)».

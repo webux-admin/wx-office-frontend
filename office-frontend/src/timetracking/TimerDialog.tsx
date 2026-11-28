@@ -380,8 +380,7 @@ export function TimerDialog({
             placeholder="Was wird gemacht?"
             maxLength={TIME_ENTRY_DESCRIPTION_MAX_LENGTH}
             error={errors.description}
-            enterKey="form"
-            tooltip="Fett, kursiv und Listen über die Leiste oben, mit Strg+B und Strg+I oder «- » am Zeilenanfang. Enter startet oder speichert, Umschalt+Enter beginnt eine neue Zeile."
+            tooltip="Fett, kursiv und Listen über die Leiste oben, mit Strg+B und Strg+I oder «- » am Zeilenanfang. Enter beginnt eine neue Zeile, Strg+Enter startet oder speichert."
           />
 
           {running && (

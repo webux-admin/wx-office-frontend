@@ -415,9 +415,9 @@ async function type(input: HTMLInputElement, value: string, wait = 0) {
   await settle(wait)
 }
 
-async function press(target: Element, key: string) {
+async function press(target: Element, key: string, modifiers: KeyboardEventInit = {}) {
   await act(async () => {
-    target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+    target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...modifiers }))
   })
   await settle()
 }
@@ -643,8 +643,9 @@ describe('TimeEntryPage', () => {
   })
 
   /**
-   * The issue's core: a project, its suggested service, a duration, a text, Enter. Project and
-   * service stay, the focus goes back to the duration for the next entry.
+   * The issue's core: a project, its suggested service, a duration, a text, Ctrl+Enter — in the
+   * text Enter is the new line (ADR-0095). Project and service stay, the focus goes back to the
+   * duration for the next entry.
    */
   it('timeEntryPageRecordsWithEnterTest', async () => {
     await render()
@@ -658,7 +659,7 @@ describe('TimeEntryPage', () => {
     // No reading under the field while typing (#131): the tooltip names the forms.
     expect(text()).not.toContain('1 Std. 30 Min.')
     await type(control('Text'), 'Wireframes')
-    await press(control('Text'), 'Enter')
+    await press(control('Text'), 'Enter', { ctrlKey: true })
 
     expect(writes()).toEqual([
       {
@@ -683,6 +684,23 @@ describe('TimeEntryPage', () => {
     expect(control('Text').textContent).toBe('')
     expect(document.activeElement).toBe(control('Dauer'))
     expect(text()).toContain('Gespeichert: 1 Std. 30 Min. am Mittwoch, 25. November.')
+  })
+
+  /** Enter in the text starts a new line and saves nothing; from the duration it still saves. */
+  it('timeEntryPageMakesANewLineWithEnterInTheTextTest', async () => {
+    await render()
+    await type(control('Dauer'), '1:30')
+    await type(control('Text'), 'Wireframes')
+
+    await press(control('Text'), 'Enter')
+
+    expect(writes()).toEqual([])
+    expect(control('Text').children).toHaveLength(2)
+
+    await press(control('Dauer'), 'Enter')
+
+    expect(writes()).toHaveLength(1)
+    expect(writes()[0].body).toMatchObject({ durationMinutes: 90, description: 'Wireframes' })
   })
 
   /**
@@ -1205,7 +1223,7 @@ describe('TimeEntryPage', () => {
     expect(control('verrechenbar', editing).disabled).toBe(false)
 
     await type(control('Text', editing), 'Wireframes, zweite Runde')
-    await press(control('Text', editing), 'Enter')
+    await press(control('Text', editing), 'Enter', { ctrlKey: true })
 
     expect(writes()[0].body).toMatchObject({ projectId: 12, billable: true })
   })
