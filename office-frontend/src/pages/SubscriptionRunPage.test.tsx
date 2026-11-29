@@ -605,7 +605,7 @@ describe('SubscriptionRunPage', () => {
     missingMonths = ['2027-11']
     await render()
 
-    expect(text()).toContain('Für November 2027 lief noch kein Abo-Lauf.')
+    expect(text()).toContain('Für November 2027 lief noch kein Abo-Lauf für alle Kunden.')
 
     await click(button('Zu November 2027'))
 

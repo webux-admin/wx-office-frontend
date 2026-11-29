@@ -117,10 +117,12 @@ export function fetchMissingRunMonths(tenantId: number): Promise<SubscriptionMis
 
 /**
  * @param month a month, `yyyy-MM`
- * @returns the hint for a month without a run, «Für Oktober 2026 lief noch kein Abo-Lauf.»
+ * @returns the hint for a month without a run for all customers, «Für Oktober 2026 lief noch
+ *   kein Abo-Lauf für alle Kunden.» A run for some customers only leaves it missing (backend
+ *   ADR-0173).
  */
 export function missingRunText(month: string): string {
-  return `Für ${monthLabel(month)} lief noch kein Abo-Lauf.`
+  return `Für ${monthLabel(month)} lief noch kein Abo-Lauf für alle Kunden.`
 }
 
 /**

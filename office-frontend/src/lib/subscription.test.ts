@@ -188,12 +188,16 @@ describe('subscription', () => {
 
   /** The hint names the month in words, as the screen writes months. */
   it('missingRunTextTest', () => {
-    expect(missingRunText('2026-10')).toBe('Für Oktober 2026 lief noch kein Abo-Lauf.')
+    expect(missingRunText('2026-10')).toBe(
+      'Für Oktober 2026 lief noch kein Abo-Lauf für alle Kunden.',
+    )
   })
 
   /** A value that is no complete month is shown as it is, not as a month name. */
   it('missingRunTextWithBrokenMonthTest', () => {
-    expect(missingRunText('2026-1')).toBe('Für 2026-1 lief noch kein Abo-Lauf.')
+    expect(missingRunText('2026-1')).toBe(
+      'Für 2026-1 lief noch kein Abo-Lauf für alle Kunden.',
+    )
   })
 
   /** The missing months are asked from the server, under the tenant's address. */

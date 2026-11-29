@@ -5563,12 +5563,19 @@ export type SubscriptionCollectingDraft = {
   currency: string
   /** The header text a new draft gets, «Monatsrechnung November 2026». */
   headerText: string
+  /** The collecting draft that is there already; absent when the run would write a new one. */
+  documentId?: number | null
+  /**
+   * Whether the run cannot write this draft for want of an exchange rate: none is there and the
+   * currency is not the bookkeeping one. Its contracts then fail, and it is no invoice.
+   */
+  needsExchangeRate: boolean
   lineCount: number
   /** What its contracts come to as agreed. */
   total: number
   /** Its contracts in the order of their sections; their lines stand in `contracts`. */
   contractIds: number[]
-  /** For example that the customer gets a second invoice in a second currency. */
+  /** For example a second invoice in a second currency, or a missing exchange rate. */
   notices: string[]
 }
 
