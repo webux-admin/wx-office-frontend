@@ -61,6 +61,53 @@ export function successorNotice(
 }
 
 /**
+ * The documents this one was taken over from directly.
+ *
+ * <p>One for an ordinary follow-up, several for a collecting invoice: its positions come out
+ * of several Lieferscheine, and the backend names each of them as a predecessor one step up
+ * (backend ADR-0175). The documents further up — the Auftrag behind a Lieferschein — are not
+ * among them.
+ *
+ * @param chain the chain as the API returned it
+ * @returns the direct predecessors, oldest first, empty when the document was written fresh
+ */
+export function directPredecessorsOf(
+  chain: readonly DocumentChainEntry[] | undefined,
+): DocumentChainEntry[] {
+  return (chain ?? []).filter(
+    (entry) => entry.relation === 'PREDECESSOR' && entry.distance === -1,
+  )
+}
+
+/**
+ * The sentence that names the documents a collecting invoice was taken over from.
+ *
+ * <p>Only for two or more: a single predecessor is the ordinary takeover, which the register
+ * «Zusammenhänge» shows as it always did. Several stand on one invoice only when a run wrote
+ * them into a collecting draft, and then the head of the document says which. Named up to
+ * three, then counted, like {@link successorNotice}.
+ *
+ * @param chain the chain as the API returned it
+ * @returns for example «Übernommen aus LS-2026-0001, LS-2026-0002 und LS-2026-0003.», or
+ *          `null` where the document has fewer than two direct predecessors
+ */
+export function predecessorNotice(
+  chain: readonly DocumentChainEntry[] | undefined,
+): string | null {
+  const predecessors = directPredecessorsOf(chain)
+  if (predecessors.length < 2) return null
+  const named = predecessors
+    .slice(0, 3)
+    .map((entry) => entry.documentNumber ?? `Entwurf ${entry.id}`)
+  const rest = predecessors.length - named.length
+  const list =
+    rest > 0
+      ? `${named.join(', ')} und ${rest} weiteren`
+      : `${named.slice(0, -1).join(', ')} und ${named[named.length - 1]}`
+  return `Übernommen aus ${list}.`
+}
+
+/**
  * How a chain entry is written in a row: number first, kind of document after it.
  *
  * @param entry one document of the chain

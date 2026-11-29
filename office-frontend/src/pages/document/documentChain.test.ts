@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { DocumentChainEntry } from '../../lib/types'
-import { chainEntryLabel, relationLabel, successorNotice, successorsOf } from './documentChain'
+import {
+  chainEntryLabel,
+  directPredecessorsOf,
+  predecessorNotice,
+  relationLabel,
+  successorNotice,
+  successorsOf,
+} from './documentChain'
 
 /** One document of a chain, with only what the test cares about spelled out. */
 function entry(fields: Partial<DocumentChainEntry> = {}): DocumentChainEntry {
@@ -99,6 +106,72 @@ describe('successorNotice', () => {
 
   it('successorNoticeWithoutAChainTest', () => {
     expect(successorNotice(undefined)).toBeNull()
+  })
+})
+
+describe('directPredecessorsOf', () => {
+  it('directPredecessorsOfTest', () => {
+    const chain = [
+      entry({ id: 1, relation: 'PREDECESSOR', distance: -2 }),
+      entry({ id: 2, relation: 'PREDECESSOR', distance: -1 }),
+      entry({ id: 3, relation: 'PREDECESSOR', distance: -1 }),
+      entry({ id: 4, relation: 'SELF' }),
+      entry({ id: 5, relation: 'SUCCESSOR', distance: 1 }),
+    ]
+
+    expect(directPredecessorsOf(chain).map((found) => found.id)).toEqual([2, 3])
+  })
+
+  it('directPredecessorsOfWithoutAChainTest', () => {
+    expect(directPredecessorsOf(undefined)).toEqual([])
+  })
+})
+
+describe('predecessorNotice', () => {
+  /** A collecting invoice out of three Lieferscheine names all three. */
+  it('predecessorNoticeTest', () => {
+    const chain = [1, 2, 3].map((id) =>
+      entry({ id, relation: 'PREDECESSOR', distance: -1, documentNumber: `LS-000${id}` }),
+    )
+
+    expect(predecessorNotice(chain)).toBe('Übernommen aus LS-0001, LS-0002 und LS-0003.')
+  })
+
+  it('predecessorNoticeWithTwoTest', () => {
+    const chain = [
+      entry({ id: 1, relation: 'PREDECESSOR', distance: -1, documentNumber: 'LS-0001' }),
+      entry({ id: 2, relation: 'PREDECESSOR', distance: -1, documentNumber: 'LS-0002' }),
+      entry({ id: 3, relation: 'SELF' }),
+    ]
+
+    expect(predecessorNotice(chain)).toBe('Übernommen aus LS-0001 und LS-0002.')
+  })
+
+  /** A header line is not a list: beyond three the count takes over. */
+  it('predecessorNoticeCountsBeyondThreeTest', () => {
+    const chain = [1, 2, 3, 4, 5].map((id) =>
+      entry({ id, relation: 'PREDECESSOR', distance: -1, documentNumber: `LS-000${id}` }),
+    )
+
+    expect(predecessorNotice(chain)).toBe(
+      'Übernommen aus LS-0001, LS-0002, LS-0003 und 2 weiteren.',
+    )
+  })
+
+  /** One predecessor is the ordinary takeover; the register shows it, the head stays quiet. */
+  it('predecessorNoticeWithOnePredecessorTest', () => {
+    const chain = [
+      entry({ id: 1, relation: 'PREDECESSOR', distance: -2, documentNumber: 'AU-0001' }),
+      entry({ id: 2, relation: 'PREDECESSOR', distance: -1, documentNumber: 'LS-0001' }),
+      entry({ id: 3, relation: 'SELF' }),
+    ]
+
+    expect(predecessorNotice(chain)).toBeNull()
+  })
+
+  it('predecessorNoticeWithoutAChainTest', () => {
+    expect(predecessorNotice(undefined)).toBeNull()
+    expect(predecessorNotice([])).toBeNull()
   })
 })
 

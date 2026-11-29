@@ -33,7 +33,10 @@ Stand der Module (in dieser Reihenfolge gebaut):
   (ADR-0079 bis ADR-0081, Backend ADR-0155 bis ADR-0157). Der **Kommentar** einer freien Position
   und die **Kommentarzeile** sind derselbe Editor wie der Text einer Zeit: formatiert statt Zeichen,
   Leiste oben, Enter macht dort eine neue Zeile; die Positionstabelle zeigt beide so, wie sie
-  gedruckt werden (`FormattedText`, ADR-0091, Backend ADR-0170)
+  gedruckt werden (`FormattedText`, ADR-0091, Backend ADR-0170). Ein Beleg mit **mehreren
+  Vorgängern** — ein Sammelentwurf mit Lieferscheinen — nennt sie im Kopf («Übernommen aus LS-…,
+  LS-… und LS-…», `predecessorNotice`), und «Zusammenhänge» zeigt jeden als Vorgängerbeleg; ein
+  einzelner Vorgänger steht wie bisher nur im Register (Backend ADR-0175)
 - **project** — Projektliste und Projektmaske unter `/projekte`, hinter dem Modulschalter
   `PROJECT`. Kunde, Kontaktperson und Verantwortlicher kommen aus den Nachschlagewegen des
   Projektmoduls, nicht aus `/partners` und `/users` (Backend ADR-0130). Die Maske bietet nur

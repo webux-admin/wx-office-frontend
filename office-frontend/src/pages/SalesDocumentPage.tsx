@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { BellRing, GitBranch, Mail } from 'lucide-react'
+import { BellRing, GitBranch, GitMerge, Mail } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Badge } from '../components/Badge'
@@ -80,7 +80,7 @@ import { TakeoverDialog } from './document/TakeoverDialog'
 import { useOpenQuantities } from './document/useOpenQuantities'
 import { useStockCheck } from './document/stockInfo'
 import { headerKey, paymentKey } from './document/headerForm'
-import { successorNotice } from './document/documentChain'
+import { predecessorNotice, successorNotice } from './document/documentChain'
 import {
   itemLineCount,
   type FreeLine,
@@ -259,6 +259,9 @@ function DocumentMask({
     queryFn: () => api.get<DocumentChainEntry[]>(`${base}/related`),
   })
   const successors = successorNotice(chain.data)
+  // A collecting invoice carries the positions of several Lieferscheine and names none of them
+  // in its head; the chain does, and the head says which (backend ADR-0175).
+  const predecessors = predecessorNotice(chain.data)
 
   // What the document it was taken over from still has open, so a position entered for more
   // than that can be pointed out. Only while it is a draft: on an issued document nothing can
@@ -604,6 +607,18 @@ function DocumentMask({
             {/* The one fact a document mask hid until now: that somebody already wrote on
                 from it. It decides whether this document may still be taken back, so it
                 belongs next to the status and not one register away. */}
+            {/* Where a collecting invoice came from: several Lieferscheine, not one. Beside
+                the successors because it is the other direction of the same register. */}
+            {predecessors !== null && (
+              <button
+                type="button"
+                onClick={() => setTab('zusammenhaenge')}
+                className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] bg-sunken px-2 py-0.5 text-small text-text-primary transition-colors hover:text-accent-text"
+              >
+                <GitMerge size={13} aria-hidden />
+                {predecessors}
+              </button>
+            )}
             {successors !== null && (
               <button
                 type="button"

@@ -6324,3 +6324,98 @@ export type TimeBillingRunResult = {
   skipped: TimeBillingRunLeft[]
   failed: TimeBillingRunLeft[]
 }
+
+// --- the Lieferscheine of a month (backend ADR-0175) -------------------------
+
+/** What the open quantities of one VAT rate come to (`DeliveryNoteBillingPreviewDto.VatShareDto`). */
+export type DeliveryNoteVatShare = {
+  /** The rate in percent, for example `8.1`. */
+  vatRate: number
+  net: number
+  vat: number
+}
+
+/**
+ * One open Lieferschein and the collecting draft of the month it would go into
+ * (`DeliveryNoteBillingPreviewDto.LineDto`).
+ */
+export type DeliveryNoteBillingPreviewLine = {
+  deliveryNoteId: number
+  deliveryNoteNumber: string
+  /** The day it was delivered, which is the day of supply of its positions. */
+  deliveryDate: string
+  partnerId: number
+  customerName: string
+  /** Its currency; a Lieferschein in another currency gets a collecting draft of its own. */
+  currency: string
+  /** How many of its positions have something open. */
+  openLineCount: number
+  /** What the open quantities come to, one row per VAT rate. */
+  amounts: DeliveryNoteVatShare[]
+  totalNet: number
+  totalGross: number
+  /** Why the run passes it over — its kind is no predecessor of the invoice; absent where it takes it. */
+  refusal?: string | null
+  /**
+   * The title of its section, «Lieferung vom 07.12.2026, Lieferschein LS-00042». Formatted text:
+   * a star or backslash of the number comes escaped, so show it through `markdownLite`.
+   */
+  sectionTitle: string
+  /** The collecting draft that is there and would take it; absent when there is none yet. */
+  documentId?: number | null
+  /** Whether it would write that draft: only the first of a customer and currency without one. */
+  newDraft: boolean
+  /** The header of that new draft, «Monatsrechnung November 2026»; absent where none is written. */
+  headerText?: string | null
+  /** What to read before the run, such as a second invoice in another currency. */
+  notices: string[]
+}
+
+/** What a run over the Lieferscheine of a month would write (`DeliveryNoteBillingPreviewDto`). */
+export type DeliveryNoteBillingPreview = {
+  /** `yyyy-MM`. */
+  month: string
+  /** The last delivery date that counts; without one asked for, the end of the month. */
+  until: string
+  lines: DeliveryNoteBillingPreviewLine[]
+}
+
+/** What the run over the Lieferscheine sends (`DeliveryNoteBillingRequest`). */
+export type DeliveryNoteBillingRequest = {
+  month: string
+  /** Absent for the end of the month. */
+  until?: string | null
+  /** Absent or empty for every customer with an open Lieferschein; at most 1'000. */
+  partnerIds?: number[]
+  /** Only these; absent or empty for every open one. They narrow the run, never widen it. */
+  deliveryNoteIds?: number[]
+}
+
+/** A Lieferschein written as a section (`DeliveryNoteBillingResultDto.WrittenDto`). */
+export type DeliveryNoteBillingWritten = {
+  deliveryNoteId: number
+  deliveryNoteNumber: string
+  partnerId: number
+  /** The collecting draft it went into; the Lieferscheine of a customer and currency share one. */
+  documentId: number
+  newDraft: boolean
+  lineCount: number
+  currency: string
+  /** The running total of the draft with VAT once it stands on it. */
+  totalGross: number
+}
+
+/** A Lieferschein the run left alone or that broke (`DeliveryNoteBillingResultDto.LeftDto`). */
+export type DeliveryNoteBillingLeft = {
+  deliveryNoteId: number
+  deliveryNoteNumber?: string | null
+  partnerId?: number | null
+  message: string
+}
+
+/** What a run over the Lieferscheine did, in three lists (`DeliveryNoteBillingResultDto`). */
+export type DeliveryNoteBillingResult = {
+  written: DeliveryNoteBillingWritten[]
+  skipped: DeliveryNoteBillingLeft[]
+  failed: DeliveryNoteBillingLeft[]
+}

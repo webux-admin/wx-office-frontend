@@ -481,6 +481,44 @@ describe('SalesDocumentPage', () => {
     expect(text()).toContain('Aus diesem Beleg wurde AU-2026-0007 geschrieben.')
   })
 
+  /** A collecting invoice names the Lieferscheine its positions came out of (backend ADR-0175). */
+  it('salesDocumentPageNamesThePredecessorsOfACollectingInvoiceTest', async () => {
+    chainState = [
+      SELF_ENTRY,
+      ...['LS-2026-0001', 'LS-2026-0002'].map((documentNumber, index) => ({
+        ...SELF_ENTRY,
+        id: 50 + index,
+        documentTypeCode: 'LS',
+        documentTypeName: 'Lieferschein',
+        category: 'DELIVERY_NOTE' as const,
+        documentNumber,
+        relation: 'PREDECESSOR' as const,
+        distance: -1,
+      })),
+    ]
+
+    await render('/offerten/42')
+
+    expect(text()).toContain('Übernommen aus LS-2026-0001 und LS-2026-0002.')
+  })
+
+  it('salesDocumentPageSaysNothingAboutASinglePredecessorTest', async () => {
+    chainState = [
+      SELF_ENTRY,
+      {
+        ...SELF_ENTRY,
+        id: 41,
+        documentNumber: 'AU-2026-0006',
+        relation: 'PREDECESSOR',
+        distance: -1,
+      },
+    ]
+
+    await render('/offerten/42')
+
+    expect(text()).not.toContain('Übernommen aus')
+  })
+
   it('salesDocumentPageSaysNothingWithoutASuccessorTest', async () => {
     await render('/offerten/42')
 
