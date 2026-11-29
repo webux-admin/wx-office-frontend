@@ -19,6 +19,7 @@ import {
   billingHandoverOf,
   billingHandoverState,
   billingIncrementLabel,
+  billingLineKey,
   billingPreviewKey,
   billingPreviewUrl,
   billingQuantityText,
@@ -28,6 +29,7 @@ import {
   billingUrl,
   billingWorklistKey,
   billingWorklistUrl,
+  candidateIncludedText,
   candidateText,
   draftInvoicesKey,
   draftInvoicesQuery,
@@ -36,6 +38,8 @@ import {
   emptyBillingForm,
   entryInvoicePath,
   entryText,
+  includedTimePeriodText,
+  includedTimeUseText,
   incrementSavedText,
   incrementText,
   invoicePathOf,
@@ -64,13 +68,30 @@ import { TIMETRACKING_PATH } from './timetracking'
 import type {
   DocumentSummary,
   TimeBillingCandidate,
+  TimeIncludedTimeUse,
   TimeEntry,
   TimeWorklistLine,
 } from './types'
 
+/** The SLA of the issue in November: 1:15 Support, 0:30 included, 0:45 charged. */
+const SLA_USE: TimeIncludedTimeUse = {
+  contractId: 5,
+  contractNumber: 'V-00007',
+  positionTitle: 'SLA Basic',
+  productId: 71,
+  serviceName: 'Support',
+  periodStart: '2026-11-01',
+  periodEnd: '2026-11-30',
+  minutes: 30,
+  usedBeforeMinutes: 0,
+  includedMinutes: 30,
+  billedMinutes: 45,
+}
+
 /** The three entries of the sketch in #127, and one more Beat recorded late. */
 function candidate(overrides: Partial<TimeBillingCandidate>): TimeBillingCandidate {
   return {
+    includedMinutes: 0,
     entryId: 101,
     workDate: '2026-11-03',
     userId: 1,
@@ -415,6 +436,70 @@ describe('words', () => {
 
   it('rateOriginTextOfAPriceGroupWithoutANameTest', () => {
     expect(rateOriginText({ rateOrigin: 'PRICE_GROUP', priceGroupName: null })).toBe('Preisgruppe')
+  })
+
+  /** A line at 0.00 names the contract it is included in (backend ADR-0176). */
+  it('rateOriginTextOfAContractTest', () => {
+    expect(rateOriginText({ rateOrigin: 'CONTRACT', includedIn: 'V-00007' })).toBe(
+      'Im Vertrag V-00007',
+    )
+    expect(rateOriginText({ rateOrigin: 'CONTRACT', includedIn: null })).toBe('Im Vertrag')
+  })
+
+  /** A split entry stands on two lines; the key still tells them apart. */
+  it('billingLineKeyTest', () => {
+    expect(billingLineKey({ includedIn: 'V-00007', entryIds: [4, 9] })).toBe('V-00007:4-9')
+    expect(billingLineKey({ includedIn: null, entryIds: [4, 9] })).toBe(':4-9')
+    expect(billingLineKey({ entryIds: [] })).toBe(':')
+  })
+
+  it('includedTimeUseTextTest', () => {
+    expect(includedTimeUseText(SLA_USE)).toBe(
+      '0:30 von 0:30 Support im Vertrag V-00007 enthalten, 0:45 verrechnet',
+    )
+  })
+
+  /** A second billing in the month, or a later row of the run, says what is used already. */
+  it('includedTimeUseTextAfterAnEarlierBillingTest', () => {
+    expect(
+      includedTimeUseText({ ...SLA_USE, usedBeforeMinutes: 20, includedMinutes: 10, billedMinutes: 35 }),
+    ).toBe('0:10 von 0:30 Support im Vertrag V-00007 enthalten (0:20 schon bezogen), 0:35 verrechnet')
+    expect(
+      includedTimeUseText({ ...SLA_USE, usedBeforeMinutes: 30, includedMinutes: 0 }),
+    ).toBe('0:00 von 0:30 Support im Vertrag V-00007 enthalten (0:30 schon bezogen), 0:45 verrechnet')
+  })
+
+  it('includedTimeUseTextWithNothingChargedTest', () => {
+    expect(includedTimeUseText({ ...SLA_USE, includedMinutes: 20, billedMinutes: 0 })).toBe(
+      '0:20 von 0:30 Support im Vertrag V-00007 enthalten',
+    )
+  })
+
+  it('includedTimePeriodTextTest', () => {
+    expect(includedTimePeriodText(SLA_USE)).toBe('SLA Basic · 01.11.2026 – 30.11.2026')
+  })
+
+  it('candidateIncludedTextTest', () => {
+    expect(candidateIncludedText(candidate({ includedMinutes: 30, billedMinutes: 15 }))).toBe(
+      '0:30 enthalten, 0:15 verrechnet',
+    )
+  })
+
+  it('candidateIncludedTextOfACoveredEntryTest', () => {
+    expect(candidateIncludedText(candidate({ includedMinutes: 30, billedMinutes: 0 }))).toBe(
+      '0:30 enthalten',
+    )
+    expect(candidateIncludedText(candidate({ includedMinutes: 0 }))).toBeNull()
+  })
+
+  /** An entry a contract covers charges only its rest: no example of the rounding. */
+  it('incrementTextIgnoresIncludedEntriesTest', () => {
+    expect(
+      incrementText({
+        billingIncrementMinutes: 15,
+        candidates: [candidate({ durationMinutes: 45, billedMinutes: 15, includedMinutes: 30 })],
+      }),
+    ).toBe('Abrechnungstakt 15 Min.: jeder Eintrag wird aufgerundet.')
   })
 
   /** Every reason the backend skips with has words. */
@@ -769,7 +854,15 @@ describe('billing run (#140)', () => {
 
   /** A refused row writes no draft and is not counted. */
   it('billingRunActionTextTest', () => {
-    const line = { partnerId: 11, entries: 3, totalNet: 10, skipped: [], newDraft: true, notices: [] }
+    const line = {
+      partnerId: 11,
+      entries: 3,
+      totalNet: 10,
+      skipped: [],
+      newDraft: true,
+      notices: [],
+      includedTime: [],
+    }
     expect(billingRunActionText([line, { ...line, refusal: 'nein' }])).toBe('1 Rechnungsentwurf erstellen')
     expect(billingRunActionText([line, line])).toBe('2 Rechnungsentwürfe erstellen')
     expect(billingRunActionText([])).toBe('0 Rechnungsentwürfe erstellen')

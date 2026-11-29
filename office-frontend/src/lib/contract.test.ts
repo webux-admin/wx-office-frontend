@@ -14,6 +14,8 @@ import {
   agreementChanged,
   contractComplaints,
   contractCustomersUrl,
+  contractServiceLabel,
+  contractServicesUrl,
   contractStatusChangesUrl,
   contractStepUrl,
   contractVersionsUrl,
@@ -26,6 +28,10 @@ import {
   emptyPositionForm,
   emptySlaValueForm,
   endingComplaints,
+  includedTimeStandingKey,
+  includedTimeStandingText,
+  includedTimeStandingUrl,
+  includedTimeText,
   isAgreementEditable,
   isBillingInterval,
   isContractEndReason,
@@ -35,6 +41,8 @@ import {
   movePosition,
   noticePeriodText,
   positionComplaints,
+  positionIncludedText,
+  readIncludedMinutes,
   resolvedPriceUrl,
   slaValueComplaints,
   slaValueText,
@@ -51,7 +59,33 @@ import {
   type PositionForm,
   type SlaValueForm,
 } from './contract'
-import type { Contract } from './types'
+import type { Contract, ContractIncludedTimeStanding } from './types'
+
+/** The SLA of the issue: 0:30 Support each month, Support chosen in the lookup. */
+const SUPPORT_HALF_HOUR: Partial<PositionForm> = {
+  title: 'SLA Basic',
+  unitPrice: '150.00',
+  includedMinutes: '0:30',
+  includedProductId: 71,
+  includedServiceName: 'Support',
+  includedServiceTerm: 'L-03 · Support',
+}
+
+/** Where the SLA stands on 25 November 2026. */
+const STANDING: ContractIncludedTimeStanding = {
+  contractId: 5,
+  contractNumber: 'V-00007',
+  positionKey: 'a1',
+  positionTitle: 'SLA Basic',
+  productId: 71,
+  productNumber: 'L-03',
+  productName: 'Support',
+  periodStart: '2026-11-01',
+  periodEnd: '2026-11-30',
+  minutes: 30,
+  usedMinutes: 20,
+  openMinutes: 45,
+}
 
 /** Writes a date the way the test can recognise it, without depending on the locale. */
 const asIs = (value: string) => `[${value}]`
@@ -186,6 +220,10 @@ describe('contract', () => {
       vatCategory: 'STANDARD',
       interval: 'MONTHLY',
       amount: 1000,
+      includedMinutes: '',
+      includedProductId: null,
+      includedServiceName: '',
+      includedServiceTerm: '',
     })
     expect(form.slaValues).toEqual([
       { metric: 'AVAILABILITY', targetValue: '99.5', unit: 'PERCENT', description: '' },
@@ -688,6 +726,166 @@ describe('contract', () => {
       slaValueComplaints(sla({ metric: 'SERVICE_HOURS', unit: 'HOURS_PER_WEEK', targetValue: '0' }))
         .targetValue,
     ).toContain('zwischen 1 und 168')
+  })
+
+  // --- the time a position includes (backend ADR-0176) -------------------------------
+
+  it('readIncludedMinutesTest', () => {
+    expect(readIncludedMinutes('0:30')).toEqual({ state: 'read', minutes: 30 })
+  })
+
+  it('readIncludedMinutesOfEveryFormTest', () => {
+    expect(readIncludedMinutes(' 1.5 ')).toEqual({ state: 'read', minutes: 90 })
+    expect(readIncludedMinutes('1,25')).toEqual({ state: 'read', minutes: 75 })
+    expect(readIncludedMinutes('2')).toEqual({ state: 'read', minutes: 120 })
+    expect(readIncludedMinutes('90m')).toEqual({ state: 'read', minutes: 90 })
+    expect(readIncludedMinutes('45 min')).toEqual({ state: 'read', minutes: 45 })
+  })
+
+  /** A quota is no time entry: beyond a day is allowed, up to every minute of a leap year. */
+  it('readIncludedMinutesAtTheEdgesTest', () => {
+    expect(readIncludedMinutes('0:01')).toEqual({ state: 'read', minutes: 1 })
+    expect(readIncludedMinutes('40:00')).toEqual({ state: 'read', minutes: 2400 })
+    expect(readIncludedMinutes('8784:00')).toEqual({ state: 'read', minutes: 527_040 })
+    expect(readIncludedMinutes('   ')).toEqual({ state: 'empty' })
+  })
+
+  it('readIncludedMinutesRefusedTest', () => {
+    expect(readIncludedMinutes('eine Stunde')).toEqual({
+      state: 'refused',
+      message: 'Keine Dauer erkannt. Zum Beispiel 0:30, 1.5 oder 90m.',
+    })
+    expect(readIncludedMinutes('1:60').state).toBe('refused')
+    expect(readIncludedMinutes('0:00')).toEqual({
+      state: 'refused',
+      message: 'Mindestens 1 Minute je Periode.',
+    })
+    expect(readIncludedMinutes('8784:01')).toEqual({
+      state: 'refused',
+      message: 'Höchstens 8784:00 je Periode.',
+    })
+  })
+
+  it('includedTimeTextTest', () => {
+    expect(includedTimeText(30, 'Support', 'MONTHLY')).toBe('enthält je Monat 0:30 Support')
+  })
+
+  it('includedTimeTextOfEveryIntervalTest', () => {
+    expect(includedTimeText(120, 'Support', 'QUARTERLY')).toBe('enthält je Quartal 2:00 Support')
+    expect(includedTimeText(6000, 'Beratung', 'YEARLY')).toBe('enthält je Jahr 100:00 Beratung')
+  })
+
+  it('positionIncludedTextTest', () => {
+    expect(positionIncludedText(position(SUPPORT_HALF_HOUR))).toBe('enthält je Monat 0:30 Support')
+  })
+
+  it('positionIncludedTextOfAPositionWithoutTest', () => {
+    expect(positionIncludedText(position())).toBeNull()
+    expect(positionIncludedText(position({ ...SUPPORT_HALF_HOUR, includedMinutes: 'x' }))).toBeNull()
+    expect(positionIncludedText(position({ ...SUPPORT_HALF_HOUR, includedProductId: null }))).toBeNull()
+  })
+
+  it('includedTimeStandingTextTest', () => {
+    expect(includedTimeStandingText(STANDING)).toBe(
+      'Laufende Periode 01.11.2026 – 30.11.2026: 0:20 von 0:30 Support bezogen, 0:45 noch nicht abgerechnet.',
+    )
+  })
+
+  it('includedTimeStandingTextWithoutOpenTimeTest', () => {
+    expect(includedTimeStandingText({ ...STANDING, usedMinutes: 0, openMinutes: 0 })).toBe(
+      'Laufende Periode 01.11.2026 – 30.11.2026: 0:00 von 0:30 Support bezogen.',
+    )
+  })
+
+  it('contractServicesUrlTest', () => {
+    expect(contractServicesUrl(1, 'sup')).toBe('/api/tenants/1/contracts/services?search=sup')
+    expect(contractServicesUrl(1, '')).toBe('/api/tenants/1/contracts/services')
+  })
+
+  it('includedTimeStandingUrlTest', () => {
+    expect(includedTimeStandingUrl(1, 11)).toBe(
+      '/api/tenants/1/time-tracking/included-time?partnerId=11',
+    )
+    expect(includedTimeStandingKey(1, 11)).toEqual([...contractsKey(1), 'included-time', 11])
+  })
+
+  it('contractServiceLabelTest', () => {
+    expect(contractServiceLabel({ productNumber: 'L-03', name: 'Support' })).toBe('L-03 · Support')
+    expect(contractServiceLabel({ productNumber: null, name: 'Support' })).toBe('Support')
+  })
+
+  it('positionComplaintsOfIncludedTimeTest', () => {
+    expect(positionComplaints(position(SUPPORT_HALF_HOUR))).toEqual({})
+    expect(positionComplaints(position({ ...SUPPORT_HALF_HOUR, includedMinutes: '' }))).toEqual({
+      includedMinutes: 'Zur Leistung fehlt die Dauer je Periode.',
+    })
+    expect(
+      positionComplaints(
+        position({ ...SUPPORT_HALF_HOUR, includedProductId: null, includedServiceTerm: '' }),
+      ),
+    ).toEqual({ includedProductId: 'Zur Dauer fehlt die Leistung.' })
+    expect(
+      positionComplaints(
+        position({ includedProductId: null, includedServiceTerm: 'sup', includedMinutes: '' }),
+      ),
+    ).toEqual({ includedProductId: 'Eine Leistung aus der Liste wählen, oder das Feld leeren.' })
+    expect(positionComplaints(position({ ...SUPPORT_HALF_HOUR, includedMinutes: '0' }))).toEqual({
+      includedMinutes: 'Mindestens 1 Minute je Periode.',
+    })
+  })
+
+  it('toPositionFormWithIncludedTimeTest', () => {
+    const form = toPositionForm({
+      ...STORED.positions[0],
+      includedTime: { minutes: 30, productId: 71, productNumber: 'L-03', productName: 'Support' },
+    })
+
+    expect(form).toMatchObject({
+      includedMinutes: '0:30',
+      includedProductId: 71,
+      includedServiceName: 'Support',
+      includedServiceTerm: 'L-03 · Support',
+    })
+    expect(toPositionForm(STORED.positions[0])).toMatchObject({
+      includedMinutes: '',
+      includedProductId: null,
+    })
+  })
+
+  it('toContractRequestWithIncludedTimeTest', () => {
+    const request = toContractRequest(
+      filled({ positions: [position(SUPPORT_HALF_HOUR), position()] }),
+    )
+
+    expect(request.positions[0].includedTime).toEqual({ minutes: 30, productId: 71 })
+    expect('includedTime' in request.positions[1]).toBe(false)
+  })
+
+  it('agreementChangedByIncludedTimeTest', () => {
+    const stored = filled({ positions: [position(SUPPORT_HALF_HOUR)] })
+
+    expect(
+      agreementChanged(stored, {
+        ...stored,
+        positions: [{ ...stored.positions[0], includedMinutes: '30m', includedServiceTerm: 'Support' }],
+      }),
+    ).toBe(false)
+    expect(
+      agreementChanged(stored, {
+        ...stored,
+        positions: [{ ...stored.positions[0], includedMinutes: '1:00' }],
+      }),
+    ).toBe(true)
+  })
+
+  it('withPositionKeepsTheAmountWhenOnlyTheServiceIsNamedAgainTest', () => {
+    const stored = [{ ...position(SUPPORT_HALF_HOUR), amount: 150 }]
+
+    expect(
+      withPosition(stored, 0, { ...stored[0], includedServiceTerm: 'Support', includedMinutes: '0.5' })[0]
+        .amount,
+    ).toBe(150)
+    expect(withPosition(stored, 0, { ...stored[0], includedProductId: 72 })[0].amount).toBeNull()
   })
 
   it('slaValueComplaintsOfBrokenInputTest', () => {

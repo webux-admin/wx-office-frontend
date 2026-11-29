@@ -43,8 +43,11 @@ import {
 } from '../lib/contract'
 import { isToldByFields } from '../lib/fieldErrors'
 import { formatDate, formatDateTime } from '../lib/format'
+import { runsModule } from '../lib/modules'
 import { originOf } from '../lib/origin'
+import { TIMETRACKING_MODULE } from '../lib/timetracking'
 import type { Contract, ContractCustomer } from '../lib/types'
+import { ContractIncludedTime } from './contract/ContractIncludedTime'
 import { ContractPositions } from './contract/ContractPositions'
 import { ContractSlaValues } from './contract/ContractSlaValues'
 import { ContractVersions } from './contract/ContractVersions'
@@ -111,7 +114,7 @@ function ContractLoader({ tenantId }: { tenantId: number }) {
 }
 
 function ContractMask({ tenantId, contract }: { tenantId: number; contract: Contract | null }) {
-  const { can } = useAuth()
+  const { can, user } = useAuth()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const origin = originOf(useLocation().state, { from: CONTRACT_PATH, label: 'Verträge' })
@@ -126,6 +129,12 @@ function ContractMask({ tenantId, contract }: { tenantId: number; contract: Cont
   // An ended contract takes no new version: only its note stays open (backend ADR-0145).
   const editable = mayWrite && isAgreementEditable(status)
   const startFixed = status !== 'DRAFT'
+  // What the positions include is used up by the time tracking; a draft includes nothing yet,
+  // and a tenant without the time tracking has no time to use it with (backend ADR-0176).
+  const includesTime =
+    status !== 'DRAFT' &&
+    runsModule(user?.tenants, tenantId, TIMETRACKING_MODULE) &&
+    (contract?.positions.some((position) => position.includedTime != null) ?? false)
   // Saving an active contract that changes what was agreed takes the next version, and that
   // one needs the day it holds from.
   const takesVersion = status === 'ACTIVE' && agreementChanged(initial, form)
@@ -436,6 +445,12 @@ function ContractMask({ tenantId, contract }: { tenantId: number; contract: Cont
             error={fields.errors.positions}
           />
         </div>
+
+        {contract && includesTime && (
+          <div className="mt-6">
+            <ContractIncludedTime tenantId={tenantId} contract={contract} />
+          </div>
+        )}
 
         <div className="mt-6">
           <ContractSlaValues

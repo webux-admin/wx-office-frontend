@@ -4,6 +4,7 @@ import { Button } from '../../components/Button'
 import { CheckboxField } from '../../components/CheckboxField'
 import { Dialog } from '../../components/Dialog'
 import { DialogCancelButton } from '../../components/DialogCancelButton'
+import { LookupField, MarkedText } from '../../components/LookupField'
 import { SelectField } from '../../components/SelectField'
 import { TextAreaField } from '../../components/TextAreaField'
 import { TextField } from '../../components/TextField'
@@ -14,6 +15,9 @@ import {
   POSITION_DESCRIPTION_MAX_LENGTH,
   POSITION_PRODUCT_NUMBER_MAX_LENGTH,
   POSITION_TITLE_MAX_LENGTH,
+  contractServiceLabel,
+  contractServicesUrl,
+  contractsKey,
   emptyPositionForm,
   isBillingInterval,
   positionComplaints,
@@ -21,7 +25,7 @@ import {
   type PositionForm,
 } from '../../lib/contract'
 import { parseDecimal } from '../../lib/format'
-import type { Product, ResolvedPrice } from '../../lib/types'
+import type { ContractService, Product, ResolvedPrice } from '../../lib/types'
 import { CatalogueSelect } from '../../masterdata/CatalogueSelect'
 import { MasterDataSelect } from '../../masterdata/MasterDataSelect'
 import { ProductQuickSearch } from '../document/ProductQuickSearch'
@@ -32,7 +36,9 @@ import { useVatText } from '../document/productInfo'
  *
  * <p>Nothing is sent from here: the position goes into the form of the contract and is saved
  * with it. A product taken from the catalogue only fills the fields — what is stored are the
- * values, and every one of them stays free to change (backend ADR-0144).
+ * values, and every one of them stays free to change (backend ADR-0144). «Enthält je Periode»
+ * is the one exception: a duration and a service in hours, the service named by id, and the
+ * time tracking bills only what goes beyond it (backend ADR-0176).
  */
 export function PositionDialog({
   tenantId,
@@ -198,8 +204,92 @@ export function PositionDialog({
             onChange={(event) => set('priceIncludesVat', event.target.checked)}
           />
         </div>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <TextField
+            label="Enthält je Periode"
+            value={form.includedMinutes}
+            onChange={(event) => set('includedMinutes', event.target.value)}
+            inputMode="decimal"
+            numeric
+            placeholder="0:30"
+            error={errors.includedMinutes}
+            tooltip="Zeit einer Leistung, die der Preis jeder Periode enthält, zum Beispiel 0:30 Support im Monat. Was die Zeiterfassung darüber hinaus erfasst, wird verrechnet; was übrig bleibt, verfällt."
+          />
+          <div className="sm:col-span-2">
+            <IncludedServiceField
+              tenantId={tenantId}
+              term={form.includedServiceTerm}
+              chosen={form.includedProductId !== null}
+              onTerm={(term) =>
+                setForm((current) => ({
+                  ...current,
+                  includedServiceTerm: term,
+                  includedProductId: null,
+                  includedServiceName: '',
+                }))
+              }
+              onChoose={(service) =>
+                setForm((current) => ({
+                  ...current,
+                  includedServiceTerm: contractServiceLabel(service),
+                  includedProductId: service.productId,
+                  includedServiceName: service.name,
+                }))
+              }
+              error={errors.includedProductId}
+            />
+          </div>
+        </div>
       </div>
     </Dialog>
+  )
+}
+
+/**
+ * The service the included time is for: a search over the active services in hours, from the
+ * lookup of the contract module, so no product right is needed (backend ADR-0176).
+ */
+function IncludedServiceField({
+  tenantId,
+  term,
+  chosen,
+  onTerm,
+  onChoose,
+  error,
+}: {
+  tenantId: number
+  term: string
+  chosen: boolean
+  onTerm: (term: string) => void
+  onChoose: (service: ContractService) => void
+  error?: string
+}) {
+  return (
+    <LookupField<ContractService>
+      label="Leistung"
+      term={term}
+      onTerm={onTerm}
+      chosen={chosen}
+      onChoose={onChoose}
+      queryKey={[...contractsKey(tenantId), 'services']}
+      load={(search) => api.get<ContractService[]>(contractServicesUrl(tenantId, search))}
+      keyOf={(service) => service.productId}
+      renderHit={(service, search) => (
+        <>
+          <span className="w-[5.375rem] shrink-0 truncate font-mono text-small text-text-tertiary">
+            <MarkedText text={service.productNumber ?? '–'} term={search} />
+          </span>
+          <span className="truncate text-body text-text-primary" title={service.name}>
+            <MarkedText text={service.name} term={search} />
+          </span>
+        </>
+      )}
+      listLabel="Leistungen"
+      emptyText="Es gibt keine aktive Leistung in Stunden. Enthalten sein kann nur Zeit einer Leistung in Stunden."
+      failureText="Die Leistungen konnten nicht gelesen werden."
+      tooltip="Nur Leistungen in Stunden: die Zeit über das Enthaltene hinaus wird zum Preis der Leistung verrechnet."
+      error={error}
+    />
   )
 }
 

@@ -8,6 +8,8 @@ import { AuthContext, type AuthState } from '../auth/authContext'
 import type {
   Contract,
   ContractCustomer,
+  ContractIncludedTimeStanding,
+  ContractService,
   ContractStatusChange,
   ContractVersion,
   Product,
@@ -20,6 +22,25 @@ import { ContractPage } from './ContractPage'
 const TENANT = 1
 
 const HUBER: ContractCustomer = { partnerId: 11, partnerNumber: 'K-00011', name: 'Bäckerei Huber AG' }
+
+/** The service of the SLA, as the lookup of the contract module offers it. */
+const SUPPORT: ContractService = { productId: 71, productNumber: 'L-03', name: 'Support' }
+
+/** Where the SLA of contract 5 stands on 25 November 2026, as the time tracking says it. */
+const STANDING: ContractIncludedTimeStanding = {
+  contractId: 5,
+  contractNumber: 'V-00005',
+  positionKey: 'key-hosting',
+  positionTitle: 'Hosting',
+  productId: 71,
+  productNumber: 'L-03',
+  productName: 'Support',
+  periodStart: '2026-11-01',
+  periodEnd: '2026-11-30',
+  minutes: 30,
+  usedMinutes: 20,
+  openMinutes: 45,
+}
 
 const HOSTING: Product = {
   id: 7,
@@ -101,14 +122,14 @@ const AVAILABILITY = {
   description: 'pro Kalendermonat',
 } as const
 
-function session(permissions: string[]): AuthState {
+function session(permissions: string[], modules = ['CONTRACT']): AuthState {
   return {
     user: {
       userId: 1,
       username: 'muster',
       activeTenantId: TENANT,
       superuser: false,
-      tenants: [{ id: TENANT, code: 'WX', name: 'Webux', isDefault: true, modules: ['CONTRACT'] }],
+      tenants: [{ id: TENANT, code: 'WX', name: 'Webux', isDefault: true, modules }],
       permissions,
     },
     loading: false,
@@ -192,6 +213,8 @@ function stubFetch() {
     }
     read.push(url)
     if (url.includes('/contracts/customers')) return json([HUBER])
+    if (url.includes('/contracts/services')) return json([SUPPORT])
+    if (url.includes('/time-tracking/included-time')) return json([STANDING])
     if (url.endsWith('/contracts/5')) return json(stored)
     if (url.endsWith('/contracts/5/versions')) return json([VERSION_TWO, VERSION_ONE])
     if (url.endsWith('/contracts/5/status-changes')) return json(STEPS)
@@ -242,12 +265,16 @@ async function settle(ms = 300) {
   })
 }
 
-async function render(path: string, permissions = ['CONTRACT_READ', 'CONTRACT_WRITE']) {
+async function render(
+  path: string,
+  permissions = ['CONTRACT_READ', 'CONTRACT_WRITE'],
+  modules?: string[],
+) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   await act(async () => {
     root.render(
       <MemoryRouter initialEntries={[path]}>
-        <AuthContext.Provider value={session(permissions)}>
+        <AuthContext.Provider value={session(permissions, modules)}>
           <QueryClientProvider client={client}>
             <Routes>
               <Route path="/vertraege/:id" element={<ContractPage />} />
@@ -402,6 +429,101 @@ describe('ContractPage', () => {
       },
     ])
     expect(text()).toContain('Liste')
+  })
+
+  /** «Enthält je Periode»: a duration and a service in hours, sent as minutes and id (backend ADR-0176). */
+  it('contractPageAddsIncludedTimeToAPositionTest', async () => {
+    answer = () => json(STORED)
+    await render('/vertraege/5')
+
+    await press('Position hinzufügen')
+    await type('Bezeichnung', 'SLA Basic', dialog())
+    await type('Einzelpreis', '150.00', dialog())
+    await type('Enthält je Periode', '0:30', dialog())
+    await pick('Leistung', 'sup', 'Support', dialog())
+    await press('Hinzufügen')
+
+    expect(text()).toContain('enthält je Monat 0:30 Support')
+    expect(read.some((url) => url.startsWith('/api/tenants/1/contracts/services'))).toBe(true)
+
+    await press('Speichern')
+
+    expect(written[0].method).toBe('PUT')
+    expect((written[0].body.positions as unknown[]).slice(3)).toEqual([
+      {
+        positionKey: null,
+        title: 'SLA Basic',
+        productNumber: null,
+        description: null,
+        quantity: 1,
+        unitPrice: 150,
+        currency: 'CHF',
+        priceIncludesVat: false,
+        vatCategory: 'STANDARD',
+        interval: 'MONTHLY',
+        includedTime: { minutes: 30, productId: 71 },
+      },
+    ])
+  })
+
+  /** A duration without a service is not taken into the list. */
+  it('contractPageRefusesIncludedTimeWithoutAServiceTest', async () => {
+    await render('/vertraege/5')
+
+    await press('Position hinzufügen')
+    await type('Bezeichnung', 'SLA Basic', dialog())
+    await type('Einzelpreis', '150.00', dialog())
+    await type('Enthält je Periode', '0:30', dialog())
+    await press('Hinzufügen')
+
+    expect(text()).toContain('Zur Dauer fehlt die Leistung.')
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+  })
+
+  /** An active contract with included time shows where its running period stands, as text. */
+  it('contractPageShowsWhereTheIncludedTimeStandsTest', async () => {
+    stored = {
+      ...STORED,
+      status: 'ACTIVE',
+      currentVersionNo: 1,
+      positions: [
+        {
+          ...STORED.positions[0],
+          includedTime: { minutes: 30, productId: 71, productNumber: 'L-03', productName: 'Support' },
+        },
+        ...STORED.positions.slice(1),
+      ],
+    }
+
+    await render('/vertraege/5', ['CONTRACT_READ', 'CONTRACT_WRITE'], ['CONTRACT', 'TIMETRACKING'])
+
+    expect(read).toContain('/api/tenants/1/time-tracking/included-time?partnerId=11')
+    expect(text()).toContain('Enthaltene Zeit')
+    expect(text()).toContain('enthält je Monat 0:30 Support')
+    expect(text()).toContain(
+      'Laufende Periode 01.11.2026 – 30.11.2026: 0:20 von 0:30 Support bezogen, 0:45 noch nicht abgerechnet.',
+    )
+  })
+
+  /** Without the time tracking there is no time to use it with: nothing is asked or shown. */
+  it('contractPageAsksNoTimesWithoutTheTimeTrackingTest', async () => {
+    stored = {
+      ...STORED,
+      status: 'ACTIVE',
+      currentVersionNo: 1,
+      positions: [
+        {
+          ...STORED.positions[0],
+          includedTime: { minutes: 30, productId: 71, productNumber: 'L-03', productName: 'Support' },
+        },
+      ],
+    }
+
+    await render('/vertraege/5')
+
+    expect(read.some((url) => url.includes('/time-tracking/'))).toBe(false)
+    expect(text()).not.toContain('Enthaltene Zeit')
+    expect(text()).toContain('enthält je Monat 0:30 Support')
   })
 
   it('contractPageCreatesAContractWithoutPositionsTest', async () => {

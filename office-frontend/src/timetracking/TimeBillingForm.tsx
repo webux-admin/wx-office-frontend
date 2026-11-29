@@ -16,10 +16,14 @@ import {
   BILLING_GROUPING_HINTS,
   SKIP_REASON_LABELS,
   billedMeanwhileIdsOf,
+  billingLineKey,
   billingQuantityText,
+  candidateIncludedText,
   candidateText,
   draftOptionLabel,
   entryText,
+  includedTimePeriodText,
+  includedTimeUseText,
   incrementText,
   rateOriginText,
   serviceDatesText,
@@ -237,8 +241,22 @@ function CandidateTable({ billing, of }: { billing: TimeBilling; of: TimesOf }) 
   )
 }
 
-/** The minutes as measured, and where the increment rounds them up, what the invoice charges. */
+/**
+ * The minutes as measured, and where the increment rounds them up, what the invoice charges. An
+ * entry a contract covers says what it includes and what is charged beyond it instead.
+ */
 function DurationCell({ candidate }: { candidate: TimeBillingCandidate }) {
+  const included = candidateIncludedText(candidate)
+  if (included !== null) {
+    return (
+      <span className="inline-flex flex-wrap items-baseline justify-end gap-x-1.5">
+        <span>{formatDurationShort(candidate.durationMinutes)}</span>
+        <span className="text-small text-text-tertiary" title="Im Vertrag enthalten">
+          → {included}
+        </span>
+      </span>
+    )
+  }
   const rounded = candidate.billedMinutes !== candidate.durationMinutes
   return (
     <span className="inline-flex flex-wrap items-baseline justify-end gap-x-1.5">
@@ -269,6 +287,28 @@ function PreviewBlock({ preview, framed }: { preview: TimeBillingPreview; framed
         <LineTable preview={preview} />
         {preview.lines.length > 0 && <Totals preview={preview} />}
       </Block>
+
+      {preview.includedTime.length > 0 && (
+        <Block
+          framed={framed}
+          title="Im Vertrag enthalten"
+          description="Was die Verträge des Kunden je Periode enthalten, steht zu 0.00 auf der Rechnung; verrechnet wird nur, was darüber hinausgeht."
+        >
+          <ul className="grid gap-2 text-body" aria-label="Im Vertrag enthaltene Zeit">
+            {preview.includedTime.map((use) => (
+              <li
+                key={`${use.contractId}-${use.periodStart}-${use.productId}-${use.positionTitle}`}
+                className="grid gap-0.5"
+              >
+                <span>{includedTimeUseText(use)}</span>
+                <span className="text-small text-text-secondary">
+                  {includedTimePeriodText(use)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Block>
+      )}
 
       {preview.skipped.length > 0 && (
         <Block
@@ -370,7 +410,7 @@ function LineTable({ preview }: { preview: TimeBillingPreview }) {
     <DataTable
       columns={columns}
       rows={preview.lines}
-      keyOf={(line) => line.entryIds.join('-')}
+      keyOf={billingLineKey}
       empty={
         <EmptyState
           title="Keine Position"

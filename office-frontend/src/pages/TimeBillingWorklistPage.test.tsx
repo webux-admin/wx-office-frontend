@@ -62,6 +62,21 @@ const RUN_PREVIEW: TimeBillingRunPreviewLine[] = [
     newDraft: true,
     headerText: 'Projekt P-00012 Website',
     notices: [],
+    includedTime: [
+      {
+        contractId: 5,
+        contractNumber: 'V-00007',
+        positionTitle: 'SLA Basic',
+        productId: 31,
+        serviceName: 'Konzeption',
+        periodStart: '2026-11-01',
+        periodEnd: '2026-11-30',
+        minutes: 30,
+        usedBeforeMinutes: 0,
+        includedMinutes: 30,
+        billedMinutes: 45,
+      },
+    ],
   },
   {
     partnerId: 11,
@@ -72,6 +87,7 @@ const RUN_PREVIEW: TimeBillingRunPreviewLine[] = [
     refusal: 'Keiner der gewählten Einträge lässt sich abrechnen.',
     newDraft: false,
     notices: [],
+    includedTime: [],
   },
 ]
 
@@ -343,6 +359,18 @@ describe('TimeBillingWorklistPage', () => {
     ])
     expect(document.body.textContent).toContain('Wird übersprungen: Keiner der gewählten Einträge')
     expect(buttonNamed('1 Rechnungsentwurf erstellen').disabled).toBe(false)
+  })
+
+  /** A row the time of a contract covers says what it includes and what it charges beyond it. */
+  it('timeBillingWorklistPagePreviewsTheIncludedTimeTest', async () => {
+    await render(['TIME_BILL', 'INVOICE_WRITE'])
+
+    await clickOn(checkboxes()[0])
+    await clickOn(buttonNamed('Gewählte abrechnen (2)'))
+
+    expect(document.body.textContent).toContain(
+      '0:30 von 0:30 Konzeption im Vertrag V-00007 enthalten, 0:45 verrechnet',
+    )
   })
 
   /** The run writes, and the three lists say what came of every row. */
