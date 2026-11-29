@@ -52,6 +52,7 @@ function contractPlan(lines: SubscriptionPlannedLine[]): SubscriptionContractPla
     contractId: 7,
     contractNumber: 'V-00007',
     title: 'Lizenz',
+    partnerId: 11,
     customerName: 'Huber',
     status: 'ACTIVE',
     versionNo: 1,
@@ -77,6 +78,7 @@ function result(created: number, skipped: number, failed: number): SubscriptionR
       lineCount: 1,
       currency: 'CHF',
       totalGross: 108.1,
+      newDraft: true,
     })),
     skipped: Array.from({ length: skipped }, (_, index) => ({
       contractId: index,

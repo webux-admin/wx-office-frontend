@@ -110,6 +110,7 @@ beforeEach(() => {
   preview = {
     month: '2028-01',
     vatLiable: true,
+    collect: false,
     invoiceCount: 1,
     lineCount: 2,
     skippedCount: 1,
@@ -119,6 +120,7 @@ beforeEach(() => {
         contractId: 7,
         contractNumber: 'V-00007',
         title: 'Hosting und Lizenz',
+        partnerId: 11,
         customerName: 'Bäckerei Huber AG',
         status: 'ACTIVE',
         versionNo: 2,
@@ -174,6 +176,7 @@ beforeEach(() => {
         contractId: 8,
         contractNumber: 'V-00008',
         title: 'Support',
+        partnerId: 12,
         customerName: 'Schreinerei Keller GmbH',
         status: 'DRAFT',
         versionNo: null,
@@ -195,6 +198,7 @@ beforeEach(() => {
         notices: [],
       },
     ],
+    drafts: [],
   }
   result = {
     runId: 9,
@@ -209,6 +213,7 @@ beforeEach(() => {
         lineCount: 2,
         currency: 'CHF',
         totalGross: 1405.3,
+        newDraft: true,
       },
     ],
     skipped: [
@@ -395,11 +400,13 @@ describe('SubscriptionRunPage', () => {
     preview = {
       month: '2028-01',
       vatLiable: true,
+      collect: false,
       invoiceCount: 0,
       lineCount: 0,
       skippedCount: 0,
       totals: [],
       contracts: [],
+      drafts: [],
     }
     await render()
 

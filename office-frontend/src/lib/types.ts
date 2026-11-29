@@ -5523,11 +5523,16 @@ export type SubscriptionContractPlan = {
   contractId: number
   contractNumber: string
   title: string
+  /** The customer the draft is written for: the one of the version the lines come from. */
+  partnerId: number
   customerName: string
   status: ContractStatus
   /** The version the lines come from; absent when nothing is due. */
   versionNo?: number | null
-  /** What the draft says above its lines: contract number and version; absent when nothing is due. */
+  /**
+   * Contract number and version: the header text of its own draft, or the title of its section in
+   * a collecting draft; absent when nothing is due.
+   */
   invoiceText?: string | null
   currency?: string | null
   total: number
@@ -5548,29 +5553,60 @@ export type SubscriptionCurrencyTotal = {
   amount: number
 }
 
+/**
+ * One collecting draft a collecting run would fill: the contracts of one customer in one currency
+ * (`CollectingDraftDto`, backend ADR-0173).
+ */
+export type SubscriptionCollectingDraft = {
+  partnerId: number
+  customerName: string
+  currency: string
+  /** The header text a new draft gets, «Monatsrechnung November 2026». */
+  headerText: string
+  lineCount: number
+  /** What its contracts come to as agreed. */
+  total: number
+  /** Its contracts in the order of their sections; their lines stand in `contracts`. */
+  contractIds: number[]
+  /** For example that the customer gets a second invoice in a second currency. */
+  notices: string[]
+}
+
 /** What a run for one billing month would do (`SubscriptionPreviewDto`). */
 export type SubscriptionPreview = {
   /** The billing month, `yyyy-MM`. */
   month: string
   /** Whether the tenant is registered for VAT; without it no price says anything about VAT. */
   vatLiable: boolean
+  /** Whether the run collects per customer and currency (backend ADR-0173). */
+  collect: boolean
+  /** Drafts the run would fill: one per contract, or one per customer and currency collecting. */
   invoiceCount: number
   lineCount: number
   skippedCount: number
   totals: SubscriptionCurrencyTotal[]
   contracts: SubscriptionContractPlan[]
+  /** The collecting drafts; empty when the run does not collect. */
+  drafts: SubscriptionCollectingDraft[]
 }
 
-/** One draft the run wrote (`CreatedInvoiceDto`). */
+/**
+ * One contract the run billed: a draft of its own, or a section of a collecting draft
+ * (`CreatedInvoiceDto`).
+ */
 export type SubscriptionCreatedInvoice = {
   contractId: number
   contractNumber: string
   customerName: string
+  /** The draft; the contracts of one collecting draft share it. */
   documentId: number
   versionNo: number
   lineCount: number
   currency: string
+  /** The total of the draft once the contract is on it; for a collecting draft its total so far. */
   totalGross: number
+  /** Whether the contract wrote the draft rather than going into one that was there. */
+  newDraft: boolean
 }
 
 /** A contract whose draft could not be written; nothing of it was kept (`FailedContractDto`). */
