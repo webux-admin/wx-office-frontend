@@ -113,6 +113,7 @@ function stubFetch(stored: Partner) {
     if (url.includes('/countries')) {
       return json([{ id: 1, code: 'CH', name: 'Schweiz', isDefault: true }])
     }
+    if (url.endsWith('/partners/defaults')) return json({ monthlyInvoiceDetail: 'SUMMARY' })
     if (url.endsWith(`/partners/${stored.id}`)) return json(stored)
     if (url.endsWith(`/time-tracking/customers/${stored.id}/summary`)) {
       return json({
@@ -289,6 +290,39 @@ describe('PartnerPage', () => {
 
     expect(written[0].body).toEqual(expect.objectContaining({ language: 'de', currency: 'CHF' }))
     expect(written[0].body).not.toHaveProperty('paymentTerm')
+  })
+
+  /** The empty choice names what the tenant prints, and stays out of the payload (ADR-0180). */
+  it('partnerPageNamesTheMonthlyInvoiceDetailOfTheTenantTest', async () => {
+    await render('/kunden/neu')
+
+    const detail = field('Monatsrechnung') as HTMLSelectElement
+    expect(detail.value).toBe('')
+    expect(detail.selectedOptions[0]?.textContent).toBe('Vorgabe des Mandanten (zusammengefasst)')
+
+    await type('Firmenname', 'Muster AG')
+    await choose('Rechtsform', 'AG')
+    await type('PLZ', '8001')
+    await type('Ort', 'Zürich')
+    await click('Speichern')
+
+    expect(written[0].body).not.toHaveProperty('monthlyInvoiceDetail')
+  })
+
+  it('partnerPageSendsTheChosenMonthlyInvoiceDetailTest', async () => {
+    await render('/kunden/7')
+
+    await type('Monatsrechnung', 'DETAILED')
+    await click('Speichern')
+
+    expect(written[0].body).toEqual(expect.objectContaining({ monthlyInvoiceDetail: 'DETAILED' }))
+  })
+
+  /** A supplier gets no invoice from us, so it is not asked. */
+  it('partnerPageAsksNoSupplierForTheMonthlyInvoiceDetailTest', async () => {
+    await render('/lieferanten/7', { ...STORED, isCustomer: false, isSupplier: true })
+
+    expect(field('Monatsrechnung')).toBeUndefined()
   })
 
   it('partnerPageShowsARefusedUidOnTheCreateMaskTest', async () => {

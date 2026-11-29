@@ -1,4 +1,5 @@
 import { parseDecimal } from '../../lib/format'
+import { toMonthlyInvoiceDetail } from '../../lib/monthlyInvoiceDetail'
 import type { FieldErrors } from '../../lib/fieldErrors'
 import type { Partner, PartnerType } from '../../lib/types'
 import type { PartnerRole, RoleWording } from './role'
@@ -28,6 +29,8 @@ export type PartnerForm = {
   creditLimit: string
   notes: string
   creditorReference: string
+  /** `DETAILED`, `SUMMARY`, or empty for the default of the tenant (backend ADR-0180). */
+  monthlyInvoiceDetail: string
   isCustomer: boolean
   isSupplier: boolean
 }
@@ -68,6 +71,8 @@ const EMPTY: PartnerForm = {
   creditLimit: '',
   notes: '',
   creditorReference: '',
+  // Empty: a new customer follows the default of the tenant until somebody chooses.
+  monthlyInvoiceDetail: '',
   isCustomer: true,
   isSupplier: false,
 }
@@ -98,6 +103,7 @@ export function toForm(partner: Partner): PartnerForm {
     creditLimit: partner.creditLimit?.toString() ?? '',
     notes: partner.notes ?? '',
     creditorReference: partner.creditorReference ?? '',
+    monthlyInvoiceDetail: partner.monthlyInvoiceDetail ?? '',
     isCustomer: partner.isCustomer === true,
     isSupplier: partner.isSupplier === true,
   }
@@ -148,6 +154,9 @@ export function toPayload(form: PartnerForm): Partial<Partner> {
     creditLimit: parseDecimal(form.creditLimit) ?? undefined,
     notes: blankToUndefined(form.notes),
     creditorReference: blankToUndefined(form.creditorReference),
+    // Absent is the default of the tenant: the backend replaces the choice like the payment
+    // term, so emptying the field goes back to the tenant (backend ADR-0180).
+    monthlyInvoiceDetail: toMonthlyInvoiceDetail(form.monthlyInvoiceDetail),
     isCustomer: form.isCustomer,
     isSupplier: form.isSupplier,
   }

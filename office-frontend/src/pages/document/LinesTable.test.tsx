@@ -130,6 +130,8 @@ const moved: { lineNumber: number; position: number }[] = []
 /** Which line the table asked to have edited or taken off, by its number. */
 const edited: number[] = []
 const removed: number[] = []
+/** Which section the table asked to print collapsed or in detail. */
+const sectionPrints: { lineNumber: number; collapsed: boolean }[] = []
 
 beforeEach(() => {
   vi.stubGlobal('fetch', (url: string) =>
@@ -146,6 +148,7 @@ beforeEach(() => {
   moved.length = 0
   edited.length = 0
   removed.length = 0
+  sectionPrints.length = 0
 })
 
 afterEach(() => {
@@ -186,6 +189,9 @@ async function draw(
           openOfOwnLines={open.openOfOwnLines}
           openOfPredecessorLines={open.openOfPredecessorLines}
           positionErrors={open.positionErrors}
+          onSectionPrint={(one, collapsed) =>
+            sectionPrints.push({ lineNumber: one.lineNumber, collapsed })
+          }
         />
       </QueryClientProvider>
       </AuthContext.Provider>,
@@ -272,7 +278,129 @@ function drag(element: HTMLElement, step: 'dragstart' | 'dragover' | 'drop') {
   })
 }
 
+/**
+ * A monthly invoice with one Lieferschein under its title and a position typed by hand after
+ * it, the section printed collapsed or in detail (backend ADR-0180).
+ */
+function monthlyInvoice(collapsed: boolean, status: DocumentStatus = 'DRAFT'): SalesDocument {
+  return {
+    ...order(
+      [
+        line({
+          lineNumber: 1,
+          kind: 'COMMENT',
+          description: 'Lieferung vom 07.12.2026, Lieferschein LS-00042',
+          startsSection: true,
+          printCollapsed: collapsed,
+          sectionEnd: 3,
+          sectionPrint: [
+            {
+              text: 'Lieferung vom 07.12.2026, Lieferschein LS-00042',
+              vatRate: 8.1,
+              amount: 1450,
+              serviceDateFrom: '2026-12-07',
+            },
+            {
+              text: 'Lieferung vom 07.12.2026, Lieferschein LS-00042',
+              vatRate: 2.6,
+              amount: 50,
+              serviceDateFrom: '2026-12-07',
+            },
+          ],
+        }),
+        line({ lineNumber: 2, description: 'Schraube M4', quantity: 145, unit: 'PIECE', unitPrice: 10, vatRate: 8.1, lineNet: 1450 }),
+        line({ lineNumber: 3, description: 'Fachbuch', quantity: 2, unit: 'PIECE', unitPrice: 25, vatRate: 2.6, lineNet: 50 }),
+        line({ lineNumber: 4, description: 'Porto', quantity: 1, unit: 'PIECE', unitPrice: 9, vatRate: 8.1, lineNet: 9 }),
+      ],
+      status,
+    ),
+    category: 'INVOICE',
+  }
+}
+
+/** The switch of a section title, if the table draws one. */
+function sectionSwitch(): HTMLInputElement | undefined {
+  const caption = [...container.querySelectorAll('label')].find(
+    (entry) => entry.textContent === 'Zusammengefasst drucken',
+  )
+  if (!caption) return undefined
+  return (document.getElementById(caption.htmlFor) as HTMLInputElement | null) ?? undefined
+}
+
+/** Whether a row says to a reader that the paper leaves it out. */
+function leftOffThePaper(rowIndex: number): boolean {
+  const row = container.querySelector('tbody')?.rows[rowIndex]
+  return row?.textContent?.includes('nicht gedruckt: Teil wird zusammengefasst') === true
+}
+
 describe('LinesTable', () => {
+  // --- a section printed collapsed (backend ADR-0180) ------------------------
+
+  it('linesTableOffersToPrintASectionCollapsedTest', async () => {
+    await draw(monthlyInvoice(false))
+
+    const toggle = sectionSwitch()
+    expect(toggle?.checked).toBe(false)
+    click(toggle as HTMLInputElement)
+
+    expect(sectionPrints).toEqual([{ lineNumber: 1, collapsed: true }])
+    expect(text()).not.toContain('Wird zusammengefasst gedruckt')
+  })
+
+  it('linesTableShowsWhatACollapsedSectionPrintsTest', async () => {
+    await draw(monthlyInvoice(true))
+
+    expect(sectionSwitch()?.checked).toBe(true)
+    expect(text()).toContain('Wird zusammengefasst gedruckt:')
+    const printed = [...container.querySelectorAll('[aria-label="Gedruckte Zeilen"] li')]
+    expect(printed).toHaveLength(2)
+    expect(printed[0].textContent).toContain('07.12.2026')
+    expect(printed[0].textContent).toContain('8.1 %')
+    expect(printed[0].textContent).toContain('1’450.00')
+    expect(printed[1].textContent).toContain('2.6 %')
+    // Every position stays on the screen; the two of the section are marked, the one after it
+    // is not.
+    expect(text()).toContain('Schraube M4')
+    expect(leftOffThePaper(1)).toBe(true)
+    expect(leftOffThePaper(2)).toBe(true)
+    expect(leftOffThePaper(3)).toBe(false)
+  })
+
+  it('linesTableSwitchesACollapsedSectionBackToDetailTest', async () => {
+    await draw(monthlyInvoice(true))
+
+    click(sectionSwitch() as HTMLInputElement)
+
+    expect(sectionPrints).toEqual([{ lineNumber: 1, collapsed: false }])
+  })
+
+  it('linesTableLocksTheSectionSwitchWhileBusyTest', async () => {
+    await draw(monthlyInvoice(false), true, true)
+
+    expect(sectionSwitch()?.disabled).toBe(true)
+  })
+
+  it('linesTableShowsTheCollapsedPrintOfAnIssuedInvoiceWithoutASwitchTest', async () => {
+    await draw(monthlyInvoice(true, 'FINALISED'), false)
+
+    expect(sectionSwitch()).toBeUndefined()
+    expect(text()).toContain('Wird zusammengefasst gedruckt:')
+  })
+
+  it('linesTableSaysNothingOfADetailedSectionOnAnIssuedInvoiceTest', async () => {
+    await draw(monthlyInvoice(false, 'FINALISED'), false)
+
+    expect(sectionSwitch()).toBeUndefined()
+    expect(text()).not.toContain('zusammengefasst')
+    expect(leftOffThePaper(1)).toBe(false)
+  })
+
+  it('linesTableOffersNoSwitchOnAPlainCommentTest', async () => {
+    await draw(order([line({ lineNumber: 1, kind: 'COMMENT', description: 'Hinweis' })]))
+
+    expect(sectionSwitch()).toBeUndefined()
+  })
+
   it('linesTableWithoutTheAccountingModuleTest', async () => {
     await draw(order(LINES))
 

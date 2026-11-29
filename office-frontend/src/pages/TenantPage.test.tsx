@@ -236,6 +236,38 @@ describe('TenantPage', () => {
     expect(written[0].body.overpaymentKeepMaximum).toBe(20)
   })
 
+  // --- the detail of monthly invoices (backend ADR-0180) ----------------------
+
+  it('tenantPageReadsTheMonthlyInvoiceDetailTest', async () => {
+    stored = tenant({ monthlyInvoiceDetail: 'SUMMARY' })
+
+    await render()
+
+    expect(field('Monatsrechnung')?.value).toBe('SUMMARY')
+  })
+
+  /** A tenant stored before the field existed reads as detailed, the backend's default. */
+  it('tenantPageReadsAMissingMonthlyInvoiceDetailAsDetailedTest', async () => {
+    await render()
+
+    expect(field('Monatsrechnung')?.value).toBe('DETAILED')
+  })
+
+  it('tenantPageSendsTheChosenMonthlyInvoiceDetailTest', async () => {
+    await render()
+    const select = field('Monatsrechnung')
+    expect(select?.tagName).toBe('SELECT')
+    await act(async () => {
+      if (!select) return
+      select.value = 'SUMMARY'
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+
+    await save()
+
+    expect(written[0].body.monthlyInvoiceDetail).toBe('SUMMARY')
+  })
+
   // --- das Panel «Mehrwertsteuer» (backend ADR-0100 und ADR-0113) ------------
 
   it('tenantPageShowsTheVatAccountingFieldsTest', async () => {

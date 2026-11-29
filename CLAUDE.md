@@ -19,7 +19,10 @@ Stand der Module (in dieser Reihenfolge gebaut):
 - **partner** — Kunden und Lieferanten. Pilot der Überarbeitung: Erfassen auf einer Seite —
   Stammdaten mit UID und Pflichtadresse links, die Vorgaben des Mandanten ausgefüllt rechts,
   Kontaktpersonen darunter (ADR-0051, ADR-0053); die Bearbeitungsmaske zeigt eine
-  Faktenzeile über den Registern, Reaktivieren steht im Kopf (ADR-0050)
+  Faktenzeile über den Registern, Reaktivieren steht im Kopf (ADR-0050). Ein Kunde wählt in
+  «Konditionen» die **Monatsrechnung**: «Vorgabe des Mandanten (detailliert)», «detailliert» oder
+  «zusammengefasst»; die Vorgabe nennt `GET /partners/defaults`, und die leere Wahl geht nicht
+  mit. In den Beleg-Vorgaben des Mandanten steht dieselbe Wahl ohne die leere (Backend ADR-0180)
 - **product** — Produkte, Preisgruppen, Kundenpreise
 - **document** — Offerte, Auftrag, Lieferschein, Rechnung: eine Liste und eine Maske je
   Belegart, aus `lib/salesDocument.ts` erzeugt. Die **Gutschrift** hat eine Maske unter
@@ -40,7 +43,11 @@ Stand der Module (in dieser Reihenfolge gebaut):
   seither storniert wurde, sagt es im Kopf («… wurde storniert, nachdem Positionen daraus übernommen
   wurden. Positionen prüfen.», `cancelledPredecessorNotice`), und der Übernahmedialog zeigt die
   Hinweise des Backends zu einem Kandidaten, etwa den Sammelentwurf, der ihn schon hält (Backend
-  ADR-0175)
+  ADR-0175). Der **Zwischentitel eines Teils** (`startsSection`) trägt auf einem Entwurf den
+  Umschalter «Zusammengefasst drucken» (`PUT …/structure-lines/{n}/print`) und darunter, solange er
+  an ist, die Zeilen, die das Papier zeigen wird, aus `sectionPrint`; die Positionen bleiben in der
+  Tabelle, getönt bis `sectionEnd` und für Screenreader «nicht gedruckt». Die Maske rechnet keine
+  dieser Zeilen selbst (Backend ADR-0180)
 - **project** — Projektliste und Projektmaske unter `/projekte`, hinter dem Modulschalter
   `PROJECT`. Kunde, Kontaktperson und Verantwortlicher kommen aus den Nachschlagewegen des
   Projektmoduls, nicht aus `/partners` und `/users` (Backend ADR-0130). Die Maske bietet nur

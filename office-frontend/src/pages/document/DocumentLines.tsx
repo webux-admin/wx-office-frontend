@@ -70,6 +70,7 @@ export function DocumentLines({
   onUpdateStructureLine,
   onMoveLine,
   onRemoveLine,
+  onSectionPrint,
   busy,
   error,
   readOnlyNote,
@@ -99,6 +100,11 @@ export function DocumentLines({
   /** Moves a line to another position, counted the way the lines are numbered. */
   onMoveLine: (lineNumber: number, position: number) => void
   onRemoveLine: (lineNumber: number) => void
+  /**
+   * Prints the section a title starts collapsed or in detail; left out where the document
+   * offers no switch (backend ADR-0180).
+   */
+  onSectionPrint?: (lineNumber: number, collapsed: boolean) => void
   busy: boolean
   error: unknown
   /** Why nothing can be changed here, where that is not the state of the document itself. */
@@ -270,6 +276,11 @@ export function DocumentLines({
           openOfPredecessorLines={openOfPredecessorLines}
           shortfalls={byLineNumber}
           positionErrors={positionErrors}
+          onSectionPrint={
+            onSectionPrint === undefined
+              ? undefined
+              : (line, collapsed) => onSectionPrint(line.lineNumber, collapsed)
+          }
         />
 
         {error !== null && error !== undefined && (

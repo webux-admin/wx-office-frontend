@@ -140,6 +140,9 @@ function invoiceDraft(): SalesDocument {
   }
 }
 
+/** The invoice draft the endpoint answers with; a test about its lines sets its own. */
+let invoiceState: SalesDocument | null = null
+
 /** What the worklist of the time billing answers for the customer of the draft. */
 let worklistState: TimeWorklistLine[] = []
 
@@ -207,6 +210,7 @@ function stubFetch() {
   trackingState = { outcome: 'OPEN', expired: false }
   chainState = [SELF_ENTRY]
   orderState = null
+  invoiceState = null
   reversalState = []
   stockCheckState = { shortfalls: [] }
   stockCheckStatus = 200
@@ -255,7 +259,7 @@ function stubFetch() {
     if (url.includes('/finalise')) return json(orderState ?? issued('ORDER'))
     if (url.includes('/offers/42')) return json(issued('OFFER'))
     if (url.includes('/orders/42')) return json(orderState ?? issued('ORDER'))
-    if (url.includes('/invoices/42')) return json(invoiceDraft())
+    if (url.includes('/invoices/42')) return json(invoiceState ?? invoiceDraft())
     if (url.includes('/time-tracking/billing/worklist')) return json(worklistState)
     return json([])
   })
@@ -1077,6 +1081,42 @@ describe('SalesDocumentPage', () => {
     expect(text()).toContain('Aus Katalog')
     expect(text()).not.toContain('Zeiten übernehmen')
     expect(sent.some((entry) => entry.url.includes('/time-tracking/'))).toBe(false)
+  })
+
+  /** The switch of a section asks the backend and changes nothing else (backend ADR-0180). */
+  it('salesDocumentPagePrintsASectionCollapsedTest', async () => {
+    sessionState = sessionWith(['INVOICE_READ', 'INVOICE_WRITE'])
+    invoiceState = {
+      ...invoiceDraft(),
+      lines: [
+        {
+          lineNumber: 1,
+          kind: 'COMMENT',
+          description: 'Projekt P-00012 Website',
+          priceIncludesVat: false,
+          lineNet: 0,
+          lineVat: 0,
+          lineGross: 0,
+          startsSection: true,
+          printCollapsed: false,
+          sectionEnd: 2,
+          sectionPrint: [{ text: 'Projekt P-00012 Website, 12:30 Std', vatRate: 8.1, amount: 1000 }],
+        },
+        ...(invoiceDraft().lines ?? []).map((line) => ({ ...line, lineNumber: 2 })),
+      ],
+    }
+
+    await render('/rechnungen/42')
+    await act(async () => {
+      byLabel<HTMLInputElement>('Zusammengefasst drucken').click()
+    })
+    await settle()
+
+    expect(sent).toContainEqual({
+      url: `/api/tenants/${TENANT}/invoices/42/structure-lines/1/print`,
+      method: 'PUT',
+      body: { collapsed: true },
+    })
   })
 
   /** Another kind of document takes no time, even with every right. */

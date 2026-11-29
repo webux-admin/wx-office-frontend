@@ -14,11 +14,13 @@ import { EmptyState } from '../../components/Notice'
 import { ACCOUNTING_MODULE, ACCOUNTING_RIGHTS } from '../../lib/accounting'
 import { formatAmount, formatPercent, formatQuantity } from '../../lib/format'
 import { shortLabelForCode, type SelectableEntry } from '../../lib/masterData'
+import { inCollapsedSection } from '../../lib/monthlyInvoiceDetail'
 import { useRunsModule } from '../../lib/modules'
 import { exceedsOpenQuantity } from '../../lib/openQuantity'
 import type { DocumentLine, OpenLineQuantity, SalesDocument } from '../../lib/types'
 import { useCatalogueLabel, useMasterDataEntries } from '../../masterdata/useMasterData'
 import { lotSummary } from './lineForm'
+import { SectionPrint } from './SectionPrint'
 
 /**
  * The columns of the position table, in the order they are printed.
@@ -117,6 +119,7 @@ export function LinesTable({
   openOfPredecessorLines,
   shortfalls,
   positionErrors,
+  onSectionPrint,
 }: {
   tenantId: number
   document: SalesDocument
@@ -153,6 +156,11 @@ export function LinesTable({
    * change. Stands in the row of that position, where the user can act on it.
    */
   positionErrors?: ReadonlyMap<number, string>
+  /**
+   * Prints the section a title starts collapsed or in detail. Left out where the switch is not
+   * offered; a collapsed section still says so on its title (backend ADR-0180).
+   */
+  onSectionPrint?: (line: DocumentLine, collapsed: boolean) => void
 }) {
   const { can } = useAuth()
   const runs = useRunsModule()
@@ -262,9 +270,14 @@ export function LinesTable({
     if (held && held.lineNumber !== line.lineNumber) onMove(held, line.lineNumber)
   }
 
-  /** A row is dimmed while it travels and tinted while it is the place the line would land. */
+  /**
+   * A row is dimmed while it travels and tinted while it is the place the line would land. A
+   * row the paper leaves out, because its section prints collapsed, is tinted as well: it is
+   * still on the document, but the reader of the invoice will not see it.
+   */
   const rowClass = (line: DocumentLine) => {
-    const kind = line.kind === 'SUBTOTAL' ? 'bg-sunken' : ''
+    const kind =
+      line.kind === 'SUBTOTAL' || inCollapsedSection(line, lines) ? 'bg-sunken' : ''
     if (dragged === line.lineNumber) return `${kind} opacity-40`
     if (dragged !== null && target === line.lineNumber) return `${kind} bg-accent/12`
     return kind
@@ -360,9 +373,23 @@ export function LinesTable({
               )}
               <td className={`${CELL} font-mono text-small text-text-tertiary`}>
                 {line.lineNumber}
+                {inCollapsedSection(line, lines) && (
+                  <span className="sr-only"> (nicht gedruckt: Teil wird zusammengefasst)</span>
+                )}
               </td>
               <LineCells
                 line={line}
+                sectionPrint={
+                  line.startsSection === true ? (
+                    <SectionPrint
+                      line={line}
+                      currency={document.currency}
+                      editable={editable && onSectionPrint !== undefined}
+                      busy={busy}
+                      onChange={(collapsed) => onSectionPrint?.(line, collapsed)}
+                    />
+                  ) : undefined
+                }
                 units={units}
                 currency={document.currency}
                 subtotalsIncludeVat={document.subtotalsIncludeVat}
@@ -467,6 +494,7 @@ function DragHandle({
 /** Everything of a row but its position and its controls, which every kind has. */
 function LineCells({
   line,
+  sectionPrint,
   units,
   currency,
   subtotalsIncludeVat,
@@ -481,6 +509,8 @@ function LineCells({
   refusal,
 }: {
   line: DocumentLine
+  /** Under the title of a section: its print, the switch on a draft (backend ADR-0180). */
+  sectionPrint?: ReactNode
   units: readonly SelectableEntry[]
   /** Currency of the document, for a discount that was given as an amount. */
   currency: string
@@ -508,6 +538,7 @@ function LineCells({
     return (
       <td className={`${CELL} text-text-secondary`} colSpan={valueColumns}>
         <FormattedText text={line.description} />
+        {sectionPrint}
       </td>
     )
   }

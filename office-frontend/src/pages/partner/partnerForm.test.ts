@@ -74,6 +74,16 @@ describe('toForm', () => {
 
     expect(form.paymentTerm).toBe('')
   })
+
+  it('toFormReadsTheMonthlyInvoiceDetailTest', () => {
+    expect(toForm({ ...STORED, monthlyInvoiceDetail: 'SUMMARY' }).monthlyInvoiceDetail).toBe(
+      'SUMMARY',
+    )
+  })
+
+  it('toFormWithoutMonthlyInvoiceDetailFollowsTheTenantTest', () => {
+    expect(toForm(STORED).monthlyInvoiceDetail).toBe('')
+  })
 })
 
 describe('toPayload', () => {
@@ -142,6 +152,17 @@ describe('toPayload', () => {
     expect(payload.name).toBeUndefined()
     expect(payload.firstName).toBe('Claudia')
     expect(payload.lastName).toBe('Rüegg')
+  })
+
+  it('toPayloadSendsTheMonthlyInvoiceDetailTest', () => {
+    expect(toPayload({ ...COMPANY, monthlyInvoiceDetail: 'DETAILED' }).monthlyInvoiceDetail).toBe(
+      'DETAILED',
+    )
+  })
+
+  it('toPayloadLeavesTheDefaultOfTheTenantOutTest', () => {
+    // Absent is the default of the tenant; the backend replaces the choice like the payment term.
+    expect(toPayload(COMPANY).monthlyInvoiceDetail).toBeUndefined()
   })
 
   it('toPayloadSendsNoPersonFieldsForACompanyTest', () => {

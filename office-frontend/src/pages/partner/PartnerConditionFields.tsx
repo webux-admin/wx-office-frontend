@@ -1,6 +1,10 @@
+import { useQuery } from '@tanstack/react-query'
+import { SelectField } from '../../components/SelectField'
 import { TextField } from '../../components/TextField'
+import { api } from '../../lib/api'
 import type { FieldErrors } from '../../lib/fieldErrors'
-import type { Partner } from '../../lib/types'
+import { MONTHLY_INVOICE_DETAILS, monthlyInvoiceDetailLabel } from '../../lib/monthlyInvoiceDetail'
+import type { Partner, PartnerDefaults } from '../../lib/types'
 import { MasterDataSelect } from '../../masterdata/MasterDataSelect'
 import { PaymentTermSelect } from '../../masterdata/PaymentTermSelect'
 import { usePaymentTerms } from '../../masterdata/useMasterData'
@@ -8,11 +12,13 @@ import type { PartnerForm } from './partnerForm'
 
 /**
  * The terms a customer or supplier is written to: payment term, currency, language, credit
- * limit and, for a supplier, our reference with them.
+ * limit, for a customer how its monthly invoices are printed and, for a supplier, our reference
+ * with them.
  *
  * <p>The same fields on the create mask and on the stored record. Currency and language always
- * carry a value and start from the tenant's default. The payment term may stay empty: then the
- * record follows the tenant's default, and the empty choice names which one that is.
+ * carry a value and start from the tenant's default. The payment term and the detail of monthly
+ * invoices may stay empty: then the record follows the tenant's default, and the empty choice
+ * names which one that is.
  */
 export function PartnerConditionFields({
   tenantId,
@@ -32,6 +38,11 @@ export function PartnerConditionFields({
 }) {
   const terms = usePaymentTerms(tenantId).data ?? []
   const tenantTerm = terms.find((term) => term.isDefault === true)?.name
+  const defaults = useQuery({
+    queryKey: ['partner-defaults', tenantId],
+    queryFn: () => api.get<PartnerDefaults>(`/api/tenants/${tenantId}/partners/defaults`),
+  })
+  const tenantDetail = defaults.data?.monthlyInvoiceDetail
 
   return (
     <div className="grid gap-4 sm:grid-cols-2">
@@ -79,6 +90,30 @@ export function PartnerConditionFields({
         error={errors.creditLimit}
         tooltip="In der Buchführungswährung des Mandanten, nicht in der Währung dieses Eintrags."
       />
+      {/* Only a customer gets an invoice. The choice is copied onto each section of a monthly
+          invoice when it is written, so changing it leaves invoices already written as they
+          are (backend ADR-0180). */}
+      {form.isCustomer && (
+        <SelectField
+          label="Monatsrechnung"
+          value={form.monthlyInvoiceDetail}
+          onChange={(event) => set('monthlyInvoiceDetail', event.target.value)}
+          disabled={disabled}
+          error={errors.monthlyInvoiceDetail}
+          tooltip="Detailliert druckt jeden Teil der Monatsrechnung mit allen Positionen, zusammengefasst nur den Zwischentitel mit dem Betrag je MWST-Satz. Am Entwurf lässt es sich je Teil ändern."
+        >
+          <option value="">
+            {tenantDetail
+              ? `Vorgabe des Mandanten (${monthlyInvoiceDetailLabel(tenantDetail)})`
+              : 'Vorgabe des Mandanten'}
+          </option>
+          {MONTHLY_INVOICE_DETAILS.map((detail) => (
+            <option key={detail} value={detail}>
+              {monthlyInvoiceDetailLabel(detail)}
+            </option>
+          ))}
+        </SelectField>
+      )}
       {form.isSupplier && (
         <TextField
           label="Kreditorenreferenz"

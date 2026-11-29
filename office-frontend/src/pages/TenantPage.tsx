@@ -7,6 +7,7 @@ import { CheckboxField } from '../components/CheckboxField'
 import { FormMask } from '../components/FormMask'
 import { ErrorNotice, LoadingBlock } from '../components/Notice'
 import { Panel } from '../components/Panel'
+import { SelectField } from '../components/SelectField'
 import { TextAreaField } from '../components/TextAreaField'
 import { TextField } from '../components/TextField'
 import { useChangeTracker } from '../components/useChangeTracker'
@@ -15,8 +16,19 @@ import { useAuth } from '../auth/useAuth'
 import { RequirePermission } from '../layout/RequireTenant'
 import { api } from '../lib/api'
 import { parseDecimal } from '../lib/format'
+import {
+  MONTHLY_INVOICE_DETAILS,
+  monthlyInvoiceDetailLabel,
+  toMonthlyInvoiceDetail,
+} from '../lib/monthlyInvoiceDetail'
 import { originOf, type Origin } from '../lib/origin'
-import type { ReferenceType, Tenant, VatAccountingBasis, VatMethod } from '../lib/types'
+import type {
+  MonthlyInvoiceDetail,
+  ReferenceType,
+  Tenant,
+  VatAccountingBasis,
+  VatMethod,
+} from '../lib/types'
 import { CatalogueSelect } from '../masterdata/CatalogueSelect'
 import { MasterDataSelect } from '../masterdata/MasterDataSelect'
 import { PaymentTermSelect } from '../masterdata/PaymentTermSelect'
@@ -88,6 +100,7 @@ type TenantForm = {
   overpaymentKeepLimit: string
   overpaymentKeepMaximum: string
   invoiceFooterText: string
+  monthlyInvoiceDetail: MonthlyInvoiceDetail
 }
 
 function initial(tenant: Tenant | null): TenantForm {
@@ -130,6 +143,7 @@ function initial(tenant: Tenant | null): TenantForm {
     overpaymentKeepLimit: tenant?.overpaymentKeepLimit?.toString() ?? '1.00',
     overpaymentKeepMaximum: tenant?.overpaymentKeepMaximum?.toString() ?? '5.00',
     invoiceFooterText: tenant?.invoiceFooterText ?? '',
+    monthlyInvoiceDetail: tenant?.monthlyInvoiceDetail ?? 'DETAILED',
   }
 }
 
@@ -214,6 +228,7 @@ function TenantMask({ tenant }: { tenant: Tenant | null }) {
     overpaymentKeepLimit: parseDecimal(form.overpaymentKeepLimit) ?? undefined,
     overpaymentKeepMaximum: parseDecimal(form.overpaymentKeepMaximum) ?? undefined,
     invoiceFooterText: form.invoiceFooterText.trim() || undefined,
+    monthlyInvoiceDetail: form.monthlyInvoiceDetail,
     // Neither the module switch nor the two count thresholds are sent any more. They live on
     // «Systemeinstellungen → Module», and a payload that leaves a field out changes nothing
     // about it — which is what keeps every save of this form from switching the store off
@@ -576,6 +591,27 @@ function TenantMask({ tenant }: { tenant: Tenant | null }) {
                 disabled={!mayWrite || creating}
                 tooltip={creating ? AFTER_CREATION : 'Vorgabe für neue Belege.'}
               />
+              {/* A matter of print: the positions always stay on the invoice, and each section
+                  copies this when it is written, so an invoice already written keeps its print
+                  (backend ADR-0180). */}
+              <SelectField
+                label="Monatsrechnung"
+                value={form.monthlyInvoiceDetail}
+                onChange={(event) =>
+                  set(
+                    'monthlyInvoiceDetail',
+                    toMonthlyInvoiceDetail(event.target.value) ?? 'DETAILED',
+                  )
+                }
+                disabled={!mayWrite}
+                tooltip="Detailliert druckt jeden Teil mit allen Positionen, zusammengefasst nur den Zwischentitel mit dem Betrag je MWST-Satz. Gilt für Kunden ohne eigene Wahl."
+              >
+                {MONTHLY_INVOICE_DETAILS.map((detail) => (
+                  <option key={detail} value={detail}>
+                    {monthlyInvoiceDetailLabel(detail)}
+                  </option>
+                ))}
+              </SelectField>
               {/* The revenue account is gone from here. It is a number out of the chart of
                   accounts now, not a value of a maintained list, and it is set under
                   «Buchhaltung → Einstellungen». The backend stopped taking it from this payload

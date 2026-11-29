@@ -340,9 +340,22 @@ export type Tenant = {
    * that does not show it must not reset it (backend ADR-0113).
    */
   vatPeriodsLockedUntil?: string
+  /**
+   * How a section of a monthly invoice is printed for a customer without a choice of its own:
+   * every position, or its title with the amount per VAT rate. A new tenant starts with
+   * `DETAILED`; leaving the field out of a payload keeps what is stored (backend ADR-0180).
+   */
+  monthlyInvoiceDetail?: MonthlyInvoiceDetail
   createdAt?: string
   changedAt?: string
 }
+
+/**
+ * How detailed a section of a monthly invoice is printed, as `MonthlyInvoiceDetail` of the
+ * backend: `DETAILED` with every position, `SUMMARY` as the title with the amount per VAT rate.
+ * A matter of print only — the positions always stay on the document (backend ADR-0180).
+ */
+export type MonthlyInvoiceDetail = 'DETAILED' | 'SUMMARY'
 
 export type TenantVat = {
   vatLiable: boolean
@@ -436,6 +449,12 @@ export type Partner = {
   creditLimit?: number
   /** Reference this supplier expects on payments made to it. */
   creditorReference?: string
+  /**
+   * How a section of a monthly invoice to this customer is printed; absent means the default of
+   * the tenant, which `PartnerDefaults` names. Copied onto each section when it is written, so a
+   * change here leaves invoices already written as they are (backend ADR-0180).
+   */
+  monthlyInvoiceDetail?: MonthlyInvoiceDetail
   addresses?: PartnerAddress[]
   contacts?: PartnerContact[]
 }
@@ -1731,6 +1750,43 @@ export type DocumentLine = {
    * moves none (backend ADR-0069).
    */
   lots?: DocumentLineLot[]
+  /** Whether this comment is the title of a section another module wrote (backend ADR-0172). */
+  startsSection?: boolean
+  /**
+   * Only on a section title: whether the section is printed as its title with the amount per
+   * VAT rate instead of its positions. The positions stay on the document (backend ADR-0180).
+   */
+  printCollapsed?: boolean
+  /** Only on a section title: the printed position of the last line of its section. */
+  sectionEnd?: number
+  /**
+   * Only on a section title: the rows a collapsed print shows, one per VAT rate, worked out by
+   * the backend from the same place the paper takes them from. Empty on any other line.
+   */
+  sectionPrint?: SectionPrintRow[]
+}
+
+/**
+ * One row of a collapsed section as it is printed, as `SectionPrintRowDto` sends it.
+ *
+ * <p>`text` is formatted text: the title, with the sum of the hours where every position counts
+ * in hours.
+ */
+export type SectionPrintRow = {
+  text: string
+  /** Absent on a document that shows no VAT. */
+  vatRate?: number
+  amount: number
+  serviceDateFrom?: string
+  serviceDateTo?: string
+}
+
+/**
+ * What a partner without choices of its own follows, as `PartnerDefaultsDto` sends it.
+ */
+export type PartnerDefaults = {
+  /** The detail of monthly invoices the tenant prints for a customer without its own. */
+  monthlyInvoiceDetail: MonthlyInvoiceDetail
 }
 
 /**

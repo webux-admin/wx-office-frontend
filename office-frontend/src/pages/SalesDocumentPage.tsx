@@ -429,6 +429,13 @@ function DocumentMask({
     onSuccess: refresh,
   })
 
+  // Only the paper changes: the positions and the totals stay as they are (backend ADR-0180).
+  const setSectionPrint = useMutation({
+    mutationFn: ({ lineNumber, collapsed }: { lineNumber: number; collapsed: boolean }) =>
+      api.put<SalesDocument>(`${base}/structure-lines/${lineNumber}/print`, { collapsed }),
+    onSuccess: refresh,
+  })
+
   const finalise = useMutation({
     mutationFn: () => api.post<SalesDocument>(`${base}/finalise`),
     onSuccess: () => {
@@ -544,6 +551,7 @@ function DocumentMask({
     updateStructureLine,
     moveLine,
     removeLine,
+    setSectionPrint,
   ]
   // The read that follows a change counts as part of it. Otherwise the controls of the table
   // come alive again over the numbering from before the change, for as long as that read
@@ -884,6 +892,11 @@ function DocumentMask({
           }
           onRemoveLine={(lineNumber) =>
             startLine(() => removeLine.mutateAsync(lineNumber)).catch(() => undefined)
+          }
+          onSectionPrint={(lineNumber, collapsed) =>
+            startLine(() => setSectionPrint.mutateAsync({ lineNumber, collapsed })).catch(
+              () => undefined,
+            )
           }
           openOfOwnLines={
             openOfOwnLines.data === undefined
