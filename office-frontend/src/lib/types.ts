@@ -6284,7 +6284,11 @@ export type TimeBillingRunPreviewLine = {
   newDraft: boolean
   /** The header of that new draft, «Monatsrechnung November 2026»; absent where none is written. */
   headerText?: string | null
-  /** The title of the section, «Projekt P-00012 Website» or «Weitere Leistungen»; absent without collecting. */
+  /**
+   * The title of the section, «Projekt P-00012 Website» or «Weitere Leistungen»; absent without
+   * collecting. Formatted text, not plain: a star or backslash of the project name comes escaped
+   * («Projekt P-00013 Web\*Shop»), so show it through `markdownLite` like the comment line it becomes.
+   */
   sectionTitle?: string | null
   /** What to read before the run, such as a second invoice in another currency. */
   notices: string[]
