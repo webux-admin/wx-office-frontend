@@ -67,6 +67,9 @@ const CANDIDATES: PredecessorCandidate[] = [
     currency: 'CHF',
     itemLineCount: 1,
     openLineCount: 0,
+    notices: [
+      'AU-2026-0002 steht im Sammelentwurf Entwurf 90; was dort steht, ist hier nicht mehr offen.',
+    ],
   },
 ]
 
@@ -255,6 +258,15 @@ describe('TakeoverDialog', () => {
 
     expect(text()).toContain('nichts mehr offen')
     expect(buttonNamed('Übernehmen').disabled).toBe(true)
+  })
+
+  /** The backend names the collecting draft that already holds a candidate (ADR-0175). */
+  it('namesTheCollectingDraftOfACandidateTest', async () => {
+    await render()
+
+    await pick('AU-2026-0002')
+
+    expect(text()).toContain('steht im Sammelentwurf Entwurf 90')
   })
 
   it('takesOverTheChosenDocumentTest', async () => {

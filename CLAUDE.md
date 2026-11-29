@@ -36,7 +36,11 @@ Stand der Module (in dieser Reihenfolge gebaut):
   gedruckt werden (`FormattedText`, ADR-0091, Backend ADR-0170). Ein Beleg mit **mehreren
   Vorgängern** — ein Sammelentwurf mit Lieferscheinen — nennt sie im Kopf («Übernommen aus LS-…,
   LS-… und LS-…», `predecessorNotice`), und «Zusammenhänge» zeigt jeden als Vorgängerbeleg; ein
-  einzelner Vorgänger steht wie bisher nur im Register (Backend ADR-0175)
+  einzelner Vorgänger steht wie bisher nur im Register. Ein **Entwurf**, dessen direkter Vorgänger
+  seither storniert wurde, sagt es im Kopf («… wurde storniert, nachdem Positionen daraus übernommen
+  wurden. Positionen prüfen.», `cancelledPredecessorNotice`), und der Übernahmedialog zeigt die
+  Hinweise des Backends zu einem Kandidaten, etwa den Sammelentwurf, der ihn schon hält (Backend
+  ADR-0175)
 - **project** — Projektliste und Projektmaske unter `/projekte`, hinter dem Modulschalter
   `PROJECT`. Kunde, Kontaktperson und Verantwortlicher kommen aus den Nachschlagewegen des
   Projektmoduls, nicht aus `/partners` und `/users` (Backend ADR-0130). Die Maske bietet nur

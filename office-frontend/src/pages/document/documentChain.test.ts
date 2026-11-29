@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { DocumentChainEntry } from '../../lib/types'
 import {
+  cancelledPredecessorNotice,
   chainEntryLabel,
   directPredecessorsOf,
   predecessorNotice,
@@ -172,6 +173,56 @@ describe('predecessorNotice', () => {
   it('predecessorNoticeWithoutAChainTest', () => {
     expect(predecessorNotice(undefined)).toBeNull()
     expect(predecessorNotice([])).toBeNull()
+  })
+})
+
+describe('cancelledPredecessorNotice', () => {
+  /** A Lieferschein reversed after the run copied its positions into the collecting draft. */
+  it('cancelledPredecessorNoticeTest', () => {
+    const chain = [
+      entry({ id: 1, relation: 'PREDECESSOR', distance: -1, documentNumber: 'LS-0001' }),
+      entry({
+        id: 2,
+        relation: 'PREDECESSOR',
+        distance: -1,
+        documentNumber: 'LS-0002',
+        status: 'CANCELLED',
+      }),
+      entry({ id: 3, relation: 'SELF' }),
+    ]
+
+    expect(cancelledPredecessorNotice(chain)).toBe(
+      'LS-0002 wurde storniert, nachdem Positionen daraus übernommen wurden. Positionen prüfen.',
+    )
+  })
+
+  it('cancelledPredecessorNoticeWithSeveralTest', () => {
+    const chain = [1, 2, 3].map((id) =>
+      entry({
+        id,
+        relation: 'PREDECESSOR',
+        distance: -1,
+        documentNumber: `LS-000${id}`,
+        status: 'CANCELLED',
+      }),
+    )
+
+    expect(cancelledPredecessorNotice(chain)).toBe(
+      'LS-0001, LS-0002 und LS-0003 wurden storniert, nachdem Positionen daraus übernommen ' +
+        'wurden. Positionen prüfen.',
+    )
+  })
+
+  /** Further up the chain is not this document's business, and a standing one is fine. */
+  it('cancelledPredecessorNoticeWithoutACancelledPredecessorTest', () => {
+    const chain = [
+      entry({ id: 1, relation: 'PREDECESSOR', distance: -2, status: 'CANCELLED' }),
+      entry({ id: 2, relation: 'PREDECESSOR', distance: -1 }),
+      entry({ id: 3, relation: 'SELF' }),
+    ]
+
+    expect(cancelledPredecessorNotice(chain)).toBeNull()
+    expect(cancelledPredecessorNotice(undefined)).toBeNull()
   })
 })
 

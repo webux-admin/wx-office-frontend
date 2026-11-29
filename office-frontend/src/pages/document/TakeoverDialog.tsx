@@ -220,6 +220,18 @@ export function TakeoverDialog({
               <div aria-live="polite">
                 {openQuantities.isPending && <LoadingBlock label="Positionen werden geladen" />}
                 {openQuantities.error !== null && <ErrorNotice error={openQuantities.error} />}
+                {/* Said by the backend, for instance that a collecting draft of the month holds
+                    positions of it already — those are not open here any more (ADR-0175). */}
+                {(chosen?.notices ?? []).map((notice) => (
+                  <p key={notice} className="mb-2 flex items-start gap-2 text-small text-text-secondary">
+                    <AlertTriangle
+                      size={14}
+                      className="mt-px shrink-0 text-text-tertiary"
+                      aria-hidden
+                    />
+                    {notice}
+                  </p>
+                ))}
                 {completed ? (
                   <p className="flex items-start gap-2 text-small text-text-secondary">
                     <AlertTriangle

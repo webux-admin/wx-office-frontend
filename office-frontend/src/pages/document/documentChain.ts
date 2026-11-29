@@ -108,6 +108,36 @@ export function predecessorNotice(
 }
 
 /**
+ * The sentence that warns a draft about a document it was taken over from and that was
+ * reversed since.
+ *
+ * <p>A takeover refuses a reversed document, and so does the monthly run; a predecessor that is
+ * reversed now was reversed after its positions were copied. Issuing the draft would still
+ * charge them — for a collecting invoice, and the goods of a Lieferschein whose Storno put them
+ * back would leave the store a second time. Nothing is blocked: whoever reversed the
+ * Lieferschein may well have meant the invoice to stand, so the head says it and the user
+ * decides (backend ADR-0175).
+ *
+ * @param chain the chain as the API returned it
+ * @returns for example «LS-2026-0001 wurde storniert, nachdem Positionen daraus übernommen
+ *          wurden. Positionen prüfen.», or `null` where no direct predecessor is reversed
+ */
+export function cancelledPredecessorNotice(
+  chain: readonly DocumentChainEntry[] | undefined,
+): string | null {
+  const cancelled = directPredecessorsOf(chain).filter((entry) => entry.status === 'CANCELLED')
+  if (cancelled.length === 0) return null
+  const names = cancelled.map((entry) => entry.documentNumber ?? `Entwurf ${entry.id}`)
+  const list =
+    names.length === 1
+      ? names[0]
+      : `${names.slice(0, -1).join(', ')} und ${names[names.length - 1]}`
+  return names.length === 1
+    ? `${list} wurde storniert, nachdem Positionen daraus übernommen wurden. Positionen prüfen.`
+    : `${list} wurden storniert, nachdem Positionen daraus übernommen wurden. Positionen prüfen.`
+}
+
+/**
  * How a chain entry is written in a row: number first, kind of document after it.
  *
  * @param entry one document of the chain

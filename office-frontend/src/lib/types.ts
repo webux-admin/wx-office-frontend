@@ -1308,6 +1308,11 @@ export type PredecessorCandidate = {
   itemLineCount: number
   /** How many of them still have something open; zero means the document is done. */
   openLineCount: number
+  /**
+   * What to read beside it, such as the collecting draft of the month that already holds its
+   * positions (backend ADR-0175); absent or empty for nothing.
+   */
+  notices?: string[]
 }
 
 /**
@@ -6405,9 +6410,13 @@ export type DeliveryNoteBillingWritten = {
   totalGross: number
 }
 
-/** A Lieferschein the run left alone or that broke (`DeliveryNoteBillingResultDto.LeftDto`). */
+/**
+ * A Lieferschein the run left alone or that broke, or a customer that broke as a whole
+ * (`DeliveryNoteBillingResultDto.LeftDto`).
+ */
 export type DeliveryNoteBillingLeft = {
-  deliveryNoteId: number
+  /** Absent for a customer that broke before any of his Lieferscheine was read. */
+  deliveryNoteId?: number | null
   deliveryNoteNumber?: string | null
   partnerId?: number | null
   message: string

@@ -502,6 +502,46 @@ describe('SalesDocumentPage', () => {
     expect(text()).toContain('Übernommen aus LS-2026-0001 und LS-2026-0002.')
   })
 
+  /** A draft whose predecessor was reversed after the takeover says so (backend ADR-0175). */
+  it('salesDocumentPageWarnsAboutACancelledPredecessorTest', async () => {
+    orderState = { ...issued('ORDER'), status: 'DRAFT', documentNumber: undefined }
+    chainState = [
+      SELF_ENTRY,
+      {
+        ...SELF_ENTRY,
+        id: 41,
+        documentNumber: 'AN-2026-0006',
+        relation: 'PREDECESSOR',
+        status: 'CANCELLED',
+        distance: -1,
+      },
+    ]
+
+    await render('/auftraege/42')
+
+    expect(text()).toContain(
+      'AN-2026-0006 wurde storniert, nachdem Positionen daraus übernommen wurden.',
+    )
+  })
+
+  it('salesDocumentPageSaysNothingAboutACancelledPredecessorOfAnIssuedDocumentTest', async () => {
+    chainState = [
+      SELF_ENTRY,
+      {
+        ...SELF_ENTRY,
+        id: 41,
+        documentNumber: 'AN-2026-0006',
+        relation: 'PREDECESSOR',
+        status: 'CANCELLED',
+        distance: -1,
+      },
+    ]
+
+    await render('/auftraege/42')
+
+    expect(text()).not.toContain('wurde storniert, nachdem')
+  })
+
   it('salesDocumentPageSaysNothingAboutASinglePredecessorTest', async () => {
     chainState = [
       SELF_ENTRY,
