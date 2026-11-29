@@ -59,6 +59,9 @@ const RUN_PREVIEW: TimeBillingRunPreviewLine[] = [
     currency: 'CHF',
     skipped: [],
     refusal: null,
+    newDraft: true,
+    headerText: 'Projekt P-00012 Website',
+    notices: [],
   },
   {
     partnerId: 11,
@@ -67,12 +70,24 @@ const RUN_PREVIEW: TimeBillingRunPreviewLine[] = [
     totalNet: 0,
     skipped: [],
     refusal: 'Keiner der gewählten Einträge lässt sich abrechnen.',
+    newDraft: false,
+    notices: [],
   },
 ]
 
 const RUN_RESULT: TimeBillingRunResult = {
   created: [
-    { partnerId: 11, projectId: 51, documentId: 501, lines: 2, entries: 3, skipped: 0, totalNet: 1560, currency: 'CHF' },
+    {
+      partnerId: 11,
+      projectId: 51,
+      documentId: 501,
+      newDraft: true,
+      lines: 2,
+      entries: 3,
+      skipped: 0,
+      totalNet: 1560,
+      currency: 'CHF',
+    },
   ],
   skipped: [{ partnerId: 11, projectId: null, message: 'Keiner der gewählten Einträge lässt sich abrechnen.' }],
   failed: [],

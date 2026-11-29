@@ -6255,6 +6255,11 @@ export type TimeBillingRunTarget = {
 export type TimeBillingRunRequest = {
   until: string
   targets: TimeBillingRunTarget[]
+  /**
+   * The month, `yyyy-MM`, whose collecting draft of each customer takes the rows as sections;
+   * absent for a new draft per row, as the worklist sends it (backend ADR-0174).
+   */
+  collectMonth?: string | null
 }
 
 /** What a billing run would write for one row (`BillingRunPreviewLineDto`). */
@@ -6264,7 +6269,7 @@ export type TimeBillingRunPreviewLine = {
   customerName?: string | null
   projectNumber?: string | null
   projectName?: string | null
-  /** How many entries would go onto the new draft. */
+  /** How many entries would go onto the draft. */
   entries: number
   /** What they would come to without VAT, as quoted. */
   totalNet: number
@@ -6273,17 +6278,31 @@ export type TimeBillingRunPreviewLine = {
   skipped: TimeSkippedEntry[]
   /** Why the row cannot be billed at all; absent where it can. */
   refusal?: string | null
+  /** The collecting draft that is there and would take the row; absent without collecting. */
+  documentId?: number | null
+  /** Whether the row would write a new draft; collecting, only the first row of a customer does. */
+  newDraft: boolean
+  /** The header of that new draft, «Monatsrechnung November 2026»; absent where none is written. */
+  headerText?: string | null
+  /** The title of the section, «Projekt P-00012 Website» or «Weitere Leistungen»; absent without collecting. */
+  sectionTitle?: string | null
+  /** What to read before the run, such as a second invoice in another currency. */
+  notices: string[]
 }
 
-/** A draft a billing run wrote (`BillingRunResultDto.Created`). */
+/** A draft a billing run wrote, or wrote into (`BillingRunResultDto.Created`). */
 export type TimeBillingRunCreated = {
   partnerId: number
   projectId?: number | null
+  /** The new draft, or the collecting draft the row went into. */
   documentId: number
+  /** Whether the row wrote the draft; collecting, the rows of a customer share one. */
+  newDraft: boolean
   lines: number
   entries: number
   /** How many open entries of the row did not go onto it. */
   skipped: number
+  /** The total of the draft without VAT once the row stands on it. */
   totalNet: number
   currency: string
 }

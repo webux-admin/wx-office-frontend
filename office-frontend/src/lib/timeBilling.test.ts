@@ -769,7 +769,7 @@ describe('billing run (#140)', () => {
 
   /** A refused row writes no draft and is not counted. */
   it('billingRunActionTextTest', () => {
-    const line = { partnerId: 11, entries: 3, totalNet: 10, skipped: [] }
+    const line = { partnerId: 11, entries: 3, totalNet: 10, skipped: [], newDraft: true, notices: [] }
     expect(billingRunActionText([line, { ...line, refusal: 'nein' }])).toBe('1 Rechnungsentwurf erstellen')
     expect(billingRunActionText([line, line])).toBe('2 Rechnungsentwürfe erstellen')
     expect(billingRunActionText([])).toBe('0 Rechnungsentwürfe erstellen')
@@ -777,7 +777,16 @@ describe('billing run (#140)', () => {
 
   it('billingRunResultTextTest', () => {
     const left = { partnerId: 11, message: 'x' }
-    const created = { partnerId: 11, documentId: 1, lines: 1, entries: 1, skipped: 0, totalNet: 1, currency: 'CHF' }
+    const created = {
+      partnerId: 11,
+      documentId: 1,
+      newDraft: true,
+      lines: 1,
+      entries: 1,
+      skipped: 0,
+      totalNet: 1,
+      currency: 'CHF',
+    }
     expect(billingRunResultText({ created: [created, created], skipped: [left], failed: [] })).toBe(
       '2 Entwürfe erstellt, 1 übersprungen, 0 fehlgeschlagen.',
     )
