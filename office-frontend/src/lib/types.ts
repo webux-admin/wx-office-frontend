@@ -6376,6 +6376,12 @@ export type DeliveryNoteBillingPreviewLine = {
   notices: string[]
 }
 
+/** A customer the preview could not read (`DeliveryNoteBillingPreviewDto.FailureDto`). */
+export type DeliveryNoteBillingPreviewFailure = {
+  partnerId: number
+  message: string
+}
+
 /** What a run over the Lieferscheine of a month would write (`DeliveryNoteBillingPreviewDto`). */
 export type DeliveryNoteBillingPreview = {
   /** `yyyy-MM`. */
@@ -6383,6 +6389,8 @@ export type DeliveryNoteBillingPreview = {
   /** The last delivery date that counts; without one asked for, the end of the month. */
   until: string
   lines: DeliveryNoteBillingPreviewLine[]
+  /** The customers that could not be read, each with the reason; the others are shown all the same. */
+  failed: DeliveryNoteBillingPreviewFailure[]
 }
 
 /** What the run over the Lieferscheine sends (`DeliveryNoteBillingRequest`). */
