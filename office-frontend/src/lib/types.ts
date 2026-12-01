@@ -5314,8 +5314,8 @@ export type ContractIncludedTimeStanding = {
   usedMinutes: number
   /**
    * Open billable time of the customer with the service in the period, not billed yet. Absent for
-   * a reader without `TIME_READ`: with one person working for the customer, it is that person's
-   * time (OR Art. 328b, backend ADR-0176).
+   * a reader with neither `TIME_READ` nor `TIME_WRITE`: with one person working for the customer,
+   * it is that person's time (OR Art. 328b, backend ADR-0176).
    */
   openMinutes?: number | null
 }

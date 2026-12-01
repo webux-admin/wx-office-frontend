@@ -67,7 +67,8 @@ Stand der Module (in dieser Reihenfolge gebaut):
   «enthält je Monat 0:30 Support». Ein abgeschlossener Vertrag zeigt bei eingeschalteter
   Zeiterfassung das Panel «Enthaltene Zeit» mit der laufenden Periode als Satz, wie
   `/time-tracking/included-time` sie liefert — verbraucht und noch nicht abgerechnet, ohne Ampel;
-  die offene Zeit schickt das Backend nur mit `TIME_READ`, ohne sie endet der Satz nach «bezogen»
+  die offene Zeit schickt das Backend nur mit `TIME_READ` oder `TIME_WRITE`, ohne sie endet der Satz
+  nach «bezogen»
   (Backend ADR-0176)
 - **printlayout** — Druckvorlagen-Designer unter `/druckvorlagen/:id`: ein Blatt in Millimetern
   mit Musterdaten des Backends statt grauer Kästchen. Drei Ideen und nicht mehr — das **Blatt**
