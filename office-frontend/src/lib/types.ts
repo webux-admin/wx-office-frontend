@@ -1757,8 +1757,11 @@ export type DocumentLine = {
    * VAT rate instead of its positions. The positions stay on the document (backend ADR-0180).
    */
   printCollapsed?: boolean
-  /** Only on a section title: the printed position of the last line of its section. */
-  sectionEnd?: number
+  /**
+   * Whether the paper leaves this line out: a position or subtotal written with a section that
+   * prints collapsed and has a row to print. A line appended later says false (backend ADR-0180).
+   */
+  omittedInPrint?: boolean
   /**
    * Only on a section title: the rows a collapsed print shows, one per VAT rate, worked out by
    * the backend from the same place the paper takes them from. Empty on any other line.

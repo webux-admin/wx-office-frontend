@@ -1099,7 +1099,6 @@ describe('SalesDocumentPage', () => {
           lineGross: 0,
           startsSection: true,
           printCollapsed: false,
-          sectionEnd: 2,
           sectionPrint: [{ text: 'Projekt P-00012 Website, 12:30 Std', vatRate: 8.1, amount: 1000 }],
         },
         ...(invoiceDraft().lines ?? []).map((line) => ({ ...line, lineNumber: 2 })),

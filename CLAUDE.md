@@ -46,7 +46,9 @@ Stand der Module (in dieser Reihenfolge gebaut):
   ADR-0175). Der **Zwischentitel eines Teils** (`startsSection`) trägt auf einem Entwurf den
   Umschalter «Zusammengefasst drucken» (`PUT …/structure-lines/{n}/print`) und darunter, solange er
   an ist, die Zeilen, die das Papier zeigen wird, aus `sectionPrint`; die Positionen bleiben in der
-  Tabelle, getönt bis `sectionEnd` und für Screenreader «nicht gedruckt». Die Maske rechnet keine
+  Tabelle, getönt, wo `omittedInPrint` es sagt, und für Screenreader «nicht gedruckt»; eine später
+  angehängte Position druckt sich selbst und bleibt ungetönt. Jeder Umschalter nennt im Namen den
+  Titel seines Teils. Die Maske rechnet keine
   dieser Zeilen selbst (Backend ADR-0180)
 - **project** — Projektliste und Projektmaske unter `/projekte`, hinter dem Modulschalter
   `PROJECT`. Kunde, Kontaktperson und Verantwortlicher kommen aus den Nachschlagewegen des

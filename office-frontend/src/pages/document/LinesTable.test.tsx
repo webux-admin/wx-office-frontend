@@ -292,7 +292,6 @@ function monthlyInvoice(collapsed: boolean, status: DocumentStatus = 'DRAFT'): S
           description: 'Lieferung vom 07.12.2026, Lieferschein LS-00042',
           startsSection: true,
           printCollapsed: collapsed,
-          sectionEnd: 3,
           sectionPrint: [
             {
               text: 'Lieferung vom 07.12.2026, Lieferschein LS-00042',
@@ -308,8 +307,8 @@ function monthlyInvoice(collapsed: boolean, status: DocumentStatus = 'DRAFT'): S
             },
           ],
         }),
-        line({ lineNumber: 2, description: 'Schraube M4', quantity: 145, unit: 'PIECE', unitPrice: 10, vatRate: 8.1, lineNet: 1450 }),
-        line({ lineNumber: 3, description: 'Fachbuch', quantity: 2, unit: 'PIECE', unitPrice: 25, vatRate: 2.6, lineNet: 50 }),
+        line({ lineNumber: 2, description: 'Schraube M4', quantity: 145, unit: 'PIECE', unitPrice: 10, vatRate: 8.1, lineNet: 1450, omittedInPrint: collapsed }),
+        line({ lineNumber: 3, description: 'Fachbuch', quantity: 2, unit: 'PIECE', unitPrice: 25, vatRate: 2.6, lineNet: 50, omittedInPrint: collapsed }),
         line({ lineNumber: 4, description: 'Porto', quantity: 1, unit: 'PIECE', unitPrice: 9, vatRate: 8.1, lineNet: 9 }),
       ],
       status,
@@ -393,6 +392,45 @@ describe('LinesTable', () => {
     expect(sectionSwitch()).toBeUndefined()
     expect(text()).not.toContain('zusammengefasst')
     expect(leftOffThePaper(1)).toBe(false)
+  })
+
+  /** The backend leaves nothing out under a collapsed title without rows; nor does the mask. */
+  it('linesTableShadesNothingUnderACollapsedTitleWithoutRowsTest', async () => {
+    await draw(
+      order([
+        line({
+          lineNumber: 1,
+          kind: 'COMMENT',
+          description: 'Weitere Leistungen',
+          startsSection: true,
+          printCollapsed: true,
+          sectionPrint: [],
+        }),
+        line({ lineNumber: 2, description: 'Porto', quantity: 1, unit: 'PIECE', unitPrice: 9, vatRate: 8.1, lineNet: 9, omittedInPrint: false }),
+      ]),
+    )
+
+    expect(leftOffThePaper(1)).toBe(false)
+    expect(container.querySelector('tbody')?.rows[1].className).not.toContain('bg-sunken')
+    expect(text()).toContain('ohne Positionen steht nur der Zwischentitel da')
+  })
+
+  /** Two sections, two switches: each names the section it switches. */
+  it('linesTableNamesTheSectionOfEachSwitchTest', async () => {
+    await draw(
+      order([
+        line({ lineNumber: 1, kind: 'COMMENT', description: '**Vertrag** V-00007', startsSection: true, sectionPrint: [] }),
+        line({ lineNumber: 2, kind: 'COMMENT', description: 'Projekt P-00012 Website', startsSection: true, sectionPrint: [] }),
+      ]),
+    )
+
+    const names = [...container.querySelectorAll('input[type="checkbox"]')].map((box) =>
+      box.getAttribute('aria-label'),
+    )
+    expect(names).toEqual([
+      'Zusammengefasst drucken: Vertrag V-00007',
+      'Zusammengefasst drucken: Projekt P-00012 Website',
+    ])
   })
 
   it('linesTableOffersNoSwitchOnAPlainCommentTest', async () => {

@@ -1,6 +1,7 @@
 import { CheckboxField } from '../../components/CheckboxField'
 import { FormattedText } from '../../components/FormattedText'
 import { formatAmount, formatDate, formatPercent } from '../../lib/format'
+import { plainLine } from '../../lib/markdownLite'
 import type { DocumentLine, SectionPrintRow } from '../../lib/types'
 
 /**
@@ -42,6 +43,8 @@ export function SectionPrint({
       {switchable && (
         <CheckboxField
           label="Zusammengefasst drucken"
+          // Every title of a draft has one of these; the name says which section it switches.
+          aria-label={`Zusammengefasst drucken: ${plainLine(line.description)}`}
           checked={collapsed}
           disabled={busy}
           onChange={(event) => onChange(event.target.checked)}

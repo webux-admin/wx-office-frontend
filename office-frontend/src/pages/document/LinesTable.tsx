@@ -14,7 +14,6 @@ import { EmptyState } from '../../components/Notice'
 import { ACCOUNTING_MODULE, ACCOUNTING_RIGHTS } from '../../lib/accounting'
 import { formatAmount, formatPercent, formatQuantity } from '../../lib/format'
 import { shortLabelForCode, type SelectableEntry } from '../../lib/masterData'
-import { inCollapsedSection } from '../../lib/monthlyInvoiceDetail'
 import { useRunsModule } from '../../lib/modules'
 import { exceedsOpenQuantity } from '../../lib/openQuantity'
 import type { DocumentLine, OpenLineQuantity, SalesDocument } from '../../lib/types'
@@ -276,8 +275,7 @@ export function LinesTable({
    * still on the document, but the reader of the invoice will not see it.
    */
   const rowClass = (line: DocumentLine) => {
-    const kind =
-      line.kind === 'SUBTOTAL' || inCollapsedSection(line, lines) ? 'bg-sunken' : ''
+    const kind = line.kind === 'SUBTOTAL' || line.omittedInPrint === true ? 'bg-sunken' : ''
     if (dragged === line.lineNumber) return `${kind} opacity-40`
     if (dragged !== null && target === line.lineNumber) return `${kind} bg-accent/12`
     return kind
@@ -373,7 +371,7 @@ export function LinesTable({
               )}
               <td className={`${CELL} font-mono text-small text-text-tertiary`}>
                 {line.lineNumber}
-                {inCollapsedSection(line, lines) && (
+                {line.omittedInPrint === true && (
                   <span className="sr-only"> (nicht gedruckt: Teil wird zusammengefasst)</span>
                 )}
               </td>
