@@ -32,6 +32,7 @@ import { SECURITY_PATH } from './lib/loginPolicy'
 import { MODULE_PATH } from './lib/modules'
 import { OPEN_ITEM_PATH, WRITE_OFF_RUN_PATH } from './lib/openItem'
 import { SUBSCRIPTION_PATH } from './lib/subscription'
+import { MONTHLY_INVOICES_PATH } from './lib/monthlyInvoices'
 import { TIMETRACKING_PATH, TIMETRACKING_SETTINGS_PATH } from './lib/timetracking'
 import {
   TIME_BILLING_CUSTOMER_ROUTE,
@@ -98,6 +99,7 @@ const ProjectPage = lazy(() => import('./pages/ProjectPage').then((module) => ({
 const ContractListPage = lazy(() => import('./pages/ContractListPage').then((module) => ({ default: module.ContractListPage })))
 const ContractPage = lazy(() => import('./pages/ContractPage').then((module) => ({ default: module.ContractPage })))
 const SubscriptionRunPage = lazy(() => import('./pages/SubscriptionRunPage').then((module) => ({ default: module.SubscriptionRunPage })))
+const MonthlyInvoicesPage = lazy(() => import('./pages/MonthlyInvoicesPage').then((module) => ({ default: module.MonthlyInvoicesPage })))
 const TimeEntryPage = lazy(() => import('./pages/TimeEntryPage').then((module) => ({ default: module.TimeEntryPage })))
 const TimeBillingWorklistPage = lazy(() => import('./pages/TimeBillingWorklistPage').then((module) => ({ default: module.TimeBillingWorklistPage })))
 const TimeBillingPage = lazy(() => import('./pages/TimeBillingPage').then((module) => ({ default: module.TimeBillingPage })))
@@ -202,6 +204,7 @@ export default function App() {
                 <Route path="/vertraege" element={<ContractListPage />} />
                 <Route path="/vertraege/:id" element={<ContractPage />} />
                 <Route path={SUBSCRIPTION_PATH} element={<SubscriptionRunPage />} />
+                <Route path={MONTHLY_INVOICES_PATH} element={<MonthlyInvoicesPage />} />
 
                 <Route path="/produkte" element={<ProductListPage />} />
                 <Route path="/produkte/:id" element={<ProductPage />} />

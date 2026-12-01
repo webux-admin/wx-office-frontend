@@ -176,6 +176,20 @@ Stand der Module (in dieser Reihenfolge gebaut):
   ohne selbst addierte Summenzeile. «Als CSV herunterladen» nimmt denselben Filter, eine `422` zeigt
   den Satz des Backends; eine `400` am Zeitraum steht am Feld (ADR-0086, Backend ADR-0164).
   ✅ umgesetzt
+- **Monatsrechnungen** — eine Maske unter `/monatsrechnungen`, im Menü «Verkauf» zuletzt (#151):
+  Abrechnungsmonat (Vormonat), Stichtag (dessen letzter Tag), Rechnungsdatum (heute) und
+  «Lieferscheine ab» (zwölf Monate), dann **je Kunde eine Zeile** aus den drei Vorschauen von Abo,
+  Lieferscheinen und Zeiten, im Browser zusammengeführt (`lib/monthlyInvoices.ts`): Verträge, Anzahl
+  Lieferscheine, Stunden «davon 0:30 im Vertrag», je mit Betrag, die Summe je Währung — die einzige
+  Addition der Maske —, «2 Rechnungen: CHF und EUR» und die Hinweise der Backends; aufgeklappt jeder
+  Vertrag, jeder Lieferschein mit eigenem Häkchen und jede Zeile der Zeiten. Häkchen je Kunde, «Alle»
+  und «Keine». «Entwürfe schreiben» ruft **Abo, dann Lieferscheine, dann Zeiten** nur für die
+  angekreuzten Kunden auf, alle mit demselben `invoiceDate`, und zeigt drei Listen je Kunde; scheitert
+  ein Teil, steht die Zeile unter «Fehlgeschlagen» mit dem, was schon im Entwurf steht, und «Zeiten
+  erneut abrechnen» ruft nur diesen Teil. Jeder Teil nur mit seinen beiden Rechten und seinem
+  Schalter; der Menüeintrag steht über `NavEntry.anyOf` mit einem davon, und ein Satz sagt, welcher
+  Teil fehlt und warum (ADR-0098, Backend ADR-0172 bis ADR-0178). `/abo-lauf` und `/zeiten-abrechnen`
+  bleiben. ✅ umgesetzt
 
 ## Tech-Stack (nicht ohne Rückfrage ändern)
 

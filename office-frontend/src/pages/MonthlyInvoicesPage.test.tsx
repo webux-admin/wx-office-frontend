@@ -1,0 +1,516 @@
+// @vitest-environment jsdom
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { AuthContext, type AuthState } from '../auth/authContext'
+import {
+  DELIVERY_NOTE_PREVIEW,
+  HUBER,
+  KELLER,
+  MUSTER,
+  SUBSCRIPTION_PREVIEW,
+  TIME_PART,
+  WEBSITE,
+} from '../lib/monthlyInvoicesTesting'
+import type {
+  DeliveryNoteBillingResult,
+  SubscriptionRunResult,
+  TimeBillingRunResult,
+} from '../lib/types'
+import { MonthlyInvoicesPage } from './MonthlyInvoicesPage'
+
+// React refuses to run act() without this flag; jsdom has no bundler that would set it.
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+const ALL_RIGHTS = [
+  'SUBSCRIPTION_READ',
+  'SUBSCRIPTION_RUN',
+  'INVOICE_READ',
+  'INVOICE_WRITE',
+  'TIME_BILL',
+]
+const ALL_MODULES = ['SUBSCRIPTION', 'TIMETRACKING', 'CONTRACT', 'PROJECT']
+
+const SUBSCRIPTION_RESULT: SubscriptionRunResult = {
+  runId: 1,
+  month: '2026-11',
+  created: [
+    {
+      contractId: 5,
+      contractNumber: 'V-00007',
+      customerName: 'Bäckerei Huber AG',
+      documentId: 900,
+      versionNo: 1,
+      lineCount: 1,
+      currency: 'CHF',
+      totalGross: 162.15,
+      newDraft: true,
+    },
+    {
+      contractId: 6,
+      contractNumber: 'V-00008',
+      customerName: 'Muster AG',
+      documentId: 902,
+      versionNo: 1,
+      lineCount: 1,
+      currency: 'CHF',
+      totalGross: 108.1,
+      newDraft: true,
+    },
+  ],
+  skipped: [],
+  failed: [],
+  notices: [],
+}
+
+const DELIVERY_RESULT: DeliveryNoteBillingResult = {
+  written: [
+    {
+      deliveryNoteId: 42,
+      deliveryNoteNumber: 'LS-00042',
+      partnerId: HUBER,
+      documentId: 901,
+      newDraft: true,
+      lineCount: 1,
+      currency: 'EUR',
+      totalGross: 86.48,
+    },
+    {
+      deliveryNoteId: 43,
+      deliveryNoteNumber: 'LS-00043',
+      partnerId: KELLER,
+      documentId: 903,
+      newDraft: true,
+      lineCount: 1,
+      currency: 'CHF',
+      totalGross: 216.2,
+    },
+    {
+      deliveryNoteId: 44,
+      deliveryNoteNumber: 'LS-00044',
+      partnerId: KELLER,
+      documentId: 903,
+      newDraft: false,
+      lineCount: 1,
+      currency: 'CHF',
+      totalGross: 270.25,
+    },
+  ],
+  skipped: [],
+  failed: [],
+}
+
+/** The time of Huber breaks, the time of Muster goes under his contract. */
+const TIME_RESULT: TimeBillingRunResult = {
+  created: [
+    {
+      partnerId: MUSTER,
+      projectId: null,
+      documentId: 902,
+      newDraft: false,
+      lines: 1,
+      entries: 1,
+      skipped: 0,
+      totalNet: 400,
+      currency: 'CHF',
+    },
+  ],
+  skipped: [],
+  failed: [
+    {
+      partnerId: HUBER,
+      projectId: WEBSITE,
+      message: 'Das Abrechnen ist fehlgeschlagen; die Einträge bleiben offen.',
+    },
+  ],
+}
+
+const TIME_RETRIED: TimeBillingRunResult = {
+  created: [
+    {
+      partnerId: HUBER,
+      projectId: WEBSITE,
+      documentId: 900,
+      newDraft: false,
+      lines: 2,
+      entries: 2,
+      skipped: 0,
+      totalNet: 262.5,
+      currency: 'CHF',
+    },
+  ],
+  skipped: [],
+  failed: [],
+}
+
+function session(permissions: string[], modules = ALL_MODULES): AuthState {
+  return {
+    user: {
+      userId: 1,
+      username: 'anna',
+      activeTenantId: 1,
+      superuser: false,
+      tenants: [{ id: 1, code: 'WX', name: 'Webux', isDefault: true, modules }],
+      permissions,
+    },
+    loading: false,
+    signIn: () => Promise.reject(new Error('nicht gebraucht')),
+    completeSecondFactor: () => Promise.reject(new Error('nicht gebraucht')),
+    sendSecondFactorCode: () => Promise.resolve(),
+    adoptSession: () => {},
+    signOut: () => Promise.resolve(),
+    switchTenant: () => Promise.resolve(),
+    refresh: () => Promise.resolve(),
+    can: (permission: string) => permissions.includes(permission),
+  }
+}
+
+let container: HTMLDivElement
+let root: Root
+/** Every request, with its method, address and body. */
+let requests: { method: string; url: string; body: unknown }[]
+let timeRuns: number
+
+function json(body: unknown, status = 200) {
+  return Promise.resolve(
+    new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }),
+  )
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date(2026, 11, 1, 9, 0))
+  requests = []
+  timeRuns = 0
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+    const method = init?.method ?? 'GET'
+    const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : null
+    requests.push({ method, url, body })
+    if (url.includes('/subscription-runs/preview')) return json(SUBSCRIPTION_PREVIEW)
+    if (url.includes('/delivery-note-billing/preview')) return json(DELIVERY_NOTE_PREVIEW)
+    if (url.includes('/billing/worklist')) return json(TIME_PART.worklist)
+    if (url.endsWith('/billing/batch/preview')) return json(TIME_PART.lines)
+    if (method === 'POST' && url.endsWith('/subscription-runs')) return json(SUBSCRIPTION_RESULT)
+    if (method === 'POST' && url.endsWith('/delivery-note-billing')) return json(DELIVERY_RESULT)
+    if (method === 'POST' && url.endsWith('/billing/batch')) {
+      timeRuns += 1
+      return json(timeRuns === 1 ? TIME_RESULT : TIME_RETRIED)
+    }
+    return json({ detail: 'unbekannt' }, 404)
+  })
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+})
+
+afterEach(() => {
+  act(() => root.unmount())
+  container.remove()
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
+
+async function settle() {
+  for (let round = 0; round < 6; round += 1) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+  }
+}
+
+async function render(permissions = ALL_RIGHTS, modules = ALL_MODULES) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  await act(async () => {
+    root.render(
+      <MemoryRouter initialEntries={['/monatsrechnungen']}>
+        <AuthContext.Provider value={session(permissions, modules)}>
+          <QueryClientProvider client={client}>
+            <Routes>
+              <Route path="/monatsrechnungen" element={<MonthlyInvoicesPage />} />
+            </Routes>
+          </QueryClientProvider>
+        </AuthContext.Provider>
+      </MemoryRouter>,
+    )
+  })
+  await settle()
+}
+
+const text = () => document.body.textContent ?? ''
+const rows = () => [...container.querySelectorAll('tbody tr')] as HTMLElement[]
+const rowOf = (name: string) => {
+  const found = rows().find((row) => row.textContent?.includes(name))
+  if (found === undefined) throw new Error(`no row ${name}`)
+  return found
+}
+
+function fieldLabelled(label: string): HTMLInputElement {
+  const caption = [...container.querySelectorAll('label')].find(
+    (entry) => entry.textContent?.trim() === label,
+  )
+  const field = document.getElementById(caption?.htmlFor ?? '')
+  if (!(field instanceof HTMLInputElement)) throw new Error(`no field ${label}`)
+  return field
+}
+
+function buttonNamed(name: string): HTMLButtonElement {
+  const found = [...document.querySelectorAll('button')].find(
+    (entry) => entry.textContent?.trim() === name,
+  )
+  if (found === undefined) throw new Error(`no button ${name}`)
+  return found
+}
+
+async function clickOn(element: HTMLElement) {
+  await act(async () => {
+    element.click()
+  })
+  await settle()
+}
+
+const writes = () => requests.filter((request) => request.method === 'POST' && !request.url.endsWith('/preview'))
+
+/** Ticks the run and confirms it. */
+async function runTheMonth() {
+  await clickOn(buttonNamed('Entwürfe schreiben (3)'))
+  const dialog = document.querySelector('[role="dialog"]')
+  const confirm = [...(dialog?.querySelectorAll('button') ?? [])].find(
+    (button) => button.textContent?.trim() === 'Entwürfe schreiben',
+  )
+  if (confirm === undefined) throw new Error('no confirm button')
+  await clickOn(confirm)
+}
+
+describe('MonthlyInvoicesPage', () => {
+  /** The month before, its last day and today, and the three previews asked for that month. */
+  it('monthlyInvoicesPageOpensWithItsDefaultsTest', async () => {
+    await render()
+
+    expect(fieldLabelled('Abrechnungsmonat').value).toBe('2026-11')
+    expect(fieldLabelled('Stichtag').value).toBe('2026-11-30')
+    expect(fieldLabelled('Rechnungsdatum').value).toBe('2026-12-01')
+    expect(fieldLabelled('Lieferscheine ab').value).toBe('2025-12-01')
+    expect(requests.map((request) => request.url)).toEqual(
+      expect.arrayContaining([
+        '/api/tenants/1/subscription-runs/preview?month=2026-11&collect=true',
+        '/api/tenants/1/delivery-note-billing/preview?month=2026-11&until=2026-11-30&from=2025-12-01',
+        '/api/tenants/1/time-tracking/billing/worklist?until=2026-11-30',
+      ]),
+    )
+  })
+
+  /** Three customers, one row each: contract, Lieferscheine and time side by side, with a sum. */
+  it('monthlyInvoicesPageMergesThePreviewsTest', async () => {
+    await render()
+
+    expect(rows().map((row) => row.querySelector('td:nth-child(3)')?.textContent)).toEqual([
+      'Bäckerei Huber AG',
+      'Keller GmbH',
+      'Muster AG',
+    ])
+    const huber = rowOf('Bäckerei Huber AG').textContent ?? ''
+    expect(huber).toContain('1 Vertrag')
+    expect(huber).toContain('150.00 CHF')
+    expect(huber).toContain('1 Lieferschein')
+    expect(huber).toContain('80.00 EUR')
+    expect(huber).toContain('1:15 Std.')
+    expect(huber).toContain('davon 0:30 im Vertrag')
+    expect(huber).toContain('262.50 CHF')
+    expect(huber).toContain('2 Rechnungen: CHF und EUR')
+    const keller = rowOf('Keller GmbH').textContent ?? ''
+    expect(keller).toContain('2 Lieferscheine')
+    expect(keller).toContain('250.00 CHF')
+    expect(rowOf('Muster AG').textContent).toContain('400.00 CHF')
+  })
+
+  /** Opened, a row shows the included time of the contract and each Lieferschein. */
+  it('monthlyInvoicesPageShowsTheDetailsTest', async () => {
+    await render()
+
+    const opener = rowOf('Bäckerei Huber AG').querySelector('button[aria-expanded]')
+    if (!(opener instanceof HTMLButtonElement)) throw new Error('no opener')
+    await clickOn(opener)
+
+    expect(text()).toContain('0:30 von 0:30 Support im Vertrag V-00007 enthalten, 0:45 verrechnet')
+    expect(text()).toContain('LS-00042 vom 07.11.2026')
+    expect(text()).toContain('Projekt P-00012 Website')
+  })
+
+  /** A customer not ticked appears in no run; the parts run in order. */
+  it('monthlyInvoicesPageLeavesOutACustomerNotTickedTest', async () => {
+    await render()
+
+    const tick = rowOf('Bäckerei Huber AG').querySelector('input[type="checkbox"]')
+    if (!(tick instanceof HTMLInputElement)) throw new Error('no tick')
+    await clickOn(tick)
+    await clickOn(buttonNamed('Entwürfe schreiben (2)'))
+    const dialog = document.querySelector('[role="dialog"]')
+    const confirm = [...(dialog?.querySelectorAll('button') ?? [])].find(
+      (button) => button.textContent?.trim() === 'Entwürfe schreiben',
+    )
+    if (confirm === undefined) throw new Error('no confirm button')
+    await clickOn(confirm)
+
+    expect(writes().map((write) => write.url)).toEqual([
+      '/api/tenants/1/subscription-runs',
+      '/api/tenants/1/delivery-note-billing',
+      '/api/tenants/1/time-tracking/billing/batch',
+    ])
+    expect(writes()[0].body).toEqual({
+      month: '2026-11',
+      collect: true,
+      partnerIds: [MUSTER],
+      invoiceDate: '2026-12-01',
+    })
+    expect(writes()[1].body).toEqual({
+      month: '2026-11',
+      until: '2026-11-30',
+      from: '2025-12-01',
+      partnerIds: [KELLER],
+      deliveryNoteIds: [43, 44],
+      invoiceDate: '2026-12-01',
+    })
+    expect(writes()[2].body).toEqual({
+      until: '2026-11-30',
+      collectMonth: '2026-11',
+      targets: [{ partnerId: MUSTER, projectId: null }],
+      invoiceDate: '2026-12-01',
+    })
+  })
+
+  /** Only the subscription run: no time and no Lieferscheine, in the preview or in the run. */
+  it('monthlyInvoicesPageWithTheSubscriptionRunOnlyTest', async () => {
+    await render(['SUBSCRIPTION_READ', 'SUBSCRIPTION_RUN'])
+
+    expect(requests.map((request) => request.url)).toEqual([
+      '/api/tenants/1/subscription-runs/preview?month=2026-11&collect=true',
+    ])
+    expect(container.querySelector('thead')?.textContent).not.toContain('Zeiten')
+    expect(container.querySelector('thead')?.textContent).not.toContain('Lieferscheine')
+    expect(text()).toContain('Die Zeiten fehlen: dazu fehlen die Rechte TIME_BILL und INVOICE_WRITE.')
+    expect(() => fieldLabelled('Lieferscheine ab')).toThrow()
+
+    await clickOn(buttonNamed('Entwürfe schreiben (2)'))
+    const dialog = document.querySelector('[role="dialog"]')
+    const confirm = [...(dialog?.querySelectorAll('button') ?? [])].find(
+      (button) => button.textContent?.trim() === 'Entwürfe schreiben',
+    )
+    if (confirm === undefined) throw new Error('no confirm button')
+    await clickOn(confirm)
+
+    expect(writes().map((write) => write.url)).toEqual(['/api/tenants/1/subscription-runs'])
+  })
+
+  /** Only the time: no subscription asked, and the screen says why. */
+  it('monthlyInvoicesPageWithTimeBillingOnlyTest', async () => {
+    await render(['TIME_BILL', 'INVOICE_WRITE'])
+
+    expect(requests.some((request) => request.url.includes('subscription-runs'))).toBe(false)
+    expect(requests.some((request) => request.url.includes('delivery-note-billing'))).toBe(false)
+    expect(container.querySelector('thead')?.textContent).not.toContain('Abo')
+    expect(text()).toContain('Das Abo fehlt: dazu fehlen die Rechte SUBSCRIPTION_READ und SUBSCRIPTION_RUN.')
+    expect(rows()).toHaveLength(2)
+  })
+
+  /** The module of the subscription run is off: its part is missing, and the sentence says so. */
+  it('monthlyInvoicesPageWithTheSubscriptionModuleOffTest', async () => {
+    await render(ALL_RIGHTS, ['TIMETRACKING'])
+
+    expect(text()).toContain('Das Abo fehlt: Abo-Lauf ist für diesen Mandanten nicht eingeschaltet.')
+    expect(requests.some((request) => request.url.includes('subscription-runs'))).toBe(false)
+  })
+
+  /** Without any part the screen says what is missing and asks nothing. */
+  it('monthlyInvoicesPageWithoutAnyPartTest', async () => {
+    await render(['INVOICE_READ'], [])
+
+    expect(text()).toContain('Keine Monatsrechnungen')
+    expect(text()).toContain('Die Lieferscheine fehlen: dazu fehlt das Recht INVOICE_WRITE.')
+    expect(requests).toEqual([])
+  })
+
+  /**
+   * The time of Huber breaks after his contract and Lieferschein are written: his row stands
+   * under «Fehlgeschlagen», says what is in the draft, and runs only the time again.
+   */
+  it('monthlyInvoicesPageRunsAgainOnlyThePartThatFailedTest', async () => {
+    await render()
+
+    await runTheMonth()
+
+    expect(text()).toContain('2 Kunden mit Entwurf, 0 übersprungen, 1 fehlgeschlagen.')
+    const failed = [...document.querySelectorAll('section')].find((section) =>
+      section.querySelector('h3')?.textContent?.startsWith('Fehlgeschlagen'),
+    )
+    expect(failed?.textContent).toContain('Bäckerei Huber AG')
+    expect(failed?.textContent).toContain('Abo und Lieferscheine stehen schon im Entwurf.')
+    expect(failed?.textContent).toContain(
+      'Zeiten fehlgeschlagen: Projekt P-00012 Website: Das Abrechnen ist fehlgeschlagen; die Einträge bleiben offen.',
+    )
+    const draftLinks = [...document.querySelectorAll('a')]
+      .map((link) => link.getAttribute('href'))
+      .filter((href) => href?.startsWith('/rechnungen/'))
+    expect(draftLinks).toEqual(expect.arrayContaining(['/rechnungen/900', '/rechnungen/901', '/rechnungen/903']))
+    const before = writes().length
+
+    const again = [...document.querySelectorAll('button')].find((button) =>
+      button.textContent?.startsWith('Zeiten erneut abrechnen'),
+    )
+    if (again === undefined) throw new Error('no retry button')
+    await clickOn(again)
+
+    expect(writes().slice(before)).toEqual([
+      {
+        method: 'POST',
+        url: '/api/tenants/1/time-tracking/billing/batch',
+        body: {
+          until: '2026-11-30',
+          collectMonth: '2026-11',
+          targets: [{ partnerId: HUBER, projectId: WEBSITE }],
+          invoiceDate: '2026-12-01',
+        },
+      },
+    ])
+    expect(text()).toContain('3 Kunden mit Entwurf, 0 übersprungen, 0 fehlgeschlagen.')
+  })
+
+  /** A Lieferschein taken off in the opened row goes neither into the sum nor into the run. */
+  it('monthlyInvoicesPageTakesOffALieferscheinTest', async () => {
+    await render()
+
+    const opener = rowOf('Keller GmbH').querySelector('button[aria-expanded]')
+    if (!(opener instanceof HTMLButtonElement)) throw new Error('no opener')
+    await clickOn(opener)
+    const caption = [...container.querySelectorAll('label')].find((label) =>
+      label.textContent?.startsWith('LS-00044'),
+    )
+    const tick = document.getElementById(caption?.htmlFor ?? '')
+    if (!(tick instanceof HTMLInputElement)) throw new Error('no tick of LS-00044')
+    await clickOn(tick)
+
+    expect(rowOf('Keller GmbH').textContent).toContain('200.00 CHF')
+    await runTheMonth()
+    const delivery = writes().find((write) => write.url.endsWith('/delivery-note-billing'))
+    expect((delivery?.body as { deliveryNoteIds: number[] }).deliveryNoteIds).toEqual([42, 43])
+  })
+
+  /** Another month asks anew, with its last day as the cut-off; the invoice date stays. */
+  it('monthlyInvoicesPageAsksForAnotherMonthTest', async () => {
+    await render()
+
+    await act(async () => {
+      const field = fieldLabelled('Abrechnungsmonat')
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(field, '2026-10')
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await settle()
+
+    expect(fieldLabelled('Stichtag').value).toBe('2026-10-31')
+    expect(fieldLabelled('Rechnungsdatum').value).toBe('2026-12-01')
+    expect(requests.map((request) => request.url)).toContain(
+      '/api/tenants/1/time-tracking/billing/worklist?until=2026-10-31',
+    )
+  })
+})

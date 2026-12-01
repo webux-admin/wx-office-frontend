@@ -5758,6 +5758,24 @@ export type SubscriptionNotice = {
   message: string
 }
 
+/**
+ * What starts a run (`SubscriptionRunRequest`). The month alone is the run as it always was: a
+ * draft per contract, for every customer.
+ */
+export type SubscriptionRunRequest = {
+  /** The billing month, `yyyy-MM`. */
+  month: string
+  /** Whether each contract goes into the collecting draft of its customer (backend ADR-0173). */
+  collect?: boolean
+  /** The customers to bill, at most 1'000; absent or empty for every customer. */
+  partnerIds?: number[]
+  /**
+   * The date of every draft the run writes, `yyyy-mm-dd`; absent for today. A collecting draft
+   * that is there keeps its own (backend ADR-0178).
+   */
+  invoiceDate?: string
+}
+
 /** What a run did, in three lists and the notices (`SubscriptionRunResultDto`). */
 export type SubscriptionRunResult = {
   runId: number
@@ -6424,6 +6442,11 @@ export type TimeBillingRunRequest = {
    * absent for a new draft per row, as the worklist sends it (backend ADR-0174).
    */
   collectMonth?: string | null
+  /**
+   * The date of a draft the run writes, `yyyy-mm-dd`; absent for today. A collecting draft that is
+   * there keeps its own, and the preview does not read it (backend ADR-0178).
+   */
+  invoiceDate?: string | null
 }
 
 /** What a billing run would write for one row (`BillingRunPreviewLineDto`). */
@@ -6461,6 +6484,13 @@ export type TimeBillingRunPreviewLine = {
    * customer before it; empty for none (backend ADR-0176).
    */
   includedTime: TimeIncludedTimeUse[]
+  /**
+   * The minutes the draft would charge for the entries on it, each rounded up to the increment,
+   * beyond what contracts include (backend ADR-0178).
+   */
+  billedMinutes: number
+  /** The minutes of those entries contracts include, at 0.00. */
+  includedMinutes: number
 }
 
 /** A draft a billing run wrote, or wrote into (`BillingRunResultDto.Created`). */
@@ -6555,6 +6585,10 @@ export type DeliveryNoteBillingPreview = {
   lines: DeliveryNoteBillingPreviewLine[]
   /** The customers that could not be read, each with the reason; the others are shown all the same. */
   failed: DeliveryNoteBillingPreviewFailure[]
+  /** The first delivery date looked at; absent for no lower bound (backend ADR-0178). */
+  from?: string | null
+  /** How many Lieferscheine before `from` may still have something open; not looked at, 0 without. */
+  olderCount: number
 }
 
 /** What the run over the Lieferscheine sends (`DeliveryNoteBillingRequest`). */
@@ -6566,6 +6600,10 @@ export type DeliveryNoteBillingRequest = {
   partnerIds?: number[]
   /** Only these; absent or empty for every open one. They narrow the run, never widen it. */
   deliveryNoteIds?: number[]
+  /** The first delivery date that counts, `yyyy-mm-dd`; absent for no lower bound (backend ADR-0178). */
+  from?: string | null
+  /** The date of a new collecting draft, `yyyy-mm-dd`; absent for today. One that is there keeps its own. */
+  invoiceDate?: string | null
 }
 
 /** A Lieferschein written as a section (`DeliveryNoteBillingResultDto.WrittenDto`). */

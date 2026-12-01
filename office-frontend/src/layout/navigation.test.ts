@@ -55,6 +55,7 @@ import {
 } from '../lib/timetracking'
 import { TIME_BILLING_PATH } from '../lib/timeBilling'
 import { TIME_EVALUATION_PATH } from '../lib/timeEvaluation'
+import { MONTHLY_INVOICES_PATH } from '../lib/monthlyInvoices'
 
 /** Every screen the menu links to, across all groups. */
 function allEntries(): NavEntry[] {
@@ -169,6 +170,28 @@ describe('NAV_GROUPS', () => {
 
     expect(entries.map((entry) => entry.href)).not.toContain(PROJECT_PATH)
     expect(entries.map((entry) => entry.href)).toContain('/kunden')
+  })
+
+  /**
+   * «Monatsrechnungen» stands with any of its three parts — each with all its rights and, where
+   * it has one, its module — and is gone with none (#151, ADR-0098).
+   */
+  it('visibleNavGroupsShowTheMonthlyInvoicesWithAnyPartTest', () => {
+    const shown = (rights: string[], modules: string[]) =>
+      visibleNavGroups(
+        (permission) => rights.includes(permission),
+        (module) => modules.includes(module),
+      )
+        .flatMap((group) => flattenNav(group.entries))
+        .some((entry) => entry.href === MONTHLY_INVOICES_PATH)
+
+    expect(shown(['SUBSCRIPTION_READ', 'SUBSCRIPTION_RUN'], ['SUBSCRIPTION'])).toBe(true)
+    expect(shown(['TIME_BILL', 'INVOICE_WRITE'], ['TIMETRACKING'])).toBe(true)
+    expect(shown(['INVOICE_READ', 'INVOICE_WRITE'], [])).toBe(true)
+    expect(shown(['SUBSCRIPTION_READ', 'SUBSCRIPTION_RUN'], ['TIMETRACKING'])).toBe(false)
+    expect(shown(['TIME_BILL', 'INVOICE_WRITE'], ['SUBSCRIPTION'])).toBe(false)
+    expect(shown(['SUBSCRIPTION_RUN', 'INVOICE_READ'], ['SUBSCRIPTION', 'TIMETRACKING'])).toBe(false)
+    expect(shown([], [])).toBe(false)
   })
 
   /** Everybody records their own time: TIME_TRACK, under the switch of the time tracking. */

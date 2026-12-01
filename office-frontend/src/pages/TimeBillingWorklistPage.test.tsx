@@ -92,6 +92,8 @@ const RUN_PREVIEW: TimeBillingRunPreviewLine[] = [
         billedMinutes: 0,
       },
     ],
+    billedMinutes: 540,
+    includedMinutes: 30,
   },
   {
     partnerId: 11,
@@ -103,6 +105,8 @@ const RUN_PREVIEW: TimeBillingRunPreviewLine[] = [
     newDraft: false,
     notices: [],
     includedTime: [],
+    billedMinutes: 0,
+    includedMinutes: 0,
   },
 ]
 

@@ -15,6 +15,7 @@ import {
   ListOrdered,
   Blocks,
   BookmarkCheck,
+  CalendarCheck,
   BookOpen,
   Boxes,
   Building2,
@@ -122,6 +123,12 @@ import {
   TIMETRACKING_SETTINGS_PATH,
 } from '../lib/timetracking'
 import { TIME_BILLING_PATH } from '../lib/timeBilling'
+import {
+  MONTHLY_INVOICES_PATH,
+  MONTHLY_INVOICE_PARTS,
+  MONTHLY_INVOICE_PART_ACCESS,
+  type MonthlyInvoicePartAccess,
+} from '../lib/monthlyInvoices'
 import { TIME_EVALUATION_PATH } from '../lib/timeEvaluation'
 import { salesDocumentFor } from '../lib/salesDocument'
 import type { DocumentCategory } from '../lib/types'
@@ -159,6 +166,12 @@ export type NavEntry = {
   permission?: string
   /** Set where the entry belongs to a module the tenant may have switched off. */
   module?: NavModule
+  /**
+   * Set where the screen serves several modules and shows whatever part of it the session may
+   * use: the entry stands when at least one way holds — all its rights, and its module where it
+   * names one. Used instead of `permission` and `module`, never beside them (frontend ADR-0098).
+   */
+  anyOf?: readonly MonthlyInvoicePartAccess[]
   /**
    * Set where the entry carries a number beside its label.
    *
@@ -500,6 +513,16 @@ export const NAV_GROUPS: NavGroup[] = [
         module: SUBSCRIPTION_MODULE,
         // Open notices of billed periods: they wait for an acknowledgement, not for a run.
         counter: 'SUBSCRIPTION_NOTICES',
+      },
+      // Last, after the runs it brings together: the subscription run, the Lieferscheine and the
+      // time of a month go into one draft per customer (#151). No permission and no module of its
+      // own — it stands with any of its three parts, each with its own rights and switch, and
+      // the screen says which part is missing and why (frontend ADR-0098).
+      {
+        label: 'Monatsrechnungen',
+        icon: CalendarCheck,
+        href: MONTHLY_INVOICES_PATH,
+        anyOf: MONTHLY_INVOICE_PARTS.map((part) => MONTHLY_INVOICE_PART_ACCESS[part]),
       },
     ],
   },
@@ -1049,7 +1072,13 @@ export function visibleNavGroups(
   // Both have to hold: the entry is not superuser-only, or this session is one. Folders carry
   // no such flag — nothing behind a folder belongs to the installation rather than a tenant.
   const mayOpen = (entry: NavEntry) =>
-    (entry.superuser !== true || superuser) && (!entry.permission || can(entry.permission))
+    (entry.superuser !== true || superuser) &&
+    (!entry.permission || can(entry.permission)) &&
+    (entry.anyOf === undefined ||
+      entry.anyOf.some(
+        (way) =>
+          (way.module === undefined || runs(way.module)) && way.permissions.every(can),
+      ))
   const allowed = (node: NavNode): NavNode | null => {
     if (node.module !== undefined && !runs(node.module)) return null
     if (!isFolder(node)) return mayOpen(node) ? node : null

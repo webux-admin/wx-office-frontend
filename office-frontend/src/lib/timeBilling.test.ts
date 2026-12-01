@@ -863,6 +863,8 @@ describe('billing run (#140)', () => {
       newDraft: true,
       notices: [],
       includedTime: [],
+      billedMinutes: 180,
+      includedMinutes: 0,
     }
     expect(billingRunActionText([line, { ...line, refusal: 'nein' }])).toBe('1 Rechnungsentwurf erstellen')
     expect(billingRunActionText([line, line])).toBe('2 Rechnungsentwürfe erstellen')
