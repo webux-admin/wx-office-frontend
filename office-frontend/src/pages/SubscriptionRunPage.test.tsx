@@ -127,6 +127,7 @@ beforeEach(() => {
         invoiceText: 'Vertrag V-00007, Version 2',
         currency: 'CHF',
         total: 1300,
+        totalNet: 1300,
         lines: [
           {
             positionKey: 'a',
@@ -182,6 +183,7 @@ beforeEach(() => {
         versionNo: null,
         currency: null,
         total: 0,
+        totalNet: 0,
         lines: [],
         skipped: [
           {

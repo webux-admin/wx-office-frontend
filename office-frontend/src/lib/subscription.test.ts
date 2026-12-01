@@ -59,6 +59,7 @@ function contractPlan(lines: SubscriptionPlannedLine[]): SubscriptionContractPla
     invoiceText: 'Vertrag V-00007, Version 1',
     currency: 'CHF',
     total: 1200,
+    totalNet: 1200,
     lines,
     skipped: [],
     notices: [],
@@ -170,7 +171,10 @@ describe('subscription', () => {
 
   /** A rate change no longer skips a period; it splits it (backend ADR-0150). */
   it('skipReasonLabelsCoverTheCatalogueTest', () => {
-    expect(Object.keys(SKIP_REASON_LABELS)).toHaveLength(8)
+    // The eight of the subscription run and, collecting, a contract waiting for a rate
+    // (backend ADR-0178).
+    expect(Object.keys(SKIP_REASON_LABELS)).toHaveLength(9)
+    expect(SKIP_REASON_LABELS.NEEDS_EXCHANGE_RATE).toBe('Kurs fehlt')
     expect(SKIP_REASON_LABELS.SPLIT_NOT_POSSIBLE).toBe('Teilung nicht möglich')
     expect(Object.keys(SKIP_REASON_LABELS)).not.toContain('VAT_RATE_CHANGES')
   })

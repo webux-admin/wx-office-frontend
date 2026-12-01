@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { useAuth } from '../auth/useAuth'
 import { api } from '../lib/api'
+import { monthlyInvoicesKey } from '../lib/monthlyInvoices'
 import { formatDurationShort } from '../lib/duration'
 import { formatDate } from '../lib/format'
 import { billingReleaseUrl, releasedText, timeBillingKey } from '../lib/timeBilling'
@@ -41,6 +42,7 @@ export function useReleaseFromDraft(
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: timeEntriesKey(tenantId) })
     void queryClient.invalidateQueries({ queryKey: timeBillingKey(tenantId) })
+    void queryClient.invalidateQueries({ queryKey: monthlyInvoicesKey(tenantId) })
   }
 
   const release = useMutation({

@@ -9,10 +9,11 @@ import {
   MONTHLY_INVOICE_PART_LABELS,
   draftsOf,
   failedHintText,
-  failedParts,
   outcomeLists,
   outcomeText,
+  rateReadyText,
   retryLabel,
+  retryableParts,
   type CustomerOutcome,
   type MonthlyInvoicePart,
   type MonthlyRunOutcome,
@@ -24,13 +25,15 @@ import { invoicePathOf } from '../../lib/timeBilling'
  * What the run did, per customer and with all three parts together, in three lists: the
  * customers with a draft written, the customers only skipped, and the customers a part failed
  * for — with the sentence of the backend, what is in the draft already, and a button that runs
- * only the part that failed (#151, frontend ADR-0098).
+ * only the part that failed (#151, frontend ADR-0098). A subscription that waited for a
+ * collecting draft with a rate gets the same button once another part has written that draft.
  *
  * <p>No amount: what a run answers about a draft is a running total, gross from the subscription
- * and the Lieferscheine but net from the time. The draft says what it holds.
+ * and the Lieferscheine but net from the time. The draft says what it holds. The screen announces
+ * the sentence over the lists itself, so a retry is not read out as the whole lists again.
  *
  * @param outcome what the run did, per customer
- * @param month the billing month, for the title
+ * @param month the billing month of the run, for the title
  * @param retrying the customer and part being run again, while that runs
  * @param onRetry runs one part again for one customer
  */
@@ -48,21 +51,25 @@ export function RunOutcome({
   const lists = outcomeLists(outcome)
   return (
     <Panel title={`Ergebnis ${monthLabel(month)}`}>
-      <div className="grid gap-4" aria-live="polite">
+      <div className="grid gap-4">
         <p className="flex items-center gap-2 text-body">
-          <Check size={15} className="text-accent-text" aria-hidden />
+          {lists.written.length > 0 && <Check size={15} className="text-accent-text" aria-hidden />}
           {outcomeText(lists)}
         </p>
 
         <OutcomeSection title="Entwürfe geschrieben" count={lists.written.length}>
           {lists.written.map((customer) => (
-            <CustomerRow key={customerKey(customer)} customer={customer} />
+            <CustomerRow key={customerKey(customer)} customer={customer}>
+              <RetryButtons customer={customer} retrying={retrying} onRetry={onRetry} />
+            </CustomerRow>
           ))}
         </OutcomeSection>
 
         <OutcomeSection title="Übersprungen" count={lists.skipped.length}>
           {lists.skipped.map((customer) => (
-            <CustomerRow key={customerKey(customer)} customer={customer} />
+            <CustomerRow key={customerKey(customer)} customer={customer}>
+              <RetryButtons customer={customer} retrying={retrying} onRetry={onRetry} />
+            </CustomerRow>
           ))}
         </OutcomeSection>
 
@@ -70,27 +77,50 @@ export function RunOutcome({
           {lists.failed.map((customer) => (
             <CustomerRow key={customerKey(customer)} customer={customer}>
               <p className="text-small text-text-secondary">{failedHintText(customer)}</p>
-              {customer.partnerId !== null && (
-                <span className="flex flex-wrap gap-2">
-                  {failedParts(customer).map((part) => (
-                    <Button
-                      key={part}
-                      variant="secondary"
-                      busy={retrying?.partnerId === customer.partnerId && retrying.part === part}
-                      disabled={retrying !== null}
-                      onClick={() => onRetry(customer.partnerId ?? 0, part)}
-                    >
-                      {retryLabel(part)}
-                      <span className="sr-only"> für {customer.customerName}</span>
-                    </Button>
-                  ))}
-                </span>
-              )}
+              <RetryButtons customer={customer} retrying={retrying} onRetry={onRetry} />
             </CustomerRow>
           ))}
         </OutcomeSection>
       </div>
     </Panel>
+  )
+}
+
+/**
+ * «… erneut abrechnen» for each part that can go again for the customer, with the sentence that
+ * says why where the subscription waited for a rate.
+ */
+function RetryButtons({
+  customer,
+  retrying,
+  onRetry,
+}: {
+  customer: CustomerOutcome
+  retrying: { partnerId: number; part: MonthlyInvoicePart } | null
+  onRetry: (partnerId: number, part: MonthlyInvoicePart) => void
+}) {
+  const partnerId = customer.partnerId
+  const parts = retryableParts(customer)
+  if (partnerId === null || parts.length === 0) return null
+  const ready = rateReadyText(customer)
+  return (
+    <>
+      {ready !== null && <p className="text-small text-text-secondary">{ready}</p>}
+      <span className="flex flex-wrap gap-2">
+        {parts.map((part) => (
+          <Button
+            key={part}
+            variant="secondary"
+            busy={retrying?.partnerId === partnerId && retrying.part === part}
+            disabled={retrying !== null}
+            onClick={() => onRetry(partnerId, part)}
+          >
+            {retryLabel(part)}
+            <span className="sr-only"> für {customer.customerName}</span>
+          </Button>
+        ))}
+      </span>
+    </>
   )
 }
 
@@ -124,17 +154,17 @@ function CustomerRow({ customer, children }: { customer: CustomerOutcome; childr
             <Fragment key={part}>
               {done.written.length > 0 && (
                 <li>
-                  {MONTHLY_INVOICE_PART_LABELS[part]}: {done.written.join(', ')}
+                  {MONTHLY_INVOICE_PART_LABELS[part]}: {done.written.map((item) => item.text).join(', ')}
                 </li>
               )}
-              {done.skipped.map((message, index) => (
+              {done.skipped.map((item, index) => (
                 <li key={`skipped-${index}`}>
-                  {MONTHLY_INVOICE_PART_LABELS[part]} übersprungen: {message}
+                  {MONTHLY_INVOICE_PART_LABELS[part]} übersprungen: {item.text}
                 </li>
               ))}
-              {done.failed.map((message, index) => (
+              {done.failed.map((item, index) => (
                 <li key={`failed-${index}`} className="text-danger">
-                  {MONTHLY_INVOICE_PART_LABELS[part]} fehlgeschlagen: {message}
+                  {MONTHLY_INVOICE_PART_LABELS[part]} fehlgeschlagen: {item.text}
                 </li>
               ))}
             </Fragment>

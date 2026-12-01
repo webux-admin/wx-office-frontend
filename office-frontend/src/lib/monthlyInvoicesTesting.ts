@@ -38,6 +38,7 @@ export function contract(
     invoiceText: 'Vertrag V-00007, Version 1',
     currency: 'CHF',
     total: 150,
+    totalNet: 150,
     lines: [
       {
         positionKey: 'k-1',
@@ -73,6 +74,7 @@ export function subscriptionDraft(
     needsExchangeRate: false,
     lineCount: 1,
     total: 150,
+    totalNet: 150,
     contractIds: [5],
     notices: [],
     ...overrides,
@@ -96,6 +98,7 @@ export const SUBSCRIPTION_PREVIEW: SubscriptionPreview = {
       partnerId: MUSTER,
       customerName: 'Muster AG',
       total: 100,
+      totalNet: 100,
     }),
   ],
   drafts: [
@@ -104,6 +107,7 @@ export const SUBSCRIPTION_PREVIEW: SubscriptionPreview = {
       partnerId: MUSTER,
       customerName: 'Muster AG',
       total: 100,
+      totalNet: 100,
       contractIds: [6],
     }),
   ],

@@ -1,15 +1,17 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { UnauthorizedError } from './api'
 import {
   MAX_RUN_IDS,
   availableParts,
+  combineOutcomes,
   contractCountText,
   customerNotices,
   customerTotals,
-  customersOfRequest,
   defaultHead,
   deliveryNoteCountText,
   deliveryNoteOutcomes,
+  deliveryNotePieces,
   deliveryNotesFromOf,
   draftsOf,
   existingDraftIds,
@@ -19,6 +21,7 @@ import {
   fetchTimePart,
   headForMonth,
   includedText,
+  invoiceDateWarning,
   invoicesText,
   isBillable,
   lastDayOfMonth,
@@ -30,22 +33,32 @@ import {
   partMissingReason,
   periodCountText,
   previousMonth,
+  rateReadyText,
   requestsFor,
   retryLabel,
-  runDeliveryNotePart,
-  runSubscriptionPart,
-  runTimePart,
+  retryRequests,
+  retryableParts,
+  runPart,
+  runningText,
   skippedPeriodText,
+  subscriptionAmounts,
+  subscriptionNeedsRate,
   subscriptionOutcomes,
+  subscriptionPieces,
   timeHoursText,
   timeMinutes,
   timeOutcomes,
+  timePieces,
   timeTargetChunks,
   wholePartFailed,
   withPartOutcome,
+  type CustomerOutcome,
   type MonthlyCustomer,
   type MonthlyInvoiceHead,
+  type MonthlyInvoicePart,
   type MonthlyRunOutcome,
+  type OutcomeItem,
+  type PartOutcome,
 } from './monthlyInvoices'
 import {
   DELIVERY_NOTE_PREVIEW,
@@ -372,7 +385,10 @@ describe('sums and minutes', () => {
     expect(customerTotals(customers[0], NONE)).toEqual([{ currency: 'CHF', amount: 0.3 }])
   })
 
-  /** A Lieferschein taken off, a refused one and a draft without rate count for nothing. */
+  /**
+   * A Lieferschein taken off, a refused one and a draft without rate count for nothing in the
+   * sum; the contract waiting for a rate still makes the customer one to tick (backend ADR-0178).
+   */
   it('customerTotalsWithoutWhatIsNotWrittenTest', () => {
     const customers = mergePreviews({
       subscription: {
@@ -390,8 +406,34 @@ describe('sums and minutes', () => {
     })
 
     expect(customerTotals(customers[0], new Set([42]))).toEqual([])
-    expect(isBillable(customers[0], new Set([42]))).toBe(false)
-    expect(isBillable(customers[0], NONE)).toBe(true)
+    expect(subscriptionNeedsRate(customers[0])).toBe(true)
+    expect(isBillable(customers[0], new Set([42]))).toBe(true)
+  })
+
+  /** Nothing due at all: no tick. */
+  it('isBillableWithNothingDueTest', () => {
+    const customers = mergePreviews({
+      deliveryNotes: {
+        ...DELIVERY_NOTE_PREVIEW,
+        lines: [deliveryNote({ refusal: 'Kein Vorgänger der Rechnung.' })],
+      },
+    })
+
+    expect(isBillable(customers[0], NONE)).toBe(false)
+    expect(subscriptionNeedsRate(customers[0])).toBe(false)
+  })
+
+  /** A price including VAT counts without it: the preview splits it as the draft will. */
+  it('subscriptionAmountsWithoutVatTest', () => {
+    const customers = mergePreviews({
+      subscription: {
+        ...SUBSCRIPTION_PREVIEW,
+        contracts: [contract({ total: 108.1, totalNet: 100 })],
+        drafts: [subscriptionDraft({ total: 108.1, totalNet: 100 })],
+      },
+    })
+
+    expect(subscriptionAmounts(customers[0])).toEqual([{ currency: 'CHF', amount: 100 }])
   })
 
   it('timeMinutesTest', () => {
@@ -489,7 +531,10 @@ describe('customerNotices', () => {
 describe('monthlyRunRequests', () => {
   const ALL = new Set([HUBER, KELLER, MUSTER])
 
-  /** One request per part, each naming its customers, the invoice date in all three. */
+  /**
+   * One request per part, the invoice date in all three. Every customer with something due is
+   * ticked, so the subscription goes without a choice and covers the month.
+   */
   it('monthlyRunRequestsTest', () => {
     const requests = monthlyRunRequests(HEAD, month(), ALL, NONE, [
       'SUBSCRIPTION',
@@ -501,7 +546,6 @@ describe('monthlyRunRequests', () => {
       SUBSCRIPTION: {
         month: '2026-11',
         collect: true,
-        partnerIds: [HUBER, MUSTER],
         invoiceDate: '2026-12-01',
       },
       DELIVERY_NOTES: {
@@ -607,7 +651,7 @@ describe('outcomes', () => {
             contractId: 6,
             contractNumber: 'V-00008',
             customerName: 'Muster AG',
-            message: 'Ein Beleg in Fremdwährung braucht einen Kurs.',
+            message: 'Die Belegart steht nicht zur Verfügung.',
           },
         ],
         notices: [],
@@ -616,13 +660,54 @@ describe('outcomes', () => {
     )
 
     expect(outcomes.get(`id:${HUBER}`)?.outcome).toEqual({
-      written: ['Vertrag V-00007'],
+      written: [{ key: 'contract:5', text: 'Vertrag V-00007' }],
       skipped: [],
       failed: [],
       drafts: [{ documentId: 900, currency: 'CHF', newDraft: true }],
+      awaitingRate: [],
     })
-    expect(outcomes.get(`id:${MUSTER}`)?.outcome.failed).toEqual([
-      'Vertrag V-00008: Ein Beleg in Fremdwährung braucht einen Kurs.',
+    expect(texts(outcomes.get(`id:${MUSTER}`)?.outcome.failed)).toEqual([
+      'Vertrag V-00008: Die Belegart steht nicht zur Verfügung.',
+    ])
+  })
+
+  /** A contract skipped for want of a rate says so, with the currency it waits for. */
+  it('subscriptionOutcomesWaitingForARateTest', () => {
+    const customers = mergePreviews({
+      subscription: {
+        ...SUBSCRIPTION_PREVIEW,
+        contracts: [contract({ currency: 'EUR' })],
+        drafts: [subscriptionDraft({ currency: 'EUR', needsExchangeRate: true })],
+      },
+    })
+
+    const outcomes = subscriptionOutcomes(
+      {
+        runId: 1,
+        month: '2026-11',
+        created: [],
+        skipped: [
+          {
+            contractId: 5,
+            contractNumber: 'V-00007',
+            positionKey: 'k-1',
+            title: 'SLA Basic',
+            periodStart: '2026-11-01',
+            periodEnd: '2026-11-30',
+            reason: 'NEEDS_EXCHANGE_RATE',
+            message: 'Kein Sammelentwurf in EUR für diesen Monat.',
+          },
+        ],
+        failed: [],
+        notices: [],
+      },
+      customers,
+    )
+
+    const huber = outcomes.get(`id:${HUBER}`)?.outcome
+    expect(huber?.awaitingRate).toEqual(['EUR'])
+    expect(texts(huber?.skipped)).toEqual([
+      'V-00007 SLA Basic 01.11.2026 – 30.11.2026: Kurs fehlt. Kein Sammelentwurf in EUR für diesen Monat.',
     ])
   })
 
@@ -680,17 +765,23 @@ describe('outcomes', () => {
             totalGross: 270.25,
           },
         ],
-        skipped: [{ deliveryNoteId: 42, deliveryNoteNumber: 'LS-00042', partnerId: HUBER, message: 'Schon verrechnet.' }],
+        skipped: [
+          { deliveryNoteId: 42, deliveryNoteNumber: 'LS-00042', partnerId: HUBER, message: 'Schon verrechnet.' },
+        ],
         failed: [{ partnerId: null, message: 'Lieferschein 7 gibt es nicht' }],
       },
       month(),
     )
 
     const keller = outcomes.get(`id:${KELLER}`)?.outcome
-    expect(keller?.written).toEqual(['Lieferschein LS-00043', 'Lieferschein LS-00044'])
+    expect(texts(keller?.written)).toEqual(['Lieferschein LS-00043', 'Lieferschein LS-00044'])
     expect(keller?.drafts).toEqual([{ documentId: 903, currency: 'CHF', newDraft: true }])
-    expect(outcomes.get(`id:${HUBER}`)?.outcome.skipped).toEqual(['Schon verrechnet.'])
-    expect(outcomes.get('name:Ohne Kunde')?.outcome.failed).toEqual(['Lieferschein 7 gibt es nicht'])
+    expect(outcomes.get(`id:${HUBER}`)?.outcome.skipped).toEqual([
+      { key: 'note:42', text: 'Schon verrechnet.' },
+    ])
+    expect(texts(outcomes.get('name:Ohne Kunde')?.outcome.failed)).toEqual([
+      'Lieferschein 7 gibt es nicht',
+    ])
   })
 
   it('timeOutcomesTest', () => {
@@ -715,9 +806,9 @@ describe('outcomes', () => {
       month(),
     )
 
-    expect(outcomes.get(`id:${MUSTER}`)?.outcome.written).toEqual(['Weitere Leistungen'])
+    expect(texts(outcomes.get(`id:${MUSTER}`)?.outcome.written)).toEqual(['Weitere Leistungen'])
     expect(outcomes.get(`id:${HUBER}`)?.outcome.failed).toEqual([
-      'Projekt P-00012 Website: Das Abrechnen ist fehlgeschlagen.',
+      { key: `row:${HUBER}-${WEBSITE}`, text: 'Projekt P-00012 Website: Das Abrechnen ist fehlgeschlagen.' },
     ])
   })
 
@@ -725,97 +816,117 @@ describe('outcomes', () => {
     const outcomes = wholePartFailed([HUBER, MUSTER, HUBER], month(), 'Der Dienst antwortet nicht.')
 
     expect([...outcomes.keys()]).toEqual([`id:${HUBER}`, `id:${MUSTER}`])
-    expect(outcomes.get(`id:${MUSTER}`)?.outcome.failed).toEqual(['Der Dienst antwortet nicht.'])
+    expect(texts(outcomes.get(`id:${MUSTER}`)?.outcome.failed)).toEqual(['Der Dienst antwortet nicht.'])
   })
 
   it('wholePartFailedWithoutCustomersTest', () => {
     expect(wholePartFailed([], month(), 'nein').size).toBe(0)
   })
 
-  it('customersOfRequestTest', () => {
-    expect(customersOfRequest({ month: '2026-11', partnerIds: [HUBER, MUSTER] })).toEqual([HUBER, MUSTER])
-    expect(
-      customersOfRequest({
-        until: '2026-11-30',
-        targets: [
-          { partnerId: HUBER, projectId: 1 },
-          { partnerId: HUBER, projectId: null },
-        ],
-      }),
-    ).toEqual([HUBER])
-    expect(customersOfRequest({ month: '2026-11' })).toEqual([])
-  })
-
-  /** A part run again replaces what it did for the customer; his other parts stay. */
-  it('withPartOutcomeTest', () => {
-    const failed = wholePartFailed([HUBER], month(), 'kaputt')
-    const written = deliveryNoteOutcomes(
-      {
-        written: [
-          {
-            deliveryNoteId: 42,
-            deliveryNoteNumber: 'LS-00042',
-            partnerId: HUBER,
-            documentId: 901,
-            newDraft: true,
-            lineCount: 1,
-            currency: 'EUR',
-            totalGross: 86.48,
-          },
-        ],
-        skipped: [],
-        failed: [],
-      },
-      month(),
-    )
-    const first = withPartOutcome(withPartOutcome(new Map(), 'DELIVERY_NOTES', written), 'TIMES', failed)
-    const again = withPartOutcome(first, 'TIMES', timeOutcomes({ created: [], skipped: [], failed: [] }, month()))
-    const retried = withPartOutcome(
-      first,
-      'TIMES',
-      timeOutcomes(
+  /** Two requests of one part: what both did for a customer stands together. */
+  it('combineOutcomesTest', () => {
+    const combined = combineOutcomes([
+      wholePartFailed([HUBER], month(), 'kaputt'),
+      deliveryNoteOutcomes(
         {
-          created: [
-            {
-              partnerId: HUBER,
-              projectId: WEBSITE,
-              documentId: 901,
-              newDraft: false,
-              lines: 2,
-              entries: 2,
-              skipped: 0,
-              totalNet: 112.5,
-              currency: 'CHF',
-            },
-          ],
+          written: [written(42, HUBER, 901)],
           skipped: [],
           failed: [],
         },
         month(),
       ),
+    ])
+
+    const huber = combined.get(`id:${HUBER}`)?.outcome
+    expect(texts(huber?.failed)).toEqual(['kaputt'])
+    expect(texts(huber?.written)).toEqual(['Lieferschein LS-00042'])
+    expect(combineOutcomes([]).size).toBe(0)
+  })
+
+  /**
+   * A part run again keeps what it wrote the first time: what comes back as billed already does
+   * not replace it, and the other parts stay.
+   */
+  it('withPartOutcomeTest', () => {
+    const about = mergePreviews({
+      subscription: {
+        ...SUBSCRIPTION_PREVIEW,
+        contracts: [contract(), contract({ contractId: 9, contractNumber: 'V-00009' })],
+      },
+      deliveryNotes: DELIVERY_NOTE_PREVIEW,
+    })
+    const first = withPartOutcome(
+      withPartOutcome(
+        new Map(),
+        'DELIVERY_NOTES',
+        deliveryNoteOutcomes({ written: [written(42, HUBER, 901)], skipped: [], failed: [] }, month()),
+      ),
+      'SUBSCRIPTION',
+      subscriptionOutcomes(
+        {
+          runId: 1,
+          month: '2026-11',
+          created: [created(5, 900)],
+          skipped: [],
+          failed: [{ contractId: 9, contractNumber: 'V-00009', customerName: 'Bäckerei Huber AG', message: 'kaputt' }],
+          notices: [],
+        },
+        about,
+      ),
+    )
+    const again = withPartOutcome(
+      first,
+      'SUBSCRIPTION',
+      subscriptionOutcomes(
+        {
+          runId: 2,
+          month: '2026-11',
+          created: [created(9, 900, 'V-00009')],
+          skipped: [
+            {
+              contractId: 5,
+              contractNumber: 'V-00007',
+              positionKey: 'k-1',
+              title: 'SLA Basic',
+              periodStart: '2026-11-01',
+              periodEnd: '2026-11-30',
+              reason: 'ALREADY_BILLED',
+              message: 'Schon verrechnet.',
+            },
+          ],
+          failed: [],
+          notices: [],
+        },
+        about,
+      ),
     )
 
-    expect(failedParts(outcomeOf(first, `id:${HUBER}`))).toEqual(['TIMES'])
-    expect(again.get(`id:${HUBER}`)?.parts.TIMES?.failed).toEqual(['kaputt'])
-    expect(failedParts(outcomeOf(retried, `id:${HUBER}`))).toEqual([])
-    expect(retried.get(`id:${HUBER}`)?.parts.DELIVERY_NOTES?.written).toEqual(['Lieferschein LS-00042'])
-    expect(first.get(`id:${HUBER}`)?.parts.TIMES?.failed).toEqual(['kaputt'])
+    const huber = outcomeOf(again, `id:${HUBER}`)
+    expect(texts(huber.parts.SUBSCRIPTION?.written)).toEqual(['Vertrag V-00007', 'Vertrag V-00009'])
+    expect(huber.parts.SUBSCRIPTION?.skipped).toEqual([])
+    expect(failedParts(huber)).toEqual([])
+    expect(texts(huber.parts.DELIVERY_NOTES?.written)).toEqual(['Lieferschein LS-00042'])
+    expect(failedParts(outcomeOf(first, `id:${HUBER}`))).toEqual(['SUBSCRIPTION'])
   })
 
   it('outcomeListsTest', () => {
+    const part = (written: string[], skipped: string[], failed: string[]): PartOutcome => ({
+      written: written.map((text) => ({ key: text, text })),
+      skipped: skipped.map((text) => ({ key: text, text })),
+      failed: failed.map((text) => ({ key: text, text })),
+      drafts: [],
+      awaitingRate: [],
+    })
     const outcome: MonthlyRunOutcome = new Map([
-      ['id:1', { partnerId: 1, customerName: 'Zeta', parts: { TIMES: { written: ['A'], skipped: ['B'], failed: [], drafts: [] } } }],
-      ['id:2', { partnerId: 2, customerName: 'Alpha', parts: { SUBSCRIPTION: { written: ['A'], skipped: [], failed: [], drafts: [] } } }],
-      ['id:3', { partnerId: 3, customerName: 'Beta', parts: { TIMES: { written: [], skipped: ['B'], failed: [], drafts: [] } } }],
+      ['id:1', { partnerId: 1, customerName: 'Zeta', parts: { TIMES: part(['A'], ['B'], []) } }],
+      ['id:2', { partnerId: 2, customerName: 'Alpha', parts: { SUBSCRIPTION: part(['A'], [], []) } }],
+      ['id:3', { partnerId: 3, customerName: 'Beta', parts: { TIMES: part([], ['B'], []) } }],
       [
         'id:4',
         {
           partnerId: 4,
           customerName: 'Gamma',
-          parts: {
-            SUBSCRIPTION: { written: ['A'], skipped: [], failed: [], drafts: [] },
-            TIMES: { written: [], skipped: [], failed: ['C'], drafts: [] },
-          },
+          parts: { SUBSCRIPTION: part(['A'], [], []), TIMES: part([], [], ['C']) },
         },
       ],
     ])
@@ -841,11 +952,9 @@ describe('outcomes', () => {
         partnerId: 1,
         customerName: 'A',
         parts: {
-          SUBSCRIPTION: { written: ['x'], skipped: [], failed: [], drafts: [{ documentId: 9, currency: 'CHF', newDraft: true }] },
+          SUBSCRIPTION: { ...emptyPart(), drafts: [{ documentId: 9, currency: 'CHF', newDraft: true }] },
           TIMES: {
-            written: ['y'],
-            skipped: [],
-            failed: [],
+            ...emptyPart(),
             drafts: [
               { documentId: 9, currency: 'CHF', newDraft: false },
               { documentId: 10, currency: 'EUR', newDraft: true },
@@ -859,8 +968,47 @@ describe('outcomes', () => {
     ])
   })
 
+  /** The subscription waits for euros; the Lieferscheine wrote the draft in euros: it can go again. */
+  it('retryablePartsTest', () => {
+    const waiting: CustomerOutcome = {
+      partnerId: HUBER,
+      customerName: 'Bäckerei Huber AG',
+      parts: {
+        SUBSCRIPTION: { ...emptyPart(), awaitingRate: ['EUR'] },
+        DELIVERY_NOTES: {
+          ...emptyPart(),
+          written: [{ key: 'note:42', text: 'Lieferschein LS-00042' }],
+          drafts: [{ documentId: 901, currency: 'EUR', newDraft: true }],
+        },
+        TIMES: { ...emptyPart(), failed: [{ key: 'request', text: 'kaputt' }] },
+      },
+    }
+
+    expect(retryableParts(waiting)).toEqual(['SUBSCRIPTION', 'TIMES'])
+    expect(rateReadyText(waiting)).toBe('Der Sammelentwurf in EUR ist jetzt da: das Abo lässt sich nachholen.')
+  })
+
+  /** Waiting for euros with no draft in euros written: nothing to run again. */
+  it('retryablePartsWithoutADraftInTheCurrencyTest', () => {
+    const waiting: CustomerOutcome = {
+      partnerId: HUBER,
+      customerName: 'Bäckerei Huber AG',
+      parts: {
+        SUBSCRIPTION: { ...emptyPart(), awaitingRate: ['EUR'] },
+        TIMES: { ...emptyPart(), drafts: [{ documentId: 900, currency: 'CHF', newDraft: true }] },
+      },
+    }
+
+    expect(retryableParts(waiting)).toEqual([])
+    expect(rateReadyText(waiting)).toBeNull()
+  })
+
   it('failedHintTextTest', () => {
-    const part = (written: string[], failed: string[] = []) => ({ written, skipped: [], failed, drafts: [] })
+    const part = (written: string[], failed: string[] = []): PartOutcome => ({
+      ...emptyPart(),
+      written: written.map((text) => ({ key: text, text })),
+      failed: failed.map((text) => ({ key: text, text })),
+    })
 
     expect(
       failedHintText({
@@ -881,6 +1029,78 @@ describe('outcomes', () => {
     expect(retryLabel('TIMES')).toBe('Zeiten erneut abrechnen')
     expect(retryLabel('SUBSCRIPTION')).toBe('Abo erneut abrechnen')
     expect(retryLabel('DELIVERY_NOTES')).toBe('Lieferscheine erneut abrechnen')
+  })
+
+  it('runningTextTest', () => {
+    expect(runningText('SUBSCRIPTION')).toBe('Abo läuft …')
+    expect(runningText('DELIVERY_NOTES')).toBe('Lieferscheine laufen …')
+    expect(runningText('TIMES')).toBe('Zeiten laufen …')
+  })
+})
+
+describe('retryRequests', () => {
+  const ALL_PARTS: MonthlyInvoicePart[] = ['SUBSCRIPTION', 'DELIVERY_NOTES', 'TIMES']
+  const requests = () => monthlyRunRequests(HEAD, month(), new Set([HUBER, KELLER, MUSTER]), NONE, ALL_PARTS)
+
+  /** Only the Lieferschein that failed goes again, not the one written. */
+  it('retryRequestsTest', () => {
+    const keller: CustomerOutcome = {
+      partnerId: KELLER,
+      customerName: 'Keller GmbH',
+      parts: {
+        DELIVERY_NOTES: {
+          ...emptyPart(),
+          written: [{ key: 'note:43', text: 'Lieferschein LS-00043' }],
+          failed: [{ key: 'note:44', text: 'Lieferschein LS-00044: kaputt' }],
+        },
+      },
+    }
+
+    expect(retryRequests(requests(), KELLER, 'DELIVERY_NOTES', month(), keller)).toEqual({
+      DELIVERY_NOTES: {
+        month: '2026-11',
+        until: '2026-11-30',
+        from: '2025-12-01',
+        partnerIds: [KELLER],
+        deliveryNoteIds: [44],
+        invoiceDate: '2026-12-01',
+      },
+    })
+  })
+
+  /** A request that failed as a whole names no Lieferschein: all of the customer go again. */
+  it('retryRequestsAfterAWholeFailureTest', () => {
+    const keller: CustomerOutcome = {
+      partnerId: KELLER,
+      customerName: 'Keller GmbH',
+      parts: { DELIVERY_NOTES: { ...emptyPart(), failed: [{ key: 'request', text: 'kaputt' }] } },
+    }
+
+    expect(
+      retryRequests(requests(), KELLER, 'DELIVERY_NOTES', month(), keller).DELIVERY_NOTES?.deliveryNoteIds,
+    ).toEqual([43, 44])
+  })
+
+  /** The rows of time that failed, and only the part asked for. */
+  it('retryRequestsOfTheTimeTest', () => {
+    const huber: CustomerOutcome = {
+      partnerId: HUBER,
+      customerName: 'Bäckerei Huber AG',
+      parts: { TIMES: { ...emptyPart(), failed: [{ key: `row:${HUBER}-${WEBSITE}`, text: 'kaputt' }] } },
+    }
+
+    const again = retryRequests(requests(), HUBER, 'TIMES', month(), huber)
+
+    expect(Object.keys(again)).toEqual(['TIMES'])
+    expect(again.TIMES?.targets).toEqual([{ partnerId: HUBER, projectId: WEBSITE }])
+  })
+
+  /** The subscription is named by customer; a part he has nothing in is no request. */
+  it('retryRequestsOfTheSubscriptionTest', () => {
+    expect(retryRequests(requests(), HUBER, 'SUBSCRIPTION', month(), undefined)).toEqual({
+      SUBSCRIPTION: { month: '2026-11', collect: true, partnerIds: [HUBER], invoiceDate: '2026-12-01' },
+    })
+    expect(retryRequests(requests(), KELLER, 'SUBSCRIPTION', month(), undefined)).toEqual({})
   })
 })
 
@@ -924,14 +1144,48 @@ describe('words', () => {
   })
 })
 
+describe('invoiceDateWarning', () => {
+  const TODAY = new Date(2026, 11, 1)
+
+  it('invoiceDateWarningTest', () => {
+    expect(invoiceDateWarning('2026-12-01', '2026-11', TODAY)).toBeNull()
+    expect(invoiceDateWarning('2026-11-30', '2026-11', TODAY)).toBeNull()
+  })
+
+  /** 31 days either side say nothing, the 32nd does. */
+  it('invoiceDateWarningAtTheEdgeTest', () => {
+    expect(invoiceDateWarning('2027-01-01', '2026-11', TODAY)).toBeNull()
+    expect(invoiceDateWarning('2027-01-02', '2026-11', TODAY)).toBe(
+      'Das Rechnungsdatum 02.01.2027 liegt mehr als einen Monat in der Zukunft.',
+    )
+    expect(invoiceDateWarning('2026-10-31', '2026-10', TODAY)).toBeNull()
+    expect(invoiceDateWarning('2026-10-30', '2026-10', TODAY)).toBe(
+      'Das Rechnungsdatum 30.10.2026 liegt mehr als einen Monat zurück.',
+    )
+  })
+
+  it('invoiceDateWarningBeforeTheMonthTest', () => {
+    expect(invoiceDateWarning('2026-10-31', '2026-11', TODAY)).toBe(
+      'Das Rechnungsdatum 31.10.2026 liegt vor dem Abrechnungsmonat.',
+    )
+  })
+
+  it('invoiceDateWarningHalfTypedTest', () => {
+    expect(invoiceDateWarning('', '2026-11', TODAY)).toBeNull()
+    expect(invoiceDateWarning('2026-1', '2026-11', TODAY)).toBeNull()
+  })
+})
+
 describe('requests on the wire', () => {
   function stubFetch(answer: (url: string, body: unknown) => unknown) {
     const calls: { url: string; method: string; body: unknown }[] = []
     vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
       const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : null
       calls.push({ url, method: init?.method ?? 'GET', body })
+      const answered = answer(url, body)
+      if (answered instanceof Response) return Promise.resolve(answered)
       return Promise.resolve(
-        new Response(JSON.stringify(answer(url, body)), {
+        new Response(JSON.stringify(answered), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         }),
@@ -976,66 +1230,155 @@ describe('requests on the wire', () => {
     expect(calls).toHaveLength(1)
   })
 
-  /** More customers than one request takes go in two, and the lists are put together. */
-  it('runSubscriptionPartInPiecesTest', async () => {
-    const calls = stubFetch((_, body) => ({
-      runId: 3,
-      month: '2026-11',
-      created: [],
-      skipped: [],
-      failed: [{ contractId: (body as { partnerIds: number[] }).partnerIds[0], contractNumber: 'V', customerName: 'X', message: 'm' }],
-      notices: [],
-    }))
+  /** Without a choice the subscription is one request for every customer with something due. */
+  it('subscriptionPiecesTest', () => {
+    expect(subscriptionPieces({ month: '2026-11', collect: true }, month())).toEqual([
+      { request: { month: '2026-11', collect: true }, partnerIds: [HUBER, MUSTER] },
+    ])
+  })
+
+  it('subscriptionPiecesOfMoreThanOneRequestTest', () => {
     const partnerIds = Array.from({ length: MAX_RUN_IDS + 1 }, (_, index) => index + 1)
 
-    const result = await runSubscriptionPart(1, { month: '2026-11', collect: true, partnerIds, invoiceDate: '2026-12-01' })
+    const pieces = subscriptionPieces({ month: '2026-11', collect: true, partnerIds }, month())
 
-    expect(calls.map((call) => (call.body as { partnerIds: number[] }).partnerIds.length)).toEqual([MAX_RUN_IDS, 1])
-    expect((calls[0].body as { invoiceDate: string }).invoiceDate).toBe('2026-12-01')
-    expect(result.failed.map((failed) => failed.contractId)).toEqual([1, MAX_RUN_IDS + 1])
+    expect(pieces.map((piece) => piece.partnerIds.length)).toEqual([MAX_RUN_IDS, 1])
+    expect(pieces[1].request.partnerIds).toEqual([MAX_RUN_IDS + 1])
   })
 
   /** Each request of the Lieferscheine names the customers of its own Lieferscheine. */
-  it('runDeliveryNotePartTest', async () => {
-    const calls = stubFetch(() => ({ written: [], skipped: [], failed: [] }))
-
-    await runDeliveryNotePart(
-      1,
-      { month: '2026-11', until: '2026-11-30', partnerIds: [HUBER, KELLER], deliveryNoteIds: [43, 44], invoiceDate: '2026-12-01' },
-      month(),
-    )
-
-    expect(calls).toHaveLength(1)
-    expect(calls[0].body).toEqual({
-      month: '2026-11',
-      until: '2026-11-30',
-      partnerIds: [KELLER],
-      deliveryNoteIds: [43, 44],
-      invoiceDate: '2026-12-01',
-    })
+  it('deliveryNotePiecesTest', () => {
+    expect(
+      deliveryNotePieces(
+        { month: '2026-11', until: '2026-11-30', partnerIds: [HUBER, KELLER], deliveryNoteIds: [43, 44] },
+        month(),
+      ),
+    ).toEqual([
+      {
+        request: { month: '2026-11', until: '2026-11-30', partnerIds: [KELLER], deliveryNoteIds: [43, 44] },
+        partnerIds: [KELLER],
+      },
+    ])
   })
 
-  it('runTimePartTest', async () => {
+  it('timePiecesTest', () => {
+    expect(
+      timePieces({
+        until: '2026-11-30',
+        targets: [
+          { partnerId: HUBER, projectId: WEBSITE },
+          { partnerId: MUSTER, projectId: null },
+        ],
+      }).map((piece) => piece.partnerIds),
+    ).toEqual([[HUBER, MUSTER]])
+  })
+
+  /** The run of a part goes to its address with the invoice date. */
+  it('runPartTest', async () => {
     const calls = stubFetch(() => ({ created: [], skipped: [], failed: [] }))
 
-    await runTimePart(1, {
-      until: '2026-11-30',
-      collectMonth: '2026-11',
-      targets: [{ partnerId: HUBER, projectId: WEBSITE }],
-      invoiceDate: '2026-12-01',
-    })
+    await runPart(1, 'TIMES', {
+      TIMES: {
+        until: '2026-11-30',
+        collectMonth: '2026-11',
+        targets: [{ partnerId: HUBER, projectId: WEBSITE }],
+        invoiceDate: '2026-12-01',
+      },
+    }, month())
 
     expect(calls[0].url).toBe('/api/tenants/1/time-tracking/billing/batch')
     expect((calls[0].body as { invoiceDate: string }).invoiceDate).toBe('2026-12-01')
   })
 
-  /** Nothing named, nothing sent. */
-  it('runSubscriptionPartWithoutCustomersTest', async () => {
+  /**
+   * The second of two requests fails: the customers of the first keep what it wrote, only those
+   * of the second stand as failed.
+   */
+  it('runPartWithASecondRequestFailingTest', async () => {
+    let call = 0
+    stubFetch((_, body) => {
+      call += 1
+      if (call === 2) {
+        return new Response(JSON.stringify({ detail: 'Der Dienst antwortet nicht.' }), {
+          status: 503,
+          headers: { 'Content-Type': 'application/problem+json' },
+        })
+      }
+      const ids = (body as { partnerIds: number[] }).partnerIds
+      return {
+        runId: 1,
+        month: '2026-11',
+        created: ids.includes(HUBER) ? [created(5, 900)] : [],
+        skipped: [],
+        failed: [],
+        notices: [],
+      }
+    })
+    const partnerIds = [HUBER, ...Array.from({ length: MAX_RUN_IDS }, (_, index) => 1000 + index)]
+
+    const outcomes = await runPart(
+      1,
+      'SUBSCRIPTION',
+      { SUBSCRIPTION: { month: '2026-11', collect: true, partnerIds } },
+      month(),
+    )
+
+    expect(texts(outcomes.get(`id:${HUBER}`)?.outcome.written)).toEqual(['Vertrag V-00007'])
+    expect(outcomes.get(`id:${HUBER}`)?.outcome.failed).toEqual([])
+    expect(texts(outcomes.get(`id:${1000 + MAX_RUN_IDS - 1}`)?.outcome.failed)).toEqual([
+      'Der Dienst antwortet nicht.',
+    ])
+  })
+
+  /** A lost session is no failure of the part: it ends the run. */
+  it('runPartWithoutASessionTest', async () => {
+    stubFetch(() => new Response('', { status: 401 }))
+
+    await expect(
+      runPart(1, 'SUBSCRIPTION', { SUBSCRIPTION: { month: '2026-11', collect: true } }, month()),
+    ).rejects.toBeInstanceOf(UnauthorizedError)
+  })
+
+  /** Nothing asked, nothing sent. */
+  it('runPartWithoutARequestTest', async () => {
     const calls = stubFetch(() => ({}))
 
-    const result = await runSubscriptionPart(1, { month: '2026-11', collect: true, partnerIds: [] })
-
+    expect((await runPart(1, 'TIMES', {}, month())).size).toBe(0)
     expect(calls).toHaveLength(0)
-    expect(result.created).toEqual([])
   })
 })
+
+const texts = (items: readonly OutcomeItem[] | undefined) => (items ?? []).map((item) => item.text)
+
+function emptyPart(): PartOutcome {
+  return { written: [], skipped: [], failed: [], drafts: [], awaitingRate: [] }
+}
+
+/** Lieferschein `id` of a customer, written into a draft. */
+function written(id: number, partnerId: number, documentId: number) {
+  return {
+    deliveryNoteId: id,
+    deliveryNoteNumber: `LS-000${id}`,
+    partnerId,
+    documentId,
+    newDraft: true,
+    lineCount: 1,
+    currency: 'EUR',
+    totalGross: 86.48,
+  }
+}
+
+/** A contract of Huber, written into a draft in francs. */
+function created(contractId: number, documentId: number, contractNumber = 'V-00007') {
+  return {
+    contractId,
+    contractNumber,
+    customerName: 'Bäckerei Huber AG',
+    documentId,
+    versionNo: 1,
+    lineCount: 1,
+    currency: 'CHF',
+    totalGross: 162.15,
+    newDraft: true,
+  }
+}

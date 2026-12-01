@@ -28,6 +28,7 @@ import { OPEN_ITEM_RIGHTS } from '../lib/openItem'
 import { openByLineId, openByLineNumber } from '../lib/openQuantity'
 import { runsModule } from '../lib/modules'
 import { originOf, originState } from '../lib/origin'
+import { monthlyInvoicesKey } from '../lib/monthlyInvoices'
 import {
   dispatchNote,
   documentMailMessagesKey,
@@ -319,6 +320,9 @@ function DocumentMask({
     void queryClient.invalidateQueries({ queryKey: salesDocumentKey(kind, tenantId) })
     void queryClient.invalidateQueries({ queryKey: salesDocumentListKey(kind, tenantId) })
     void queryClient.invalidateQueries({ queryKey: salesDocumentTrailKey(kind, tenantId) })
+    // The monthly invoices read every kind: a deleted or issued collecting draft sets its periods,
+    // Lieferscheine and time free, and a changed Lieferschein changes what is open (#151).
+    void queryClient.invalidateQueries({ queryKey: monthlyInvoicesKey(tenantId) })
     // The figures behind the stock check are only true for the positions that were on screen
     // when they were read, so every change to them throws the check away.
     void queryClient.invalidateQueries({

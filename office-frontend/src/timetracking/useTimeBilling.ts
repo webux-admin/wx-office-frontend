@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../auth/useAuth'
 import { api } from '../lib/api'
+import { monthlyInvoicesKey } from '../lib/monthlyInvoices'
 import { fieldErrorsOf, type FieldErrors } from '../lib/fieldErrors'
 import { INVOICE_KIND, salesDocumentKey, salesDocumentListKey } from '../lib/salesDocument'
 import {
@@ -119,6 +120,7 @@ export function useTimeBilling({
     void queryClient.invalidateQueries({ queryKey: timeBillingKey(tenantId) })
     void queryClient.invalidateQueries({ queryKey: timeEntriesKey(tenantId) })
     void queryClient.invalidateQueries({ queryKey: salesDocumentListKey(INVOICE_KIND, tenantId) })
+    void queryClient.invalidateQueries({ queryKey: monthlyInvoicesKey(tenantId) })
   }
 
   const bill = useMutation({

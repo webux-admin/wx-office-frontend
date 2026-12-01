@@ -13,9 +13,12 @@ import {
   SUBSCRIPTION_PREVIEW,
   TIME_PART,
   WEBSITE,
+  contract,
+  subscriptionDraft,
 } from '../lib/monthlyInvoicesTesting'
 import type {
   DeliveryNoteBillingResult,
+  SubscriptionPreview,
   SubscriptionRunResult,
   TimeBillingRunResult,
 } from '../lib/types'
@@ -172,6 +175,10 @@ let root: Root
 /** Every request, with its method, address and body. */
 let requests: { method: string; url: string; body: unknown }[]
 let timeRuns: number
+let subscriptionPreview: SubscriptionPreview
+let subscriptionResult: SubscriptionRunResult
+/** When set, the preview of the subscription answers with a fault from then on. */
+let subscriptionPreviewFails: boolean
 
 function json(body: unknown, status = 200) {
   return Promise.resolve(
@@ -184,15 +191,22 @@ beforeEach(() => {
   vi.setSystemTime(new Date(2026, 11, 1, 9, 0))
   requests = []
   timeRuns = 0
+  subscriptionPreview = SUBSCRIPTION_PREVIEW
+  subscriptionResult = SUBSCRIPTION_RESULT
+  subscriptionPreviewFails = false
   vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET'
     const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : null
     requests.push({ method, url, body })
-    if (url.includes('/subscription-runs/preview')) return json(SUBSCRIPTION_PREVIEW)
+    if (url.includes('/subscription-runs/preview')) {
+      return subscriptionPreviewFails
+        ? json({ detail: 'Die Vorschau ist nicht erreichbar.' }, 500)
+        : json(subscriptionPreview)
+    }
     if (url.includes('/delivery-note-billing/preview')) return json(DELIVERY_NOTE_PREVIEW)
     if (url.includes('/billing/worklist')) return json(TIME_PART.worklist)
     if (url.endsWith('/billing/batch/preview')) return json(TIME_PART.lines)
-    if (method === 'POST' && url.endsWith('/subscription-runs')) return json(SUBSCRIPTION_RESULT)
+    if (method === 'POST' && url.endsWith('/subscription-runs')) return json(subscriptionResult)
     if (method === 'POST' && url.endsWith('/delivery-note-billing')) return json(DELIVERY_RESULT)
     if (method === 'POST' && url.endsWith('/billing/batch')) {
       timeRuns += 1
@@ -272,9 +286,9 @@ async function clickOn(element: HTMLElement) {
 
 const writes = () => requests.filter((request) => request.method === 'POST' && !request.url.endsWith('/preview'))
 
-/** Ticks the run and confirms it. */
-async function runTheMonth() {
-  await clickOn(buttonNamed('Entwürfe schreiben (3)'))
+/** Opens the run and confirms it. */
+async function runTheMonth(count = 3) {
+  await clickOn(buttonNamed(`Entwürfe schreiben (${count})`))
   const dialog = document.querySelector('[role="dialog"]')
   const confirm = [...(dialog?.querySelectorAll('button') ?? [])].find(
     (button) => button.textContent?.trim() === 'Entwürfe schreiben',
@@ -512,5 +526,131 @@ describe('MonthlyInvoicesPage', () => {
     expect(requests.map((request) => request.url)).toContain(
       '/api/tenants/1/time-tracking/billing/worklist?until=2026-10-31',
     )
+  })
+
+  /** Held back stays held back after the run: the next click must not bill it. */
+  it('monthlyInvoicesPageKeepsTheDeselectionAfterARunTest', async () => {
+    await render()
+    const tick = rowOf('Keller GmbH').querySelector('input[type="checkbox"]')
+    if (!(tick instanceof HTMLInputElement)) throw new Error('no tick')
+    await clickOn(tick)
+
+    await runTheMonth(2)
+
+    expect(buttonNamed('Entwürfe schreiben (2)')).toBeDefined()
+    const after = rowOf('Keller GmbH').querySelector('input[type="checkbox"]')
+    expect(after instanceof HTMLInputElement && after.checked).toBe(false)
+  })
+
+  /**
+   * The preview of the subscription fails on its refresh after a run: the part is out, the
+   * answer from before notwithstanding, and the next run does not send it.
+   */
+  it('monthlyInvoicesPageLeavesOutAPartWhoseRefreshFailedTest', async () => {
+    await render()
+    subscriptionPreviewFails = true
+
+    await runTheMonth()
+    const before = writes().length
+    expect(text()).toContain('Abo: Die Vorschau fehlt, dieser Teil läuft nicht mit.')
+    expect(rowOf('Muster AG').textContent).not.toContain('1 Vertrag')
+    await runTheMonth()
+
+    expect(writes().slice(before).map((write) => write.url)).toEqual([
+      '/api/tenants/1/delivery-note-billing',
+      '/api/tenants/1/time-tracking/billing/batch',
+    ])
+  })
+
+  /**
+   * Huber's contract in euros waits for a rate: it is skipped with the remedy, the Lieferschein
+   * in euros writes the draft, and «Abo erneut abrechnen» lets the contract follow.
+   */
+  it('monthlyInvoicesPageOffersTheSubscriptionAgainOnceTheRateIsThereTest', async () => {
+    subscriptionPreview = {
+      ...SUBSCRIPTION_PREVIEW,
+      contracts: [contract({ currency: 'EUR' })],
+      drafts: [
+        subscriptionDraft({
+          currency: 'EUR',
+          needsExchangeRate: true,
+          notices: ['Kein Sammelentwurf in EUR für diesen Monat, und ohne Kurs legt der Lauf keinen an.'],
+        }),
+      ],
+    }
+    subscriptionResult = {
+      ...SUBSCRIPTION_RESULT,
+      created: [],
+      skipped: [
+        {
+          contractId: 5,
+          contractNumber: 'V-00007',
+          positionKey: 'k-1',
+          title: 'SLA Basic',
+          periodStart: '2026-11-01',
+          periodEnd: '2026-11-30',
+          reason: 'NEEDS_EXCHANGE_RATE',
+          message: 'Kein Sammelentwurf in EUR für diesen Monat: die Periode bleibt fällig.',
+        },
+      ],
+    }
+    await render()
+    expect(rowOf('Bäckerei Huber AG').textContent).toContain('Kurs fehlt')
+
+    await runTheMonth()
+
+    expect(text()).toContain('Abo übersprungen: V-00007 SLA Basic 01.11.2026 – 30.11.2026: Kurs fehlt.')
+    expect(text()).toContain('Der Sammelentwurf in EUR ist jetzt da: das Abo lässt sich nachholen.')
+    const before = writes().length
+    const again = [...document.querySelectorAll('button')].find((button) =>
+      button.textContent?.startsWith('Abo erneut abrechnen'),
+    )
+    if (again === undefined) throw new Error('no retry of the subscription')
+    await clickOn(again)
+
+    expect(writes().slice(before)).toEqual([
+      {
+        method: 'POST',
+        url: '/api/tenants/1/subscription-runs',
+        body: { month: '2026-11', collect: true, partnerIds: [HUBER], invoiceDate: '2026-12-01' },
+      },
+    ])
+  })
+
+  /** An invoice date far from today is allowed, and the screen says so. */
+  it('monthlyInvoicesPageWarnsOfAFarInvoiceDateTest', async () => {
+    await render()
+    expect(text()).not.toContain('liegt mehr als einen Monat')
+
+    await act(async () => {
+      const field = fieldLabelled('Rechnungsdatum')
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(field, '2027-03-01')
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await settle()
+
+    expect(text()).toContain('Das Rechnungsdatum 01.03.2027 liegt mehr als einen Monat in der Zukunft.')
+    expect(buttonNamed('Entwürfe schreiben (3)').disabled).toBe(false)
+  })
+
+  /**
+   * The live region is there before anything is run and says only the sentence of the result;
+   * the result keeps the month it ran for when another one is chosen.
+   */
+  it('monthlyInvoicesPageAnnouncesTheResultTest', async () => {
+    await render()
+    const region = container.querySelector('p.sr-only[aria-live="polite"]')
+    expect(region?.textContent).toBe('')
+
+    await runTheMonth()
+    expect(region?.textContent).toBe('2 Kunden mit Entwurf, 0 übersprungen, 1 fehlgeschlagen.')
+    await act(async () => {
+      const field = fieldLabelled('Abrechnungsmonat')
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(field, '2026-10')
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await settle()
+
+    expect(text()).toContain('Ergebnis November 2026')
   })
 })

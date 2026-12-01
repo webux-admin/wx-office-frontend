@@ -8,6 +8,7 @@ import { DialogCancelButton } from '../components/DialogCancelButton'
 import { ErrorNotice, WarningNotice } from '../components/Notice'
 import { Spinner } from '../components/Spinner'
 import { api } from '../lib/api'
+import { monthlyInvoicesKey } from '../lib/monthlyInvoices'
 import { formatAmount, formatCount } from '../lib/format'
 import type { OriginState } from '../lib/origin'
 import { INVOICE_KIND, salesDocumentListKey } from '../lib/salesDocument'
@@ -79,6 +80,7 @@ export function BillingRunDialog({
       void queryClient.invalidateQueries({ queryKey: timeBillingKey(tenantId) })
       void queryClient.invalidateQueries({ queryKey: timeEntriesKey(tenantId) })
       void queryClient.invalidateQueries({ queryKey: salesDocumentListKey(INVOICE_KIND, tenantId) })
+      void queryClient.invalidateQueries({ queryKey: monthlyInvoicesKey(tenantId) })
     },
   })
 

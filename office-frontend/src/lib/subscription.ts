@@ -47,6 +47,7 @@ export const SKIP_REASON_LABELS: Record<SubscriptionSkipReason, string> = {
   TAX_LIABILITY_STARTS: 'MWST-Pflicht beginnt',
   NO_VAT_RATE: 'Kein MwSt-Satz',
   SPLIT_NOT_POSSIBLE: 'Teilung nicht möglich',
+  NEEDS_EXCHANGE_RATE: 'Kurs fehlt',
 }
 
 /**

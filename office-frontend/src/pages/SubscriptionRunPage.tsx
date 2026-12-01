@@ -15,6 +15,7 @@ import { TextField } from '../components/TextField'
 import { useAuth } from '../auth/useAuth'
 import { RequireTenant } from '../layout/RequireTenant'
 import { CONTRACT_PATH } from '../lib/contract'
+import { monthlyInvoicesKey } from '../lib/monthlyInvoices'
 import { formatAmount, formatDate, formatPercent, formatQuantity } from '../lib/format'
 import { originState } from '../lib/origin'
 import { salesDocumentFor, salesDocumentListKey } from '../lib/salesDocument'
@@ -147,6 +148,7 @@ function SubscriptionRun({ tenantId }: { tenantId: number }) {
       setConfirming(false)
       void queryClient.invalidateQueries({ queryKey: subscriptionPreviewKey(tenantId) })
       void queryClient.invalidateQueries({ queryKey: subscriptionMissingMonthsKey(tenantId) })
+      void queryClient.invalidateQueries({ queryKey: monthlyInvoicesKey(tenantId) })
       if (invoiceKind) {
         void queryClient.invalidateQueries({
           queryKey: salesDocumentListKey(invoiceKind, tenantId),

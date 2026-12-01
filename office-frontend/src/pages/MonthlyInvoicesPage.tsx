@@ -11,7 +11,6 @@ import { TextField } from '../components/TextField'
 import { useAuth } from '../auth/useAuth'
 import { NoTenantNotice } from '../layout/RequireTenant'
 import { useTenantId } from '../layout/useTenantId'
-import { UnauthorizedError } from '../lib/api'
 import { formatDate, isCompleteIsoDate } from '../lib/format'
 import { useRunsModule } from '../lib/modules'
 import {
@@ -22,11 +21,9 @@ import {
   contractCountText,
   customerNotices,
   customerTotals,
-  customersOfRequest,
   defaultHead,
   deliveryNoteAmounts,
   deliveryNoteCountText,
-  deliveryNoteOutcomes,
   deliveryNotesTaken,
   existingDraftIds,
   fetchDeliveryNotePart,
@@ -34,34 +31,38 @@ import {
   fetchTimePart,
   headForMonth,
   includedText,
+  invoiceDateWarning,
   isBillable,
   mergePreviews,
   monthlyInvoicesKey,
   monthlyRunRequests,
   olderDeliveryNotesText,
+  outcomeLists,
+  outcomeText,
   partMissingReason,
-  requestsFor,
-  runDeliveryNotePart,
-  runSubscriptionPart,
-  runTimePart,
+  retryRequests,
+  runPart,
+  runningText,
   subscriptionAmounts,
-  subscriptionContractsBilled,
-  subscriptionOutcomes,
+  subscriptionContractsDue,
+  subscriptionNeedsRate,
   timeAmounts,
   timeHoursText,
   timeLinesBilled,
   timeMinutes,
-  timeOutcomes,
-  wholePartFailed,
   withPartOutcome,
   type MonthlyCustomer,
   type MonthlyInvoiceHead,
   type MonthlyInvoicePart,
   type MonthlyRunOutcome,
   type MonthlyRunRequests,
-  type PartOutcomes,
 } from '../lib/monthlyInvoices'
-import { INVOICE_KIND, salesDocumentListKey } from '../lib/salesDocument'
+import {
+  INVOICE_KIND,
+  salesDocumentFor,
+  salesDocumentKey,
+  salesDocumentListKey,
+} from '../lib/salesDocument'
 import {
   isCompleteMonth,
   monthLabel,
@@ -111,6 +112,16 @@ function NoPartNotice({ reasons }: { reasons: string[] }) {
   )
 }
 
+/** What the last run sent, the rows it was about and its month: «erneut abrechnen» needs all three. */
+type LastRun = {
+  requests: MonthlyRunRequests
+  customers: MonthlyCustomer[]
+  month: string
+}
+
+/** The Lieferscheine kind, whose lists and masks a run changes along with the invoices. */
+const DELIVERY_NOTE_KIND = salesDocumentFor('DELIVERY_NOTE')
+
 function MonthlyInvoices({
   tenantId,
   parts,
@@ -122,18 +133,15 @@ function MonthlyInvoices({
 }) {
   const queryClient = useQueryClient()
   const [head, setHead] = useState<MonthlyInvoiceHead>(() => defaultHead())
+  // The customers and Lieferscheine held back, kept for as long as the screen is open: after a
+  // run they are exactly what is left, and ticking them again would bill them on the next click.
   const [deselected, setDeselected] = useState<ReadonlySet<number>>(new Set())
   const [deselectedNotes, setDeselectedNotes] = useState<ReadonlySet<number>>(new Set())
   const [expanded, setExpanded] = useState<Set<string | number>>(() => new Set())
   const [confirming, setConfirming] = useState(false)
   const [runningPart, setRunningPart] = useState<MonthlyInvoicePart | null>(null)
   const [outcome, setOutcome] = useState<MonthlyRunOutcome | null>(null)
-  // What the last run sent and the rows it was about: «erneut abrechnen» narrows them to one
-  // customer, and the rows name the customers of the answers while the preview reads anew.
-  const [lastRun, setLastRun] = useState<{
-    requests: MonthlyRunRequests
-    customers: MonthlyCustomer[]
-  } | null>(null)
+  const [lastRun, setLastRun] = useState<LastRun | null>(null)
 
   const monthComplete = isCompleteMonth(head.month)
   const untilComplete = isCompleteIsoDate(head.until)
@@ -165,10 +173,12 @@ function MonthlyInvoices({
   const fetching = queries.some(({ query }) => query.isFetching)
   const askable = monthComplete && untilComplete && fromValid
 
+  // A part whose preview failed — also on a refresh, while the answer from before is still in
+  // the cache — is out of screen and run alike, as the notice above the table says.
   const customers = mergePreviews({
-    subscription: subscription.data,
-    deliveryNotes: deliveryNotes.data,
-    times: times.data,
+    subscription: subscription.isError ? undefined : subscription.data,
+    deliveryNotes: deliveryNotes.isError ? undefined : deliveryNotes.data,
+    times: times.isError ? undefined : times.data,
   })
   const billable = customers.filter((customer) => isBillable(customer, deselectedNotes))
   const ticked = new Set(
@@ -176,6 +186,8 @@ function MonthlyInvoices({
   )
   const requests = monthlyRunRequests(head, customers, ticked, deselectedNotes, parts)
   const runnable = Object.keys(requests).length > 0
+  const dateWarning = invoiceDateWarning(head.invoiceDate, head.month)
+  const announcement = outcome === null ? '' : outcomeText(outcomeLists(outcome))
 
   const changeHead = (next: MonthlyInvoiceHead) => {
     setHead(next)
@@ -183,9 +195,9 @@ function MonthlyInvoices({
   }
 
   /**
-   * Runs the parts of the requests one after the other, the subscription first. A part whose
-   * request fails as a whole fails for every customer it named; the parts after it run all the
-   * same, so the customer keeps what they wrote (#147).
+   * Runs the parts of the requests one after the other, the subscription first. A request that
+   * fails fails for its own customers; the parts after it run all the same, so a customer keeps
+   * what they wrote (#147).
    */
   const runParts = async (
     toRun: MonthlyRunRequests,
@@ -194,57 +206,41 @@ function MonthlyInvoices({
   ): Promise<MonthlyRunOutcome> => {
     let done = start
     for (const part of MONTHLY_INVOICE_PARTS) {
-      const request = toRun[part]
-      if (request === undefined) continue
+      if (toRun[part] === undefined) continue
       setRunningPart(part)
-      try {
-        done = withPartOutcome(done, part, await runPart(part, toRun, about))
-      } catch (error) {
-        if (error instanceof UnauthorizedError) throw error
-        const message = error instanceof Error ? error.message : 'Der Teil ist fehlgeschlagen.'
-        done = withPartOutcome(done, part, wholePartFailed(customersOfRequest(request), about, message))
-      }
+      done = withPartOutcome(done, part, await runPart(tenantId, part, toRun, about))
     }
     return done
-  }
-
-  const runPart = async (
-    part: MonthlyInvoicePart,
-    toRun: MonthlyRunRequests,
-    about: MonthlyCustomer[],
-  ): Promise<PartOutcomes> => {
-    if (part === 'SUBSCRIPTION' && toRun.SUBSCRIPTION !== undefined) {
-      return subscriptionOutcomes(await runSubscriptionPart(tenantId, toRun.SUBSCRIPTION), about)
-    }
-    if (part === 'DELIVERY_NOTES' && toRun.DELIVERY_NOTES !== undefined) {
-      return deliveryNoteOutcomes(
-        await runDeliveryNotePart(tenantId, toRun.DELIVERY_NOTES, about),
-        about,
-      )
-    }
-    if (part === 'TIMES' && toRun.TIMES !== undefined) {
-      return timeOutcomes(await runTimePart(tenantId, toRun.TIMES), about)
-    }
-    return new Map()
   }
 
   const afterRun = (done: MonthlyRunOutcome) => {
     setOutcome(done)
     setRunningPart(null)
     setConfirming(false)
-    setDeselected(new Set())
-    setDeselectedNotes(new Set())
     void queryClient.invalidateQueries({ queryKey: monthlyInvoicesKey(tenantId) })
     void queryClient.invalidateQueries({ queryKey: subscriptionPreviewKey(tenantId) })
     void queryClient.invalidateQueries({ queryKey: subscriptionMissingMonthsKey(tenantId) })
     void queryClient.invalidateQueries({ queryKey: timeBillingKey(tenantId) })
     void queryClient.invalidateQueries({ queryKey: timeEntriesKey(tenantId) })
-    void queryClient.invalidateQueries({ queryKey: salesDocumentListKey(INVOICE_KIND, tenantId) })
+    for (const kind of [INVOICE_KIND, DELIVERY_NOTE_KIND]) {
+      if (kind === undefined) continue
+      void queryClient.invalidateQueries({ queryKey: salesDocumentKey(kind, tenantId) })
+      void queryClient.invalidateQueries({ queryKey: salesDocumentListKey(kind, tenantId) })
+    }
   }
 
   const run = useMutation({
     mutationFn: () => runParts(requests, customers, new Map()),
-    onMutate: () => setLastRun({ requests, customers }),
+    onMutate: () => {
+      setLastRun({ requests, customers, month: head.month })
+      // Held back stays held back; only what is no longer listed is forgotten.
+      const listed = new Set(customers.map((customer) => customer.partnerId))
+      const notes = new Set(
+        customers.flatMap((customer) => (customer.deliveryNotes ?? []).map((line) => line.deliveryNoteId)),
+      )
+      setDeselected(new Set([...deselected].filter((id) => listed.has(id))))
+      setDeselectedNotes(new Set([...deselectedNotes].filter((id) => notes.has(id))))
+    },
     onSuccess: afterRun,
     onError: () => setRunningPart(null),
   })
@@ -252,12 +248,9 @@ function MonthlyInvoices({
   const retry = useMutation({
     mutationFn: ({ partnerId, part }: { partnerId: number; part: MonthlyInvoicePart }) => {
       if (lastRun === null || outcome === null) return Promise.resolve(outcome ?? new Map())
-      const narrowed = requestsFor(lastRun.requests, partnerId, lastRun.customers)
-      const only: MonthlyRunRequests = {}
-      if (part === 'SUBSCRIPTION') only.SUBSCRIPTION = narrowed.SUBSCRIPTION
-      if (part === 'DELIVERY_NOTES') only.DELIVERY_NOTES = narrowed.DELIVERY_NOTES
-      if (part === 'TIMES') only.TIMES = narrowed.TIMES
-      return runParts(only, lastRun.customers, outcome)
+      const customer = [...outcome.values()].find((candidate) => candidate.partnerId === partnerId)
+      const again = retryRequests(lastRun.requests, partnerId, part, lastRun.customers, customer)
+      return runParts(again, lastRun.customers, outcome)
     },
     onSuccess: afterRun,
     onError: () => setRunningPart(null),
@@ -277,13 +270,14 @@ function MonthlyInvoices({
             align: 'right',
             hideBelow: 'sm',
             render: (customer: MonthlyCustomer) => {
-              const contracts = subscriptionContractsBilled(customer).length
-              return contracts === 0 ? (
-                <span className="text-text-tertiary">–</span>
-              ) : (
+              const contracts = subscriptionContractsDue(customer).length
+              if (contracts === 0) return <span className="text-text-tertiary">–</span>
+              const amounts = subscriptionAmounts(customer)
+              return (
                 <FigureCell
                   head={contractCountText(contracts)}
-                  amount={totalsText(subscriptionAmounts(customer))}
+                  amount={amounts.length === 0 ? '–' : totalsText(amounts)}
+                  note={subscriptionNeedsRate(customer) ? 'Kurs fehlt' : null}
                 />
               )
             },
@@ -336,7 +330,7 @@ function MonthlyInvoices({
       : []),
     {
       key: 'total',
-      header: 'Summe',
+      header: 'Summe netto',
       align: 'right',
       render: (customer) => {
         const totals = customerTotals(customer, deselectedNotes)
@@ -378,14 +372,20 @@ function MonthlyInvoices({
       </PageHeader>
 
       <div className="grid gap-4 px-8 pb-12">
+        {/* Mounted before anything is run, so the first result is announced, and afterwards only
+            the sentence of the latest run or retry — not every list again. */}
+        <p className="sr-only" aria-live="polite">
+          {announcement}
+        </p>
+
         {run.error !== null && !confirming && <ErrorNotice error={run.error} />}
         {retry.error !== null && <ErrorNotice error={retry.error} />}
 
-        {outcome !== null && (
+        {outcome !== null && lastRun !== null && (
           <RunOutcome
             outcome={outcome}
-            month={head.month}
-            retrying={retry.isPending ? retry.variables : null}
+            month={lastRun.month}
+            retrying={retry.isPending ? (retry.variables ?? null) : null}
             onRetry={(partnerId, part) => retry.mutate({ partnerId, part })}
           />
         )}
@@ -429,6 +429,8 @@ function MonthlyInvoices({
           </div>
         </Panel>
 
+        {dateWarning !== null && <WarningNotice>{dateWarning}</WarningNotice>}
+
         {missing.length > 0 && (
           <ul className="grid gap-1 text-body text-text-secondary" aria-label="Fehlende Teile">
             {missing.map((reason) => (
@@ -438,21 +440,26 @@ function MonthlyInvoices({
         )}
 
         {queries
-          .filter(({ query }) => query.error !== null)
+          .filter(({ query }) => query.isError)
           .map(({ part, query }) => (
             <ErrorNotice key={part} error={query.error}>
               {MONTHLY_INVOICE_PART_LABELS[part]}: Die Vorschau fehlt, dieser Teil läuft nicht mit.
             </ErrorNotice>
           ))}
 
-        {deliveryNotes.data !== undefined && deliveryNotes.data.olderCount > 0 && head.from !== '' && (
-          <WarningNotice>{olderDeliveryNotesText(deliveryNotes.data.olderCount, head.from)}</WarningNotice>
-        )}
+        {!deliveryNotes.isError &&
+          deliveryNotes.data !== undefined &&
+          deliveryNotes.data.olderCount > 0 &&
+          head.from !== '' && (
+            <WarningNotice>
+              {olderDeliveryNotesText(deliveryNotes.data.olderCount, head.from)}
+            </WarningNotice>
+          )}
 
         <Panel
           padded={false}
           title={`Vorschau ${monthLabel(head.month)}`}
-          description="Abo wie vereinbart, Lieferscheine und Zeiten ohne MWST. Die Summe mit MWST steht im Entwurf."
+          description="Alle Beträge ohne MWST, wie die Vorschauen sie nennen. Die Summe mit MWST steht im Entwurf."
           action={
             billable.length > 0 ? (
               <span className="flex gap-2">
@@ -477,9 +484,12 @@ function MonthlyInvoices({
             selected={ticked}
             onSelectedChange={(next) =>
               setDeselected(
-                new Set(
-                  billable.map((customer) => customer.partnerId).filter((id) => !next.has(id)),
-                ),
+                new Set([
+                  ...[...deselected].filter(
+                    (id) => !billable.some((customer) => customer.partnerId === id),
+                  ),
+                  ...billable.map((customer) => customer.partnerId).filter((id) => !next.has(id)),
+                ]),
               )
             }
             selectableRow={(customer) => isBillable(customer, deselectedNotes)}
@@ -528,13 +538,14 @@ function MonthlyInvoices({
           </strong>{' '}
           für {monthLabel(head.month)}, Rechnungsdatum {formatDate(head.invoiceDate)}.
         </p>
+        {dateWarning !== null && <p className="mt-2 text-small text-text-secondary">{dateWarning}</p>}
         <p className="mt-2 text-small text-text-tertiary">
           Zuerst {partOrderText(parts)}; je Kunde und Währung ein Sammelentwurf. Jeder Teil rechnet
           beim Start neu, und nichts wird ausgestellt.
         </p>
         {run.isPending && runningPart !== null && (
           <p className="mt-2 text-small text-text-secondary" aria-live="polite">
-            {MONTHLY_INVOICE_PART_LABELS[runningPart]} läuft …
+            {runningText(runningPart)}
           </p>
         )}
       </ConfirmDialog>

@@ -5593,6 +5593,8 @@ export type SubscriptionSkipReason =
   | 'TAX_LIABILITY_STARTS'
   | 'NO_VAT_RATE'
   | 'SPLIT_NOT_POSSIBLE'
+  /** Collecting, no collecting draft in the currency of the contract, and no rate to write one. */
+  | 'NEEDS_EXCHANGE_RATE'
 
 /**
  * One line of the draft a position becomes (`PlannedPartDto`): the whole period when the rate
@@ -5663,6 +5665,8 @@ export type SubscriptionContractPlan = {
   invoiceText?: string | null
   currency?: string | null
   total: number
+  /** The same without VAT, as the draft will split its lines (backend ADR-0178). */
+  totalNet: number
   lines: SubscriptionPlannedLine[]
   skipped: SubscriptionSkippedPeriod[]
   notices: string[]
@@ -5694,12 +5698,15 @@ export type SubscriptionCollectingDraft = {
   documentId?: number | null
   /**
    * Whether the run cannot write this draft for want of an exchange rate: none is there and the
-   * currency is not the bookkeeping one. Its contracts then fail, and it is no invoice.
+   * currency is not the bookkeeping one. The run then skips its contracts, they stay due, and it
+   * is no invoice (backend ADR-0178).
    */
   needsExchangeRate: boolean
   lineCount: number
   /** What its contracts come to as agreed. */
   total: number
+  /** The same without VAT, as the draft will split the lines. */
+  totalNet: number
   /** Its contracts in the order of their sections; their lines stand in `contracts`. */
   contractIds: number[]
   /** For example a second invoice in a second currency, or a missing exchange rate. */

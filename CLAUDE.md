@@ -180,13 +180,17 @@ Stand der Module (in dieser Reihenfolge gebaut):
   Abrechnungsmonat (Vormonat), Stichtag (dessen letzter Tag), Rechnungsdatum (heute) und
   «Lieferscheine ab» (zwölf Monate), dann **je Kunde eine Zeile** aus den drei Vorschauen von Abo,
   Lieferscheinen und Zeiten, im Browser zusammengeführt (`lib/monthlyInvoices.ts`): Verträge, Anzahl
-  Lieferscheine, Stunden «davon 0:30 im Vertrag», je mit Betrag, die Summe je Währung — die einzige
-  Addition der Maske —, «2 Rechnungen: CHF und EUR» und die Hinweise der Backends; aufgeklappt jeder
-  Vertrag, jeder Lieferschein mit eigenem Häkchen und jede Zeile der Zeiten. Häkchen je Kunde, «Alle»
-  und «Keine». «Entwürfe schreiben» ruft **Abo, dann Lieferscheine, dann Zeiten** nur für die
-  angekreuzten Kunden auf, alle mit demselben `invoiceDate`, und zeigt drei Listen je Kunde; scheitert
-  ein Teil, steht die Zeile unter «Fehlgeschlagen» mit dem, was schon im Entwurf steht, und «Zeiten
-  erneut abrechnen» ruft nur diesen Teil. Jeder Teil nur mit seinen beiden Rechten und seinem
+  Lieferscheine, Stunden «davon 0:30 im Vertrag», je mit Betrag ohne MWST, die Summe netto je Währung
+  — die einzige Addition der Maske —, «2 Rechnungen: CHF und EUR» und die Hinweise der Backends;
+  aufgeklappt jeder Vertrag, jeder Lieferschein mit eigenem Häkchen und jede Zeile der Zeiten. Häkchen
+  je Kunde, «Alle» und «Keine»; die Abwahl gilt, solange die Maske offen ist, auch über einen Lauf
+  hinaus. «Entwürfe schreiben» ruft **Abo, dann Lieferscheine, dann Zeiten** nur für die angekreuzten
+  Kunden auf — das Abo ohne `partnerIds`, wenn alle mit Fälligem angekreuzt sind —, alle mit demselben
+  `invoiceDate` (ein Datum weit von heute oder vor dem Monat wird gesagt, nicht gesperrt), und zeigt
+  drei Listen je Kunde; scheitert eine Anfrage, nur für ihre Kunden; die Zeile unter «Fehlgeschlagen»
+  sagt, was schon im Entwurf steht, und «Zeiten erneut abrechnen» ruft nur das Gescheiterte dieses
+  Teils. Ein Vertrag ohne Kurs wird übersprungen («Kurs fehlt»), und hat ein anderer Teil den
+  Sammelentwurf in seiner Währung geschrieben, steht «Abo erneut abrechnen» da. Jeder Teil nur mit seinen beiden Rechten und seinem
   Schalter; der Menüeintrag steht über `NavEntry.anyOf` mit einem davon, und ein Satz sagt, welcher
   Teil fehlt und warum (ADR-0098, Backend ADR-0172 bis ADR-0178). `/abo-lauf` und `/zeiten-abrechnen`
   bleiben. ✅ umgesetzt

@@ -1,4 +1,4 @@
-import { api } from './api'
+import { UnauthorizedError, api } from './api'
 import { formatDurationShort } from './duration'
 import { formatDate, toIsoDate } from './format'
 import { MODULE_NAMES, type LicensedModuleCode } from './modules'
@@ -176,6 +176,37 @@ export function deliveryNotesFromOf(month: string): string {
   if (!isCompleteMonth(month)) return ''
   const [year, number] = month.split('-').map(Number)
   return toIsoDate(new Date(year, number - 12, 1))
+}
+
+/** How far from today an invoice date may lie before the screen says something. */
+export const INVOICE_DATE_WARNING_DAYS = 31
+
+/**
+ * A word about an invoice date that is allowed but unusual. Nothing is refused: the draft takes
+ * any date, and a closed period is refused when it is issued (backend ADR-0178).
+ *
+ * @param invoiceDate the invoice date, `yyyy-mm-dd`
+ * @param month the billing month, `yyyy-MM`
+ * @param today the day the screen is open on
+ * @returns the sentence, or `null` for a usual date or one not yet typed in full
+ */
+export function invoiceDateWarning(
+  invoiceDate: string,
+  month: string,
+  today: Date = new Date(),
+): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(invoiceDate)) return null
+  if (isCompleteMonth(month) && invoiceDate < `${month}-01`) {
+    return `Das Rechnungsdatum ${formatDate(invoiceDate)} liegt vor dem Abrechnungsmonat.`
+  }
+  const [year, number, day] = invoiceDate.split('-').map(Number)
+  const date = Date.UTC(year, number - 1, day)
+  const now = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())
+  const days = Math.round(Math.abs(date - now) / 86_400_000)
+  if (days <= INVOICE_DATE_WARNING_DAYS) return null
+  return date > now
+    ? `Das Rechnungsdatum ${formatDate(invoiceDate)} liegt mehr als einen Monat in der Zukunft.`
+    : `Das Rechnungsdatum ${formatDate(invoiceDate)} liegt mehr als einen Monat zurück.`
 }
 
 /** What the head of the screen holds, as typed. */
@@ -465,8 +496,16 @@ export function timeLinesBilled(customer: MonthlyCustomer): TimeBillingRunPrevie
 
 /**
  * @param customer a row of the month
+ * @returns his contracts with something due, whatever their currency
+ */
+export function subscriptionContractsDue(customer: MonthlyCustomer): SubscriptionContractPlan[] {
+  return customer.subscription?.contracts ?? []
+}
+
+/**
+ * @param customer a row of the month
  * @returns his collecting drafts of the subscription the run can write: not one that lacks an
- *          exchange rate — its contracts fail (backend ADR-0173)
+ *          exchange rate — the run skips its contracts, and they stay due (backend ADR-0178)
  */
 export function subscriptionDraftsWritten(customer: MonthlyCustomer): SubscriptionCollectingDraft[] {
   return (customer.subscription?.drafts ?? []).filter((draft) => !draft.needsExchangeRate)
@@ -484,18 +523,29 @@ export function subscriptionContractsBilled(customer: MonthlyCustomer): Subscrip
 }
 
 /**
- * Whether the run would write anything for the customer, so his row can be ticked.
+ * @param customer a row of the month
+ * @returns true when a contract of his waits for a collecting draft with a rate
+ */
+export function subscriptionNeedsRate(customer: MonthlyCustomer): boolean {
+  return (customer.subscription?.drafts ?? []).some((draft) => draft.needsExchangeRate)
+}
+
+/**
+ * Whether the run has something for the customer, so his row can be ticked.
+ *
+ * <p>A contract waiting for a rate counts: the run takes the customer, skips the contract with
+ * the reason, and the month is covered (backend ADR-0178).
  *
  * @param customer a row of the month
  * @param deselectedNotes the Lieferscheine taken off by hand
- * @returns true when at least one part writes a section for him
+ * @returns true when at least one part has something due for him
  */
 export function isBillable(
   customer: MonthlyCustomer,
   deselectedNotes: ReadonlySet<number>,
 ): boolean {
   return (
-    subscriptionContractsBilled(customer).length > 0 ||
+    subscriptionContractsDue(customer).length > 0 ||
     deliveryNotesTaken(customer, deselectedNotes).length > 0 ||
     timeLinesBilled(customer).length > 0
   )
@@ -515,13 +565,14 @@ function sumPerCurrency(
 
 /**
  * @param customer a row of the month
- * @returns what his contracts come to as agreed, per currency, as the preview sums them per draft
+ * @returns what his contracts come to without VAT, per currency, as the preview sums them per
+ *          draft — a price including VAT is split as the draft will split it (backend ADR-0178)
  */
 export function subscriptionAmounts(customer: MonthlyCustomer): SubscriptionCurrencyTotal[] {
   return sumPerCurrency(
     subscriptionDraftsWritten(customer).map((draft) => ({
       currency: draft.currency,
-      amount: draft.total,
+      amount: draft.totalNet,
     })),
   )
 }
@@ -568,10 +619,8 @@ export function timeMinutes(customer: MonthlyCustomer): { billed: number; includ
 }
 
 /**
- * The sum of the row: the three parts per currency.
- *
- * <p>The subscription counts as agreed, the Lieferscheine and the time without VAT — what each
- * preview has; the total with VAT stands on the draft (frontend ADR-0098).
+ * The sum of the row: the three parts per currency, each without VAT as its preview says it;
+ * the total with VAT stands on the draft (frontend ADR-0098).
  *
  * @param customer a row of the month
  * @param deselectedNotes the Lieferscheine taken off by hand
@@ -744,10 +793,12 @@ export type MonthlyRunRequests = {
 /**
  * The requests of the run for the customers ticked, one per part on the screen.
  *
- * <p>Every part names its customers, so a customer not ticked appears in no run. The subscription
- * names only the customers with something due — sending all of them covers the month (backend
- * ADR-0173). The Lieferscheine name each one ticked: the run writes what the preview showed.
- * The time names its rows: the rows of a customer go together, the time without a project last.
+ * <p>A customer not ticked appears in no part. The subscription goes **without a choice** when
+ * every customer with something due is ticked: one request, whatever their number, and the run
+ * covers the month (backend ADR-0173). Otherwise it names the customers ticked with something
+ * due, and with a customer left out the month stays open anyway. The Lieferscheine name each one
+ * ticked: the run writes what the preview showed. The time names its rows, those of a customer
+ * together.
  *
  * @param head the head of the screen
  * @param customers the rows of the month
@@ -765,12 +816,14 @@ export function monthlyRunRequests(
 ): MonthlyRunRequests {
   const chosen = customers.filter((customer) => ticked.has(customer.partnerId))
   const requests: MonthlyRunRequests = {}
-  const subscribers = chosen.filter((customer) => subscriptionContractsBilled(customer).length > 0)
+  const due = customers.filter((customer) => subscriptionContractsDue(customer).length > 0)
+  const subscribers = chosen.filter((customer) => subscriptionContractsDue(customer).length > 0)
   if (parts.includes('SUBSCRIPTION') && subscribers.length > 0) {
+    const everyone = subscribers.length === due.length
     requests.SUBSCRIPTION = {
       month: head.month,
       collect: true,
-      partnerIds: subscribers.map((customer) => customer.partnerId),
+      ...(everyone ? {} : { partnerIds: subscribers.map((customer) => customer.partnerId) }),
       invoiceDate: head.invoiceDate,
     }
   }
@@ -800,25 +853,25 @@ export function monthlyRunRequests(
 /**
  * @param requests the requests of a run
  * @param partnerId one customer
- * @param customers the rows of the month, which know his Lieferscheine
- * @returns the requests narrowed to him, for «… erneut abrechnen»; a part he has nothing in is
- *          left out
+ * @param customers the rows of the month, which know his contracts and Lieferscheine
+ * @returns the requests narrowed to him; a part he has nothing in is left out
  */
 export function requestsFor(
   requests: MonthlyRunRequests,
   partnerId: number,
   customers: readonly MonthlyCustomer[],
 ): MonthlyRunRequests {
+  const customer = customers.find((candidate) => candidate.partnerId === partnerId)
   const narrowed: MonthlyRunRequests = {}
-  if (requests.SUBSCRIPTION?.partnerIds?.includes(partnerId)) {
-    narrowed.SUBSCRIPTION = { ...requests.SUBSCRIPTION, partnerIds: [partnerId] }
+  const subscription = requests.SUBSCRIPTION
+  const subscribes =
+    subscription?.partnerIds?.includes(partnerId) ??
+    (customer !== undefined && subscriptionContractsDue(customer).length > 0)
+  if (subscription !== undefined && subscribes) {
+    narrowed.SUBSCRIPTION = { ...subscription, partnerIds: [partnerId] }
   }
   const delivery = requests.DELIVERY_NOTES
-  const his = new Set(
-    (customers.find((customer) => customer.partnerId === partnerId)?.deliveryNotes ?? []).map(
-      (line) => line.deliveryNoteId,
-    ),
-  )
+  const his = new Set((customer?.deliveryNotes ?? []).map((line) => line.deliveryNoteId))
   const notes = delivery?.deliveryNoteIds?.filter((id) => his.has(id)) ?? []
   if (delivery !== undefined && notes.length > 0) {
     narrowed.DELIVERY_NOTES = { ...delivery, partnerIds: [partnerId], deliveryNoteIds: notes }
@@ -829,6 +882,58 @@ export function requestsFor(
     narrowed.TIMES = { ...time, targets }
   }
   return narrowed
+}
+
+/**
+ * The request that runs one part again for one customer, «… erneut abrechnen».
+ *
+ * <p>Only what failed goes again where the failure names it: the Lieferscheine and the rows of
+ * time that broke. The subscription can only be named by customer; what it wrote the first time
+ * comes back as billed already and does not replace what was written ({@link withPartOutcome}).
+ *
+ * @param requests the requests of the run
+ * @param partnerId the customer
+ * @param part the part to run again
+ * @param customers the rows of the month the run was about
+ * @param outcome what the run did for the customer so far
+ * @returns the request of that part alone; empty when he has nothing in it
+ */
+export function retryRequests(
+  requests: MonthlyRunRequests,
+  partnerId: number,
+  part: MonthlyInvoicePart,
+  customers: readonly MonthlyCustomer[],
+  outcome: CustomerOutcome | undefined,
+): MonthlyRunRequests {
+  const narrowed = requestsFor(requests, partnerId, customers)
+  const failedKeys = (outcome?.parts[part]?.failed ?? []).map((item) => item.key)
+  const named = (prefix: string) =>
+    failedKeys.length > 0 && failedKeys.every((key) => key.startsWith(prefix))
+  if (part === 'SUBSCRIPTION') {
+    return narrowed.SUBSCRIPTION === undefined ? {} : { SUBSCRIPTION: narrowed.SUBSCRIPTION }
+  }
+  if (part === 'DELIVERY_NOTES') {
+    const delivery = narrowed.DELIVERY_NOTES
+    if (delivery === undefined) return {}
+    if (!named(NOTE_KEY)) return { DELIVERY_NOTES: delivery }
+    const failed = new Set(failedKeys)
+    return {
+      DELIVERY_NOTES: {
+        ...delivery,
+        deliveryNoteIds: (delivery.deliveryNoteIds ?? []).filter((id) => failed.has(noteKey(id))),
+      },
+    }
+  }
+  const time = narrowed.TIMES
+  if (time === undefined) return {}
+  if (!named(ROW_KEY)) return { TIMES: time }
+  const failed = new Set(failedKeys)
+  return {
+    TIMES: {
+      ...time,
+      targets: time.targets.filter((target) => failed.has(rowKey(target.partnerId, target.projectId))),
+    },
+  }
 }
 
 /** The most customers or Lieferscheine one request of the subscription or Lieferscheine names. */
@@ -843,48 +948,43 @@ function piecesOf<T>(items: readonly T[], size: number): T[][] {
   return pieces
 }
 
+/** One request of a part, and the customers it is for. */
+export type RunPiece<R> = { request: R; partnerIds: number[] }
+
 /**
- * Writes the subscription part: a section per contract in the collecting draft of its customer.
- * More than {@link MAX_RUN_IDS} customers go in several requests, one after the other.
+ * The requests the subscription part goes in. Without a choice it is one, for every customer
+ * with something due; with one, at most {@link MAX_RUN_IDS} customers each.
  *
- * @param tenantId the tenant
- * @param request what to write
- * @returns the lists of every request, put together
+ * @param request what the part sends
+ * @param customers the rows of the month
+ * @returns the requests, in order
  */
-export async function runSubscriptionPart(
-  tenantId: number,
+export function subscriptionPieces(
   request: SubscriptionRunRequest,
-): Promise<SubscriptionRunResult> {
-  const results: SubscriptionRunResult[] = []
-  for (const partnerIds of piecesOf(request.partnerIds ?? [], MAX_RUN_IDS)) {
-    results.push(
-      await api.post<SubscriptionRunResult>(subscriptionRunsUrl(tenantId), { ...request, partnerIds }),
-    )
+  customers: readonly MonthlyCustomer[],
+): RunPiece<SubscriptionRunRequest>[] {
+  if (request.partnerIds === undefined) {
+    const due = customers.filter((customer) => subscriptionContractsDue(customer).length > 0)
+    return [{ request, partnerIds: due.map((customer) => customer.partnerId) }]
   }
-  return {
-    runId: results[results.length - 1]?.runId ?? 0,
-    month: request.month,
-    created: results.flatMap((result) => result.created),
-    skipped: results.flatMap((result) => result.skipped),
-    failed: results.flatMap((result) => result.failed),
-    notices: results.flatMap((result) => result.notices),
-  }
+  return piecesOf(request.partnerIds, MAX_RUN_IDS).map((partnerIds) => ({
+    request: { ...request, partnerIds },
+    partnerIds,
+  }))
 }
 
 /**
- * Writes the Lieferscheine: a section each in the collecting draft of its customer and currency.
- * More than {@link MAX_RUN_IDS} go in several requests, each naming the customers of its own.
+ * The requests the Lieferscheine go in: at most {@link MAX_RUN_IDS} each, every request naming
+ * the customers of its own Lieferscheine.
  *
- * @param tenantId the tenant
- * @param request what to write
+ * @param request what the part sends
  * @param customers the rows of the month, which know the customer of each Lieferschein
- * @returns the lists of every request, put together
+ * @returns the requests, in order
  */
-export async function runDeliveryNotePart(
-  tenantId: number,
+export function deliveryNotePieces(
   request: DeliveryNoteBillingRequest,
   customers: readonly MonthlyCustomer[],
-): Promise<DeliveryNoteBillingResult> {
+): RunPiece<DeliveryNoteBillingRequest>[] {
   const named = new Set(request.partnerIds ?? [])
   const customerOf = new Map(
     customers
@@ -893,46 +993,106 @@ export async function runDeliveryNotePart(
         (customer.deliveryNotes ?? []).map((line) => [line.deliveryNoteId, customer.partnerId] as const),
       ),
   )
-  const results: DeliveryNoteBillingResult[] = []
-  for (const deliveryNoteIds of piecesOf(request.deliveryNoteIds ?? [], MAX_RUN_IDS)) {
+  return piecesOf(request.deliveryNoteIds ?? [], MAX_RUN_IDS).map((deliveryNoteIds) => {
     const partnerIds = [...new Set(deliveryNoteIds.map((id) => customerOf.get(id)))].filter(
       (id): id is number => id !== undefined,
     )
-    results.push(
-      await api.post<DeliveryNoteBillingResult>(deliveryNoteBillingUrl(tenantId), {
-        ...request,
-        partnerIds,
-        deliveryNoteIds,
-      }),
-    )
-  }
-  return {
-    written: results.flatMap((result) => result.written),
-    skipped: results.flatMap((result) => result.skipped),
-    failed: results.flatMap((result) => result.failed),
-  }
+    return { request: { ...request, partnerIds, deliveryNoteIds }, partnerIds }
+  })
 }
 
 /**
- * Writes the time: a section per row in the collecting draft of its customer.
+ * The requests the time goes in, as {@link timeTargetChunks} cuts the rows.
+ *
+ * @param request what the part sends
+ * @returns the requests, in order
+ */
+export function timePieces(request: TimeBillingRunRequest): RunPiece<TimeBillingRunRequest>[] {
+  return timeTargetChunks(request.targets).map((targets) => ({
+    request: { ...request, targets },
+    partnerIds: [...new Set(targets.map((target) => target.partnerId))],
+  }))
+}
+
+/** A request that failed as a whole, and the customers it was for. */
+type PieceFailure = { partnerIds: number[]; message: string }
+
+/**
+ * Sends the requests one after the other. One that fails is noted with the customers it was for,
+ * and the others go all the same: what a request wrote stays written. A lost session ends it.
+ */
+async function sendPieces<R, A>(
+  pieces: readonly RunPiece<R>[],
+  send: (request: R) => Promise<A>,
+): Promise<{ answers: A[]; failures: PieceFailure[] }> {
+  const answers: A[] = []
+  const failures: PieceFailure[] = []
+  for (const piece of pieces) {
+    try {
+      answers.push(await send(piece.request))
+    } catch (error) {
+      if (error instanceof UnauthorizedError) throw error
+      failures.push({
+        partnerIds: piece.partnerIds,
+        message: error instanceof Error ? error.message : 'Die Anfrage ist fehlgeschlagen.',
+      })
+    }
+  }
+  return { answers, failures }
+}
+
+/**
+ * Runs one part of the month and says, per customer, what it did.
+ *
+ * <p>The part goes in as many requests as {@link subscriptionPieces}, {@link deliveryNotePieces}
+ * and {@link timePieces} cut it into. A request that fails fails for its own customers only; the
+ * answers of the others stand.
  *
  * @param tenantId the tenant
- * @param request what to write
- * @returns the lists of every request, put together
+ * @param part the part to run
+ * @param requests the requests of the run; the part runs only where one is there
+ * @param customers the rows of the month the run is about
+ * @returns what the part did, per customer
+ * @throws UnauthorizedError when the session is gone
  */
-export async function runTimePart(
+export async function runPart(
   tenantId: number,
-  request: TimeBillingRunRequest,
-): Promise<TimeBillingRunResult> {
-  const results: TimeBillingRunResult[] = []
-  for (const targets of timeTargetChunks(request.targets)) {
-    results.push(await api.post<TimeBillingRunResult>(billingRunUrl(tenantId), { ...request, targets }))
+  part: MonthlyInvoicePart,
+  requests: MonthlyRunRequests,
+  customers: readonly MonthlyCustomer[],
+): Promise<PartOutcomes> {
+  const failed = (failures: PieceFailure[]) =>
+    failures.map((failure) => wholePartFailed(failure.partnerIds, customers, failure.message))
+  if (part === 'SUBSCRIPTION' && requests.SUBSCRIPTION !== undefined) {
+    const { answers, failures } = await sendPieces(
+      subscriptionPieces(requests.SUBSCRIPTION, customers),
+      (request) => api.post<SubscriptionRunResult>(subscriptionRunsUrl(tenantId), request),
+    )
+    return combineOutcomes([
+      ...answers.map((answer) => subscriptionOutcomes(answer, customers)),
+      ...failed(failures),
+    ])
   }
-  return {
-    created: results.flatMap((result) => result.created),
-    skipped: results.flatMap((result) => result.skipped),
-    failed: results.flatMap((result) => result.failed),
+  if (part === 'DELIVERY_NOTES' && requests.DELIVERY_NOTES !== undefined) {
+    const { answers, failures } = await sendPieces(
+      deliveryNotePieces(requests.DELIVERY_NOTES, customers),
+      (request) => api.post<DeliveryNoteBillingResult>(deliveryNoteBillingUrl(tenantId), request),
+    )
+    return combineOutcomes([
+      ...answers.map((answer) => deliveryNoteOutcomes(answer, customers)),
+      ...failed(failures),
+    ])
   }
+  if (part === 'TIMES' && requests.TIMES !== undefined) {
+    const { answers, failures } = await sendPieces(timePieces(requests.TIMES), (request) =>
+      api.post<TimeBillingRunResult>(billingRunUrl(tenantId), request),
+    )
+    return combineOutcomes([
+      ...answers.map((answer) => timeOutcomes(answer, customers)),
+      ...failed(failures),
+    ])
+  }
+  return new Map()
 }
 
 // --- what the run did, per customer -----------------------------------------------------
@@ -940,16 +1100,27 @@ export async function runTimePart(
 /** A draft the run wrote into. */
 export type DraftWritten = { documentId: number; currency: string; newDraft: boolean }
 
+/**
+ * One thing a part did for a customer, and what it was about: a contract, a Lieferschein, a row
+ * of time, or the whole request. The key lets a second pass tell the same thing apart.
+ */
+export type OutcomeItem = { key: string; text: string }
+
 /** What one part did for one customer. */
 export type PartOutcome = {
-  /** What was written, one sentence each: «Vertrag V-00007», «Lieferschein LS-00042». */
-  written: string[]
+  /** What was written: «Vertrag V-00007», «Lieferschein LS-00042». */
+  written: OutcomeItem[]
   /** What was left alone, with the reason of the backend. */
-  skipped: string[]
+  skipped: OutcomeItem[]
   /** What broke, with the sentence of the backend. */
-  failed: string[]
+  failed: OutcomeItem[]
   /** The drafts written into. */
   drafts: DraftWritten[]
+  /**
+   * The currencies of contracts the subscription skipped for want of a rate: a collecting draft
+   * in one of them written by another part lets the subscription go again (backend ADR-0178).
+   */
+  awaitingRate: string[]
 }
 
 /** What the run did for one customer, part by part. */
@@ -972,11 +1143,33 @@ export function outcomeKey(partnerId: number | null | undefined, name: string): 
   return partnerId == null ? `name:${name}` : `id:${partnerId}`
 }
 
+const CONTRACT_KEY = 'contract:'
+const NOTE_KEY = 'note:'
+const ROW_KEY = 'row:'
+/** The key of a failure of a whole request. */
+const REQUEST_KEY = 'request'
+
+function contractKey(contractId: number): string {
+  return `${CONTRACT_KEY}${contractId}`
+}
+
+function noteKey(deliveryNoteId: number): string {
+  return `${NOTE_KEY}${deliveryNoteId}`
+}
+
+function rowKey(partnerId: number, projectId: number | null | undefined): string {
+  return `${ROW_KEY}${partnerId}-${projectId ?? 'ohne'}`
+}
+
 /** What one part did, per customer, by the key of {@link outcomeKey}. */
 export type PartOutcomes = Map<
   string,
   { partnerId: number | null; customerName: string; outcome: PartOutcome }
 >
+
+function emptyPart(): PartOutcome {
+  return { written: [], skipped: [], failed: [], drafts: [], awaitingRate: [] }
+}
 
 /** The outcome of the part for one customer, made where there is none yet. */
 function partFor(
@@ -987,50 +1180,92 @@ function partFor(
   const key = outcomeKey(partnerId, customerName)
   const known = outcomes.get(key)
   if (known !== undefined) return known.outcome
-  const outcome: PartOutcome = { written: [], skipped: [], failed: [], drafts: [] }
+  const outcome = emptyPart()
   outcomes.set(key, { partnerId: partnerId ?? null, customerName, outcome })
   return outcome
 }
 
-function draftOnce(part: PartOutcome, draft: DraftWritten): void {
-  if (part.drafts.some((known) => known.documentId === draft.documentId)) return
-  part.drafts.push(draft)
+function withDraft(drafts: readonly DraftWritten[], draft: DraftWritten): DraftWritten[] {
+  return drafts.some((known) => known.documentId === draft.documentId) ? [...drafts] : [...drafts, draft]
+}
+
+/**
+ * Puts the outcomes of several requests of one part together, customer by customer.
+ *
+ * @param all what each request did
+ * @returns one outcome of the part per customer
+ */
+export function combineOutcomes(all: readonly PartOutcomes[]): PartOutcomes {
+  const combined: PartOutcomes = new Map()
+  for (const outcomes of all) {
+    for (const [, { partnerId, customerName, outcome }] of outcomes) {
+      const part = partFor(combined, partnerId, customerName)
+      part.written.push(...outcome.written)
+      part.skipped.push(...outcome.skipped)
+      part.failed.push(...outcome.failed)
+      part.drafts = outcome.drafts.reduce(withDraft, part.drafts)
+      part.awaitingRate.push(...outcome.awaitingRate.filter((code) => !part.awaitingRate.includes(code)))
+    }
+  }
+  return combined
 }
 
 /**
  * What the subscription part did, per customer.
  *
  * @param result the answer of the run
- * @param customers the rows of the month, which know the customer of each contract
+ * @param customers the rows of the month, which know the customer and currency of each contract
  * @returns one outcome of the part per customer
  */
 export function subscriptionOutcomes(
   result: SubscriptionRunResult,
   customers: readonly MonthlyCustomer[],
 ): PartOutcomes {
+  const contractOf = (contractId: number) => {
+    for (const customer of customers) {
+      const contract = customer.subscription?.contracts.find((plan) => plan.contractId === contractId)
+      if (contract !== undefined) return { customer, currency: contract.currency ?? null }
+      if (customer.subscription?.skipped.some((period) => period.contractId === contractId)) {
+        return { customer, currency: null }
+      }
+    }
+    return undefined
+  }
   const ownerOf = (contractId: number, fallbackName: string) => {
-    const owner = customers.find((customer) =>
-      customer.subscription?.contracts.some((contract) => contract.contractId === contractId) ||
-      customer.subscription?.skipped.some((period) => period.contractId === contractId),
-    )
-    return owner === undefined
+    const known = contractOf(contractId)
+    return known === undefined
       ? { partnerId: null, name: fallbackName }
-      : { partnerId: owner.partnerId, name: owner.customerName }
+      : { partnerId: known.customer.partnerId, name: known.customer.customerName }
   }
   const outcomes: PartOutcomes = new Map()
   for (const created of result.created) {
     const owner = ownerOf(created.contractId, created.customerName)
     const part = partFor(outcomes, owner.partnerId, owner.name)
-    part.written.push(`Vertrag ${created.contractNumber}`)
-    draftOnce(part, { documentId: created.documentId, currency: created.currency, newDraft: created.newDraft })
+    part.written.push({ key: contractKey(created.contractId), text: `Vertrag ${created.contractNumber}` })
+    part.drafts = withDraft(part.drafts, {
+      documentId: created.documentId,
+      currency: created.currency,
+      newDraft: created.newDraft,
+    })
   }
   for (const period of result.skipped) {
     const owner = ownerOf(period.contractId, period.contractNumber)
-    partFor(outcomes, owner.partnerId, owner.name).skipped.push(`${skippedPeriodText(period)}. ${period.message}`)
+    const part = partFor(outcomes, owner.partnerId, owner.name)
+    part.skipped.push({
+      key: contractKey(period.contractId),
+      text: `${skippedPeriodText(period)}. ${period.message}`,
+    })
+    const currency = contractOf(period.contractId)?.currency
+    if (period.reason === 'NEEDS_EXCHANGE_RATE' && currency && !part.awaitingRate.includes(currency)) {
+      part.awaitingRate.push(currency)
+    }
   }
   for (const failed of result.failed) {
     const owner = ownerOf(failed.contractId, failed.customerName)
-    partFor(outcomes, owner.partnerId, owner.name).failed.push(`Vertrag ${failed.contractNumber}: ${failed.message}`)
+    partFor(outcomes, owner.partnerId, owner.name).failed.push({
+      key: contractKey(failed.contractId),
+      text: `Vertrag ${failed.contractNumber}: ${failed.message}`,
+    })
   }
   return outcomes
 }
@@ -1049,18 +1284,33 @@ export function deliveryNoteOutcomes(
   const nameOf = (partnerId: number | null | undefined) =>
     customers.find((customer) => customer.partnerId === partnerId)?.customerName ??
     (partnerId == null ? 'Ohne Kunde' : `Kunde ${partnerId}`)
+  const keyOf = (left: { deliveryNoteId?: number | null; partnerId?: number | null }) =>
+    left.deliveryNoteId == null ? REQUEST_KEY : noteKey(left.deliveryNoteId)
   const outcomes: PartOutcomes = new Map()
   for (const written of result.written) {
     const part = partFor(outcomes, written.partnerId, nameOf(written.partnerId))
-    part.written.push(`Lieferschein ${written.deliveryNoteNumber}`)
-    draftOnce(part, { documentId: written.documentId, currency: written.currency, newDraft: written.newDraft })
+    part.written.push({
+      key: noteKey(written.deliveryNoteId),
+      text: `Lieferschein ${written.deliveryNoteNumber}`,
+    })
+    part.drafts = withDraft(part.drafts, {
+      documentId: written.documentId,
+      currency: written.currency,
+      newDraft: written.newDraft,
+    })
   }
   for (const left of result.skipped) {
-    partFor(outcomes, left.partnerId, nameOf(left.partnerId)).skipped.push(left.message)
+    partFor(outcomes, left.partnerId, nameOf(left.partnerId)).skipped.push({
+      key: keyOf(left),
+      text: left.message,
+    })
   }
   for (const left of result.failed) {
     const subject = left.deliveryNoteNumber ? `Lieferschein ${left.deliveryNoteNumber}: ` : ''
-    partFor(outcomes, left.partnerId, nameOf(left.partnerId)).failed.push(`${subject}${left.message}`)
+    partFor(outcomes, left.partnerId, nameOf(left.partnerId)).failed.push({
+      key: keyOf(left),
+      text: `${subject}${left.message}`,
+    })
   }
   return outcomes
 }
@@ -1089,24 +1339,33 @@ export function timeOutcomes(
   const outcomes: PartOutcomes = new Map()
   for (const created of result.created) {
     const part = partFor(outcomes, created.partnerId, nameOf(created.partnerId))
-    part.written.push(rowText(created.partnerId, created.projectId))
-    draftOnce(part, { documentId: created.documentId, currency: created.currency, newDraft: created.newDraft })
+    part.written.push({
+      key: rowKey(created.partnerId, created.projectId),
+      text: rowText(created.partnerId, created.projectId),
+    })
+    part.drafts = withDraft(part.drafts, {
+      documentId: created.documentId,
+      currency: created.currency,
+      newDraft: created.newDraft,
+    })
   }
   for (const left of result.skipped) {
-    partFor(outcomes, left.partnerId, nameOf(left.partnerId)).skipped.push(
-      `${rowText(left.partnerId, left.projectId)}: ${left.message}`,
-    )
+    partFor(outcomes, left.partnerId, nameOf(left.partnerId)).skipped.push({
+      key: rowKey(left.partnerId, left.projectId),
+      text: `${rowText(left.partnerId, left.projectId)}: ${left.message}`,
+    })
   }
   for (const left of result.failed) {
-    partFor(outcomes, left.partnerId, nameOf(left.partnerId)).failed.push(
-      `${rowText(left.partnerId, left.projectId)}: ${left.message}`,
-    )
+    partFor(outcomes, left.partnerId, nameOf(left.partnerId)).failed.push({
+      key: rowKey(left.partnerId, left.projectId),
+      text: `${rowText(left.partnerId, left.projectId)}: ${left.message}`,
+    })
   }
   return outcomes
 }
 
 /**
- * A part whose request failed as a whole: every customer it was for failed in it.
+ * A request that failed as a whole: every customer it was for failed in the part.
  *
  * @param partnerIds the customers the request named
  * @param customers the rows of the month, for the names
@@ -1121,25 +1380,50 @@ export function wholePartFailed(
   const outcomes: PartOutcomes = new Map()
   for (const partnerId of new Set(partnerIds)) {
     const name = customers.find((customer) => customer.partnerId === partnerId)?.customerName
-    partFor(outcomes, partnerId, name ?? `Kunde ${partnerId}`).failed.push(message)
+    partFor(outcomes, partnerId, name ?? `Kunde ${partnerId}`).failed.push({
+      key: REQUEST_KEY,
+      text: message,
+    })
   }
   return outcomes
 }
 
+/** Keeps each item once, by key and text. */
+function onceEach(items: readonly OutcomeItem[]): OutcomeItem[] {
+  const seen = new Set<string>()
+  return items.filter((item) => {
+    const id = `${item.key}|${item.text}`
+    if (seen.has(id)) return false
+    seen.add(id)
+    return true
+  })
+}
+
 /**
- * @param request what a part sent
- * @returns the customers it named, in order
+ * What a part did for a customer after a second pass — «erneut abrechnen» — on top of the first.
+ *
+ * <p>What either pass wrote stays written. What the second pass leaves alone because the first
+ * wrote it — a period billed already — is not said, and what the first left alone and the second
+ * wrote is gone. The failures are the second pass's: it ran exactly what had failed.
  */
-export function customersOfRequest(
-  request: SubscriptionRunRequest | DeliveryNoteBillingRequest | TimeBillingRunRequest,
-): number[] {
-  if ('targets' in request) return [...new Set(request.targets.map((target) => target.partnerId))]
-  return [...(request.partnerIds ?? [])]
+function mergePart(before: PartOutcome, after: PartOutcome): PartOutcome {
+  const writtenBefore = new Set(before.written.map((item) => item.key))
+  const writtenAfter = new Set(after.written.map((item) => item.key))
+  return {
+    written: onceEach([...before.written, ...after.written]),
+    skipped: onceEach([
+      ...before.skipped.filter((item) => !writtenAfter.has(item.key)),
+      ...after.skipped.filter((item) => !writtenBefore.has(item.key)),
+    ]),
+    failed: after.failed,
+    drafts: after.drafts.reduce(withDraft, before.drafts),
+    awaitingRate: after.awaitingRate,
+  }
 }
 
 /**
  * Puts the outcome of one part into the outcome of the run. A customer named again — «erneut
- * abrechnen» — has his former outcome of the part replaced; his other parts stay as they were.
+ * abrechnen» — keeps what the part wrote before; his other parts stay as they were.
  *
  * @param outcome the outcome so far
  * @param part the part
@@ -1152,12 +1436,13 @@ export function withPartOutcome(
   byCustomer: PartOutcomes,
 ): MonthlyRunOutcome {
   const next: MonthlyRunOutcome = new Map(outcome)
-  for (const [key, { partnerId, customerName, outcome: partOutcome }] of byCustomer) {
+  for (const [key, { partnerId, customerName, outcome: fresh }] of byCustomer) {
     const known = next.get(key)
+    const before = known?.parts[part]
     next.set(key, {
       partnerId,
       customerName: known?.customerName ?? customerName,
-      parts: { ...(known?.parts ?? {}), [part]: partOutcome },
+      parts: { ...(known?.parts ?? {}), [part]: before === undefined ? fresh : mergePart(before, fresh) },
     })
   }
   return next
@@ -1202,17 +1487,54 @@ export function failedParts(customer: CustomerOutcome): MonthlyInvoicePart[] {
 }
 
 /**
+ * The currencies in which the subscription waits for a rate and another part has written a
+ * collecting draft since: there the subscription can go again.
+ *
+ * @param customer what the run did for one customer
+ * @returns the currencies, empty for none
+ */
+export function rateReadyCurrencies(customer: CustomerOutcome): string[] {
+  const waiting = customer.parts.SUBSCRIPTION?.awaitingRate ?? []
+  const written = new Set(
+    MONTHLY_INVOICE_PARTS.filter((part) => part !== 'SUBSCRIPTION').flatMap((part) =>
+      (customer.parts[part]?.drafts ?? []).map((draft) => draft.currency),
+    ),
+  )
+  return waiting.filter((currency) => written.has(currency))
+}
+
+/**
+ * @param customer what the run did for one customer
+ * @returns the parts that can run again for him: those that broke, and the subscription where a
+ *          collecting draft it waited for is there now
+ */
+export function retryableParts(customer: CustomerOutcome): MonthlyInvoicePart[] {
+  const failed = failedParts(customer)
+  if (failed.includes('SUBSCRIPTION') || rateReadyCurrencies(customer).length === 0) return failed
+  return MONTHLY_INVOICE_PARTS.filter((part) => part === 'SUBSCRIPTION' || failed.includes(part))
+}
+
+/**
+ * @param customer what the run did for one customer
+ * @returns «Der Sammelentwurf in EUR ist jetzt da: das Abo lässt sich nachholen.», or `null`
+ */
+export function rateReadyText(customer: CustomerOutcome): string | null {
+  const currencies = rateReadyCurrencies(customer)
+  if (currencies.length === 0) return null
+  const drafts = currencies.length === 1 ? 'Der Sammelentwurf' : 'Die Sammelentwürfe'
+  const verb = currencies.length === 1 ? 'ist' : 'sind'
+  return `${drafts} in ${listed(currencies)} ${verb} jetzt da: das Abo lässt sich nachholen.`
+}
+
+/**
  * @param customer what the run did for one customer
  * @returns the drafts written into for him, each once
  */
 export function draftsOf(customer: CustomerOutcome): DraftWritten[] {
-  const drafts: DraftWritten[] = []
-  for (const part of MONTHLY_INVOICE_PARTS) {
-    for (const draft of customer.parts[part]?.drafts ?? []) {
-      if (!drafts.some((known) => known.documentId === draft.documentId)) drafts.push(draft)
-    }
-  }
-  return drafts
+  return MONTHLY_INVOICE_PARTS.flatMap((part) => customer.parts[part]?.drafts ?? []).reduce(
+    withDraft,
+    [] as DraftWritten[],
+  )
 }
 
 /**
@@ -1240,6 +1562,16 @@ export function failedHintText(customer: CustomerOutcome): string {
  */
 export function retryLabel(part: MonthlyInvoicePart): string {
   return `${MONTHLY_INVOICE_PART_LABELS[part]} erneut abrechnen`
+}
+
+/**
+ * @param part the part running
+ * @returns «Abo läuft …», «Lieferscheine laufen …», «Zeiten laufen …»
+ */
+export function runningText(part: MonthlyInvoicePart): string {
+  return part === 'SUBSCRIPTION'
+    ? `${MONTHLY_INVOICE_PART_LABELS[part]} läuft …`
+    : `${MONTHLY_INVOICE_PART_LABELS[part]} laufen …`
 }
 
 /**
