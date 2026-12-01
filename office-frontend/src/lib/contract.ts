@@ -1,14 +1,17 @@
 import type { BadgeTone } from '../components/Badge'
+import { formatDurationShort } from './duration'
 import type { FieldErrors } from './fieldErrors'
-import { formatQuantity, parseDecimal } from './format'
+import { formatDate, formatQuantity, parseDecimal } from './format'
 import { listQuery } from './paging'
 import type {
   BillingInterval,
   Contract,
   ContractEndReason,
+  ContractIncludedTimeStanding,
   ContractPosition,
   ContractPositionRequest,
   ContractRequest,
+  ContractService,
   ContractSlaValue,
   ContractSlaValueRequest,
   ContractStatus,
@@ -94,6 +97,16 @@ export const BILLING_INTERVAL_PER: Record<BillingInterval, string> = {
   QUARTERLY: 'pro Quartal',
   YEARLY: 'pro Jahr',
 }
+
+/** How a position says the period its included time counts in: «enthält je Monat 0:30 Support». */
+const INCLUDED_PER: Record<BillingInterval, string> = {
+  MONTHLY: 'je Monat',
+  QUARTERLY: 'je Quartal',
+  YEARLY: 'je Jahr',
+}
+
+/** The most minutes one period includes, as the backend takes them: every minute of a leap year. */
+export const INCLUDED_MINUTES_MAX = 527_040
 
 /** The unit of a notice period, singular and plural. */
 const NOTICE_UNIT_WORDS: Record<NoticePeriodUnit, [string, string]> = {
@@ -321,6 +334,51 @@ export function contractCustomersUrl(tenantId: number, search: string): string {
 }
 
 /**
+ * The services a position can include time of: active and sold in hours, at most twenty, under
+ * `CONTRACT_READ` and not a product right (backend ADR-0176).
+ *
+ * @param tenantId the tenant
+ * @param search what was typed, empty for the first ones by name
+ * @returns the address of the lookup
+ */
+export function contractServicesUrl(tenantId: number, search: string): string {
+  const query = listQuery({ search })
+  return `${contractsUrl(tenantId)}/services${query === '' ? '' : `?${query}`}`
+}
+
+/**
+ * Where the time the contracts of a customer include stands in the period running today. The
+ * time tracking answers it, because the contract module does not know the times (backend
+ * ADR-0176).
+ *
+ * @param tenantId the tenant
+ * @param partnerId the customer of the contract
+ * @returns the address of the standings
+ */
+export function includedTimeStandingUrl(tenantId: number, partnerId: number): string {
+  return `/api/tenants/${tenantId}/time-tracking/included-time?partnerId=${partnerId}`
+}
+
+/**
+ * @param tenantId the tenant
+ * @param partnerId the customer of the contract
+ * @returns the query key of the standings, below the one of the contracts
+ */
+export function includedTimeStandingKey(tenantId: number, partnerId: number): unknown[] {
+  return [...contractsKey(tenantId), 'included-time', partnerId]
+}
+
+/**
+ * @param service a service as the lookup or the contract names it
+ * @returns «L-03 · Support», or the name alone without a number
+ */
+export function contractServiceLabel(
+  service: Pick<ContractService, 'productNumber' | 'name'>,
+): string {
+  return service.productNumber ? `${service.productNumber} · ${service.name}` : service.name
+}
+
+/**
  * What the customer pays for a product, as the product module resolves it: customer price,
  * price group, base price.
  *
@@ -399,6 +457,14 @@ export type PositionForm = {
    * changed, because the mask does not work it out again.
    */
   amount: number | null
+  /** The time each period includes, as typed: «0:30», «1.5», «90m»; empty for none. */
+  includedMinutes: string
+  /** The service that time is for, `null` while none is chosen. */
+  includedProductId: number | null
+  /** Its name as the contract copied it or the lookup gave it, for the list of positions. */
+  includedServiceName: string
+  /** What stands in the field of the service: its label once chosen, the term while searching. */
+  includedServiceTerm: string
 }
 
 /** One service level value as it lives in the form: the target as typed. */
@@ -460,6 +526,10 @@ export function emptyPositionForm(currency = ''): PositionForm {
     vatCategory: 'STANDARD',
     interval: 'MONTHLY',
     amount: null,
+    includedMinutes: '',
+    includedProductId: null,
+    includedServiceName: '',
+    includedServiceTerm: '',
   }
 }
 
@@ -508,9 +578,19 @@ export function agreementChanged(stored: ContractForm, form: ContractForm): bool
   return agreed(stored) !== agreed(form)
 }
 
-/** A position without what the backend worked out for it, so only what was typed counts. */
+/**
+ * A position without what the backend worked out for it, so only what was typed counts: the
+ * included time by its minutes and service, not by how it was typed or how the service is named.
+ */
 function agreedPart(position: PositionForm): PositionForm {
-  return { ...position, amount: null }
+  const included = readIncludedMinutes(position.includedMinutes)
+  return {
+    ...position,
+    amount: null,
+    includedMinutes: included.state === 'read' ? String(included.minutes) : position.includedMinutes,
+    includedServiceName: '',
+    includedServiceTerm: '',
+  }
 }
 
 /**
@@ -577,6 +657,7 @@ export function endingComplaints(contract: Contract, form: EndingForm): FieldErr
  * @returns the position as the form holds it, its amount included
  */
 export function toPositionForm(position: ContractPosition): PositionForm {
+  const included = position.includedTime ?? null
   return {
     positionKey: position.positionKey,
     title: position.title,
@@ -589,6 +670,13 @@ export function toPositionForm(position: ContractPosition): PositionForm {
     vatCategory: position.vatCategory,
     interval: position.interval,
     amount: position.amount,
+    includedMinutes: included === null ? '' : formatDurationShort(included.minutes),
+    includedProductId: included === null ? null : included.productId,
+    includedServiceName: included === null ? '' : included.productName,
+    includedServiceTerm:
+      included === null
+        ? ''
+        : contractServiceLabel({ productNumber: included.productNumber, name: included.productName }),
   }
 }
 
@@ -638,8 +726,114 @@ function samePosition(left: PositionForm, right: PositionForm): boolean {
     left.currency === right.currency &&
     left.priceIncludesVat === right.priceIncludesVat &&
     left.vatCategory === right.vatCategory &&
-    left.interval === right.interval
+    left.interval === right.interval &&
+    minutesOf(left.includedMinutes) === minutesOf(right.includedMinutes) &&
+    left.includedProductId === right.includedProductId
   )
+}
+
+/** The included minutes as read, `null` for none or for what cannot be read. */
+function minutesOf(input: string): number | null {
+  const reading = readIncludedMinutes(input)
+  return reading.state === 'read' ? reading.minutes : null
+}
+
+/** What the field «Enthält je Periode» says: nothing, a number of minutes, or why it is none. */
+export type IncludedMinutesReading =
+  | { state: 'empty' }
+  | { state: 'read'; minutes: number }
+  | { state: 'refused'; message: string }
+
+/** «1:30», «40:00», «120:15» — hours, any number of them, and minutes. */
+const INCLUDED_CLOCK = /^(\d+):(\d{2})$/
+
+/** «1.5», «1,5», «2» — hours, a fraction allowed. */
+const INCLUDED_HOURS = /^(\d+(?:[.,]\d+)?)$/
+
+/** «90m», «90 min» — minutes alone. */
+const INCLUDED_MINUTES = /^(\d+)\s*(?:m|min\.?)$/
+
+/**
+ * Reads the time a position includes per period.
+ *
+ * <p>Not the reading of a time entry: a quota may run beyond a day, «40:00» a month or «120:00»
+ * a year, and it has no range. A number without a unit is hours, rounded to the minute.
+ *
+ * @param input what stands in the field
+ * @returns `empty` for a blank field, `read` with the minutes, or `refused` with the sentence the
+ *          field shows: nothing recognisable, less than a minute, or more than a leap year has
+ */
+export function readIncludedMinutes(input: string): IncludedMinutesReading {
+  const text = input.trim().toLowerCase()
+  if (text === '') return { state: 'empty' }
+  let minutes: number | null = null
+  const clock = INCLUDED_CLOCK.exec(text)
+  const hours = INCLUDED_HOURS.exec(text)
+  const plain = INCLUDED_MINUTES.exec(text)
+  if (clock && Number(clock[2]) < 60) minutes = Number(clock[1]) * 60 + Number(clock[2])
+  else if (hours) minutes = Math.round(Number(hours[1].replace(',', '.')) * 60)
+  else if (plain) minutes = Number(plain[1])
+  if (minutes === null) {
+    return { state: 'refused', message: 'Keine Dauer erkannt. Zum Beispiel 0:30, 1.5 oder 90m.' }
+  }
+  if (minutes < 1) return { state: 'refused', message: 'Mindestens 1 Minute je Periode.' }
+  if (minutes > INCLUDED_MINUTES_MAX) {
+    return {
+      state: 'refused',
+      message: `Höchstens ${formatDurationShort(INCLUDED_MINUTES_MAX)} je Periode.`,
+    }
+  }
+  return { state: 'read', minutes }
+}
+
+/**
+ * What a position includes, as the list of positions says it.
+ *
+ * @param minutes the minutes per period
+ * @param serviceName the name of the service
+ * @param interval the interval of the position, which is its period
+ * @returns «enthält je Monat 0:30 Support»
+ */
+export function includedTimeText(
+  minutes: number,
+  serviceName: string,
+  interval: BillingInterval,
+): string {
+  return `enthält ${INCLUDED_PER[interval]} ${formatDurationShort(minutes)} ${serviceName}`
+}
+
+/**
+ * What a position of the form includes, for the list of positions.
+ *
+ * @param position the position as the form holds it
+ * @returns «enthält je Monat 0:30 Support», or `null` for a position that includes nothing or
+ *          whose time cannot be read
+ */
+export function positionIncludedText(position: PositionForm): string | null {
+  const minutes = minutesOf(position.includedMinutes)
+  if (minutes === null || position.includedProductId === null || position.interval === '') {
+    return null
+  }
+  return includedTimeText(minutes, position.includedServiceName, position.interval)
+}
+
+/**
+ * Where the time of one position stands in the period running today, as a sentence: text, no
+ * traffic light (backend ADR-0146, ADR-0176).
+ *
+ * @param standing what the time tracking answers for the position
+ * @returns «Laufende Periode 01.11.2026 – 30.11.2026: 0:20 von 0:30 Support bezogen, 0:45 noch
+ *          nicht abgerechnet.»; without open time — none, or not shown to a reader without
+ *          `TIME_READ` — the sentence ends after «bezogen»
+ */
+export function includedTimeStandingText(standing: ContractIncludedTimeStanding): string {
+  const period = `${formatDate(standing.periodStart)} – ${formatDate(standing.periodEnd)}`
+  const used = `${formatDurationShort(standing.usedMinutes)} von ${formatDurationShort(standing.minutes)} ${standing.productName} bezogen`
+  const open =
+    standing.openMinutes != null && standing.openMinutes > 0
+      ? `, ${formatDurationShort(standing.openMinutes)} noch nicht abgerechnet`
+      : ''
+  return `Laufende Periode ${period}: ${used}${open}.`
 }
 
 /**
@@ -731,7 +925,25 @@ export function positionComplaints(position: PositionForm): FieldErrors {
   if (!/^[A-Z]{3}$/.test(position.currency)) errors.currency = 'Eine Währung wählen.'
   if (position.vatCategory === '') errors.vatCategory = 'Eine MwSt-Kategorie wählen.'
   if (position.interval === '') errors.interval = 'Ein Intervall wählen.'
+  Object.assign(errors, includedComplaints(position))
   return errors
+}
+
+/** The time a position includes: both or neither, and minutes that can be read. */
+function includedComplaints(position: PositionForm): FieldErrors {
+  const reading = readIncludedMinutes(position.includedMinutes)
+  if (reading.state === 'refused') return { includedMinutes: reading.message }
+  const chosen = position.includedProductId !== null
+  if (reading.state === 'empty' && chosen) {
+    return { includedMinutes: 'Zur Leistung fehlt die Dauer je Periode.' }
+  }
+  if (reading.state === 'read' && !chosen) {
+    return { includedProductId: 'Zur Dauer fehlt die Leistung.' }
+  }
+  if (reading.state === 'empty' && position.includedServiceTerm.trim() !== '') {
+    return { includedProductId: 'Eine Leistung aus der Liste wählen, oder das Feld leeren.' }
+  }
+  return {}
 }
 
 /** Whether a typed number can be read and fits the decimals given. */
@@ -853,6 +1065,7 @@ export function toContractRequest(
 function toPositionRequest(position: PositionForm): ContractPositionRequest {
   const productNumber = position.productNumber.trim()
   const description = position.description.trim()
+  const included = minutesOf(position.includedMinutes)
   return {
     positionKey: position.positionKey === '' ? null : position.positionKey,
     title: position.title.trim(),
@@ -865,6 +1078,10 @@ function toPositionRequest(position: PositionForm): ContractPositionRequest {
     vatCategory: position.vatCategory,
     // Already free of complaints, so the interval is one of the three.
     interval: position.interval === '' ? 'MONTHLY' : position.interval,
+    // Left out for a position that includes nothing, the request the backend has always taken.
+    ...(included === null || position.includedProductId === null
+      ? {}
+      : { includedTime: { minutes: included, productId: position.includedProductId } }),
   }
 }
 

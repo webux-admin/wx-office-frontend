@@ -14,6 +14,7 @@ import type {
   TimeBillingPreview,
   TimeBillingRequest,
   TimeBillingResult,
+  TimeIncludedTimeUse,
   TimeSkipReason,
 } from '../lib/types'
 import { TimeBillingPage } from './TimeBillingPage'
@@ -26,6 +27,7 @@ const BILL_URL = '/api/tenants/1/time-tracking/billing'
 
 function candidate(overrides: Partial<TimeBillingCandidate>): TimeBillingCandidate {
   return {
+    includedMinutes: 0,
     entryId: 101,
     workDate: '2026-11-03',
     userId: 1,
@@ -131,6 +133,8 @@ let draftsListed: DocumentSummary[]
 let vatLiable: boolean
 /** Why the entry of 28.11. is skipped, with the sentence of the backend. */
 let smallStuffSkip: { reason: TimeSkipReason; message: string }
+/** What the contracts of the customer include, and the lines at 0.00 the preview puts first. */
+let included: { uses: TimeIncludedTimeUse[]; lines: TimeBillingLine[] }
 
 function json(body: unknown, status = 200) {
   return Promise.resolve(
@@ -170,7 +174,7 @@ function previewOf(request: TimeBillingRequest): TimeBillingPreview {
     request.entryIds === undefined || request.entryIds.includes(one.entryId)
   const candidates = open.map((one) => ({ ...one, selected: ticked(one) }))
   const chosen = candidates.filter((one) => one.selected && one.entryId !== SMALL_STUFF.entryId)
-  const lines = linesOf(chosen, request)
+  const lines = [...included.lines, ...linesOf(chosen, request)]
   const total = lines.reduce((sum, one) => sum + one.amount, 0)
   return {
     partnerId: 11,
@@ -193,6 +197,7 @@ function previewOf(request: TimeBillingRequest): TimeBillingPreview {
     totalAmount: total,
     totalNet: total,
     vatLiable,
+    includedTime: included.uses,
   }
 }
 
@@ -207,6 +212,7 @@ beforeEach(() => {
   nothingOpen = false
   draftsListed = [DRAFT]
   vatLiable = true
+  included = { uses: [], lines: [] }
   smallStuffSkip = {
     reason: 'NO_VAT_RATE',
     message: 'Für Umsetzung gibt es am 28.11.2026 keinen MWST-Satz.',
@@ -392,6 +398,61 @@ describe('TimeBillingPage', () => {
     expect(lineRows()[0]).toContain('600.00')
     expect(lineRows()[1]).toContain('960.00')
     expect(text()).toContain('Total netto1’560.00 CHF')
+  })
+
+  /** 0:30 of Konzeption included in V-00007: a line at 0.00 first, and the sentence of the use. */
+  it('timeBillingPageShowsTheIncludedTimeTest', async () => {
+    included = {
+      uses: [
+        {
+          contractId: 5,
+          contractNumber: 'V-00007',
+          positionKey: '00000000-0000-0000-0000-000000000001',
+          positionTitle: 'SLA Basic',
+          productId: 31,
+          serviceName: 'Konzeption',
+          periodStart: '2026-11-01',
+          periodEnd: '2026-11-30',
+          minutes: 30,
+          usedBeforeMinutes: 0,
+          includedMinutes: 30,
+          billedMinutes: 45,
+        },
+      ],
+      lines: [
+        {
+          productId: 31,
+          serviceName: 'Konzeption',
+          subtitle: 'Im Vertrag V-00007 enthalten',
+          serviceDateFrom: '2026-11-03',
+          quantity: 0.5,
+          unitPrice: 0,
+          priceIncludesVat: false,
+          rateOrigin: 'CONTRACT',
+          vatRate: 8.1,
+          amount: 0,
+          entryIds: [101],
+          includedIn: 'V-00007',
+        },
+      ],
+    }
+
+    await render()
+
+    expect(text()).toContain('Im Vertrag enthalten')
+    expect(text()).toContain('0:30 von 0:30 Konzeption im Vertrag V-00007 enthalten, 0:45 verrechnet')
+    expect(text()).toContain('SLA Basic · 01.11.2026 – 30.11.2026')
+    expect(lineRows()).toHaveLength(3)
+    expect(lineRows()[0]).toContain('Im Vertrag V-00007 enthalten')
+    expect(lineRows()[0]).toContain('0.50 Std.')
+    expect(lineRows()[0]).toContain('Im Vertrag V-00007')
+  })
+
+  /** Without a contract the preview says nothing about included time. */
+  it('timeBillingPageWithoutIncludedTimeTest', async () => {
+    await render()
+
+    expect(text()).not.toContain('Im Vertrag enthalten')
   })
 
   /** Every open entry is ticked; the duration says what the increment makes of it. */

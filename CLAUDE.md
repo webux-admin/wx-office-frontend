@@ -70,7 +70,14 @@ Stand der Module (in dieser Reihenfolge gebaut):
   im eigenen Panel «Service-Level» mit Dialog: Kennzahl aus dem festen Katalog, nur die Einheiten,
   die sie erlaubt, Zielwert im Bereich der Einheit und ein Text; überall nur als Satz, keine Ampel,
   in der Liste die ersten zwei als Text; eine Änderung am aktiven Vertrag fragt nach «Änderung gilt
-  ab» (ADR-0074, Backend ADR-0146)
+  ab» (ADR-0074, Backend ADR-0146). Eine Position kann **Zeit enthalten**: im Dialog «Enthält je
+  Periode» mit einer Dauer (`readIncludedMinutes`, auch über 24 Stunden) und «Leistung» als Suche über
+  `/contracts/services` (nur aktive Leistungen in Stunden, unter `CONTRACT_READ`); die Liste sagt
+  «enthält je Monat 0:30 Support». Ein abgeschlossener Vertrag zeigt bei eingeschalteter
+  Zeiterfassung das Panel «Enthaltene Zeit» mit der laufenden Periode als Satz, wie
+  `/time-tracking/included-time` sie liefert — verbraucht und noch nicht abgerechnet, ohne Ampel;
+  die offene Zeit schickt das Backend nur mit `TIME_READ`, ohne sie endet der Satz nach «bezogen»
+  (Backend ADR-0176)
 - **printlayout** — Druckvorlagen-Designer unter `/druckvorlagen/:id`: ein Blatt in Millimetern
   mit Musterdaten des Backends statt grauer Kästchen. Drei Ideen und nicht mehr — das **Blatt**
   (Papierformat, Ausrichtung, Ränder), **feste Elemente**, die überall stehen dürfen, auch im
@@ -139,7 +146,11 @@ Stand der Module (in dieser Reihenfolge gebaut):
   `…/kunde/:id` hat Stichtag, Gruppierung und Ziel («Neue Rechnung» oder ein Entwurf des Kunden,
   mit `INVOICE_READ`), die Einträge mit Häkchen und die Vorschau mit der Herkunft des Satzes als
   Badge, Übersprungenem mit Grund und «Total netto»; jede Änderung fragt die Vorschau neu, die
-  Maske rechnet nichts nach, und alle Häkchen heisst: `entryIds` geht nicht mit. «Rechnungsentwurf
+  Maske rechnet nichts nach, und alle Häkchen heisst: `entryIds` geht nicht mit. Deckt ein Vertrag
+  einen Teil der Zeit, steht die Position zu 0.00 mit dem Badge «Im Vertrag V-00007» zuerst, der
+  Block «Im Vertrag enthalten» sagt je Periode «0:30 von 0:30 Support im Vertrag V-00007 enthalten,
+  0:45 verrechnet», und die Dauer eines Eintrags «→ 0:30 enthalten, 0:15 verrechnet»; der Lauf
+  zeigt denselben Satz je Zeile (Backend ADR-0176). «Rechnungsentwurf
   erstellen» (`TIME_BILL` und `INVOICE_WRITE`) führt auf den Entwurf; eine 409 mit `entryIds` liest
   neu und nennt die Einträge mit den Worten der Liste. Auf einem Rechnungsentwurf steht im Panel
   «Positionen» «Zeiten übernehmen (12:30 Std.)», in Stunden der Uhr, wenn der Arbeitsvorrat mit

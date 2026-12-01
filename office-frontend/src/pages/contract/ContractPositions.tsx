@@ -9,6 +9,7 @@ import {
   BILLING_INTERVAL_LABELS,
   BILLING_INTERVAL_PER,
   movePosition,
+  positionIncludedText,
   withPosition,
   type PositionForm,
 } from '../../lib/contract'
@@ -111,6 +112,11 @@ export function ContractPositions({
                     {position.priceIncludesVat && (
                       <span className="ml-2">
                         <Badge tone="neutral">inkl. MWST</Badge>
+                      </span>
+                    )}
+                    {positionIncludedText(position) !== null && (
+                      <span className="block text-small text-text-secondary">
+                        {positionIncludedText(position)}
                       </span>
                     )}
                   </td>

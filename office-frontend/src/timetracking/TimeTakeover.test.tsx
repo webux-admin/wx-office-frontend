@@ -78,6 +78,7 @@ function previewOf(request: TimeBillingRequest): TimeBillingPreview {
         billedMinutes: 150,
         description: 'Wireframes',
         selected: true,
+        includedMinutes: 0,
       },
     ],
     lines: [
@@ -99,6 +100,7 @@ function previewOf(request: TimeBillingRequest): TimeBillingPreview {
     totalAmount: 400,
     totalNet: 400,
     vatLiable: true,
+    includedTime: [],
   }
 }
 

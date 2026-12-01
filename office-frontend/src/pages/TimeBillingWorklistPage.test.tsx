@@ -62,6 +62,36 @@ const RUN_PREVIEW: TimeBillingRunPreviewLine[] = [
     newDraft: true,
     headerText: 'Projekt P-00012 Website',
     notices: [],
+    includedTime: [
+      {
+        contractId: 5,
+        contractNumber: 'V-00007',
+        positionKey: '00000000-0000-0000-0000-000000000001',
+        positionTitle: 'SLA Basic',
+        productId: 31,
+        serviceName: 'Konzeption',
+        periodStart: '2026-11-01',
+        periodEnd: '2026-11-30',
+        minutes: 30,
+        usedBeforeMinutes: 0,
+        includedMinutes: 30,
+        billedMinutes: 45,
+      },
+      {
+        contractId: 5,
+        contractNumber: 'V-00007',
+        positionKey: '00000000-0000-0000-0000-000000000002',
+        positionTitle: 'Workshop-Paket',
+        productId: 31,
+        serviceName: 'Konzeption',
+        periodStart: '2026-11-01',
+        periodEnd: '2026-11-30',
+        minutes: 60,
+        usedBeforeMinutes: 0,
+        includedMinutes: 0,
+        billedMinutes: 0,
+      },
+    ],
   },
   {
     partnerId: 11,
@@ -72,6 +102,7 @@ const RUN_PREVIEW: TimeBillingRunPreviewLine[] = [
     refusal: 'Keiner der gewählten Einträge lässt sich abrechnen.',
     newDraft: false,
     notices: [],
+    includedTime: [],
   },
 ]
 
@@ -343,6 +374,26 @@ describe('TimeBillingWorklistPage', () => {
     ])
     expect(document.body.textContent).toContain('Wird übersprungen: Keiner der gewählten Einträge')
     expect(buttonNamed('1 Rechnungsentwurf erstellen').disabled).toBe(false)
+  })
+
+  /**
+   * A row the time of a contract covers says what it includes and what it charges beyond it —
+   * also for two positions of one contract with the same service in the same period, each under
+   * its own key.
+   */
+  it('timeBillingWorklistPagePreviewsTheIncludedTimeTest', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await render(['TIME_BILL', 'INVOICE_WRITE'])
+
+    await clickOn(checkboxes()[0])
+    await clickOn(buttonNamed('Gewählte abrechnen (2)'))
+
+    expect(document.body.textContent).toContain(
+      '0:30 von 0:30 Konzeption im Vertrag V-00007 enthalten, 0:45 verrechnet',
+    )
+    expect(document.body.textContent).toContain('0:00 von 1:00 Konzeption im Vertrag V-00007 enthalten')
+    expect(errors.mock.calls.flat().join(' ')).not.toContain('same key')
+    errors.mockRestore()
   })
 
   /** The run writes, and the three lists say what came of every row. */

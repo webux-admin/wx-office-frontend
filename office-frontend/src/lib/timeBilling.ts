@@ -17,6 +17,7 @@ import type {
   TimeBillingRunResult,
   TimeTrackingSettings,
   TimeEntry,
+  TimeIncludedTimeUse,
   TimeRateOrigin,
   TimeSkipReason,
   TimeWorklistLine,
@@ -330,6 +331,7 @@ const RATE_ORIGIN_LABELS: Record<TimeRateOrigin, string> = {
   PRICE_GROUP: 'Preisgruppe',
   DEFAULT_PRICE_GROUP: 'Preisgruppe',
   BASE_PRICE: 'Grundpreis',
+  CONTRACT: 'Im Vertrag',
 }
 
 /**
@@ -337,12 +339,71 @@ const RATE_ORIGIN_LABELS: Record<TimeRateOrigin, string> = {
  *
  * @param line the line of the preview
  * @returns «Projektsatz», «Kundenpreis», «Preisgruppe Wiederverkäufer», «Grundpreis»; a price
- *          group without a name reads «Preisgruppe»
+ *          group without a name reads «Preisgruppe»; a line a contract includes «Im Vertrag
+ *          V-00007» (backend ADR-0176)
  */
-export function rateOriginText(line: Pick<TimeBillingLine, 'rateOrigin' | 'priceGroupName'>): string {
+export function rateOriginText(
+  line: Pick<TimeBillingLine, 'rateOrigin' | 'priceGroupName' | 'includedIn'>,
+): string {
   const label = RATE_ORIGIN_LABELS[line.rateOrigin]
   const grouped = line.rateOrigin === 'PRICE_GROUP' || line.rateOrigin === 'DEFAULT_PRICE_GROUP'
-  return grouped && line.priceGroupName ? `${label} ${line.priceGroupName}` : label
+  if (grouped && line.priceGroupName) return `${label} ${line.priceGroupName}`
+  if (line.rateOrigin === 'CONTRACT' && line.includedIn) return `${label} ${line.includedIn}`
+  return label
+}
+
+/**
+ * The key a line of the preview is listed by. A split entry stands on two lines — the one a
+ * contract includes and the one charged —, so the entries alone do not tell them apart.
+ *
+ * @param line the line of the preview
+ * @returns for example `V-00007:4-9` for a line at 0.00, `:4-9` for a charged one
+ */
+export function billingLineKey(line: Pick<TimeBillingLine, 'includedIn' | 'entryIds'>): string {
+  return `${line.includedIn ?? ''}:${line.entryIds.join('-')}`
+}
+
+/**
+ * What a billing does with the time a contract includes in one period, as the previews say it.
+ *
+ * @param use what the backend worked out for one period of one contract
+ * @returns «0:30 von 0:30 Support im Vertrag V-00007 enthalten, 0:45 verrechnet»; with minutes
+ *          used before «… enthalten (0:20 schon bezogen), …», without anything charged the
+ *          sentence ends after «enthalten»
+ */
+export function includedTimeUseText(use: TimeIncludedTimeUse): string {
+  const included = `${formatDurationShort(use.includedMinutes)} von ${formatDurationShort(use.minutes)} ${use.serviceName} im Vertrag ${use.contractNumber} enthalten`
+  const before =
+    use.usedBeforeMinutes > 0 ? ` (${formatDurationShort(use.usedBeforeMinutes)} schon bezogen)` : ''
+  const charged = use.billedMinutes > 0 ? `, ${formatDurationShort(use.billedMinutes)} verrechnet` : ''
+  return `${included}${before}${charged}`
+}
+
+/**
+ * The period a use of included time is about.
+ *
+ * @param use what the backend worked out for one period of one contract
+ * @returns «SLA Basic · 01.11.2026 – 30.11.2026»
+ */
+export function includedTimePeriodText(
+  use: Pick<TimeIncludedTimeUse, 'positionTitle' | 'periodStart' | 'periodEnd'>,
+): string {
+  return `${use.positionTitle} · ${formatDate(use.periodStart)} – ${formatDate(use.periodEnd)}`
+}
+
+/**
+ * The minutes of a ticked entry a contract covers, and what of it is charged.
+ *
+ * @param candidate the entry of the preview
+ * @returns «0:30 enthalten, 0:15 verrechnet», «0:30 enthalten» when the contract covers it
+ *          whole, or `null` for an entry no contract covers
+ */
+export function candidateIncludedText(candidate: TimeBillingCandidate): string | null {
+  if (candidate.includedMinutes <= 0) return null
+  const included = `${formatDurationShort(candidate.includedMinutes)} enthalten`
+  return candidate.billedMinutes > 0
+    ? `${included}, ${formatDurationShort(candidate.billedMinutes)} verrechnet`
+    : included
 }
 
 /** The reason of a skipped entry in two or three words, for its badge; the sentence follows. */
@@ -397,8 +458,10 @@ export function incrementText(
   const increment = preview.billingIncrementMinutes
   if (increment <= 1) return 'Ohne Abrechnungstakt: verrechnet wird die erfasste Zeit.'
   const head = `Abrechnungstakt ${increment} Min.: jeder Eintrag wird aufgerundet`
+  // An entry a contract covers charges only its rest, which is no example of the rounding.
   const example = preview.candidates.find(
-    (candidate) => candidate.billedMinutes !== candidate.durationMinutes,
+    (candidate) =>
+      candidate.includedMinutes <= 0 && candidate.billedMinutes !== candidate.durationMinutes,
   )
   if (example === undefined) return `${head}.`
   return `${head}, ${formatDurationShort(example.durationMinutes)} wird ${formatDurationShort(example.billedMinutes)}.`

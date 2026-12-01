@@ -16,6 +16,8 @@ import {
   billingRunPreviewUrl,
   billingRunResultText,
   billingRunUrl,
+  includedTimePeriodText,
+  includedTimeUseText,
   invoicePathOf,
   timeBillingKey,
   worklistCustomerText,
@@ -139,7 +141,11 @@ export function BillingRunDialog({
   )
 }
 
-/** The preview: per row the entries, the estimate and what is left out. */
+/**
+ * The preview: per row the entries, the estimate, what the contracts of its customer include and
+ * what is left out. The rows of a customer draw on included time in the order of the run, so a
+ * later row shows what the rows before left (backend ADR-0176).
+ */
 function PreviewTable({
   lines,
   nameOf,
@@ -179,15 +185,27 @@ function PreviewTable({
               <td className="py-2 text-small text-text-secondary">
                 {line.refusal != null ? (
                   <span className="text-danger">Wird übersprungen: {line.refusal}</span>
-                ) : line.skipped.length > 0 ? (
-                  <span title={line.skipped.map((entry) => entry.message).join('\n')}>
-                    {line.skipped.length === 1
-                      ? '1 Eintrag bleibt offen'
-                      : `${line.skipped.length} Einträge bleiben offen`}
-                    {': '}
-                    {[...new Set(line.skipped.map((entry) => entry.message))].join(' ')}
+                ) : (
+                  <span className="grid gap-0.5">
+                    {line.includedTime.map((use) => (
+                      <span
+                        key={`${use.positionKey}-${use.periodStart}`}
+                        title={includedTimePeriodText(use)}
+                      >
+                        {includedTimeUseText(use)}
+                      </span>
+                    ))}
+                    {line.skipped.length > 0 && (
+                      <span title={line.skipped.map((entry) => entry.message).join('\n')}>
+                        {line.skipped.length === 1
+                          ? '1 Eintrag bleibt offen'
+                          : `${line.skipped.length} Einträge bleiben offen`}
+                        {': '}
+                        {[...new Set(line.skipped.map((entry) => entry.message))].join(' ')}
+                      </span>
+                    )}
                   </span>
-                ) : null}
+                )}
               </td>
             </tr>
           ))}

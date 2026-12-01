@@ -5322,10 +5322,69 @@ export type BillingInterval = 'MONTHLY' | 'QUARTERLY' | 'YEARLY'
 export type NoticePeriodUnit = 'DAYS' | 'WEEKS' | 'MONTHS'
 
 /**
+ * The time a contract position includes per period, as `ContractIncludedTimeDto` sends it:
+ * «enthält je Monat 0:30 Support». The one exception to values only: the service is named by
+ * id, its number and name are copied (backend ADR-0176).
+ */
+export type ContractIncludedTime = {
+  /** Minutes per period of the position. */
+  minutes: number
+  /** The service; sent back unchanged when the position is changed. */
+  productId: number
+  /** Its number as copied onto the contract; absent where it has none. */
+  productNumber?: string | null
+  /** Its name as copied onto the contract. */
+  productName: string
+}
+
+/** What the contract form sends for the time a position includes (`ContractIncludedTimeRequest`). */
+export type ContractIncludedTimeRequest = {
+  minutes: number
+  productId: number
+}
+
+/** A service the time of a position can be included for (`ContractService`): active, in hours. */
+export type ContractService = {
+  productId: number
+  productNumber?: string | null
+  name: string
+}
+
+/**
+ * Where the time a contract position includes stands in the period running today
+ * (`IncludedTimeStandingDto`, `GET /time-tracking/included-time`). Text only, no traffic light
+ * (backend ADR-0146, ADR-0176).
+ */
+export type ContractIncludedTimeStanding = {
+  contractId: number
+  contractNumber: string
+  positionKey: string
+  positionTitle: string
+  productId: number
+  productNumber?: string | null
+  productName: string
+  /** ISO date of the first day of the period. */
+  periodStart: string
+  /** ISO date of its last day; the last day of the contract when it ends within the period. */
+  periodEnd: string
+  /** What the period includes. */
+  minutes: number
+  /** What billings used of it, on drafts or invoices that still stand. */
+  usedMinutes: number
+  /**
+   * Open billable time of the customer with the service in the period, not billed yet. Absent for
+   * a reader without `TIME_READ`: with one person working for the customer, it is that person's
+   * time (OR Art. 328b, backend ADR-0176).
+   */
+  openMinutes?: number | null
+}
+
+/**
  * One position of a contract, as `ContractPositionDto` sends it.
  *
  * <p>Values only: product number and text are what the catalogue said when the position was
- * written, nothing points back at the product (backend ADR-0144).
+ * written, nothing points back at the product (backend ADR-0144). The time it includes is the
+ * one exception (backend ADR-0176).
  */
 export type ContractPosition = {
   /** Stays the same while the position is changed; sent back unchanged. */
@@ -5341,6 +5400,8 @@ export type ContractPosition = {
   interval: BillingInterval
   /** Quantity times price for one interval, rounded to the rappen by the backend. */
   amount: number
+  /** The time each period includes; absent for none. */
+  includedTime?: ContractIncludedTime | null
 }
 
 /**
@@ -5452,6 +5513,8 @@ export type ContractPositionRequest = {
   priceIncludesVat: boolean
   vatCategory: string
   interval: BillingInterval
+  /** The time each period includes; left out for none. */
+  includedTime?: ContractIncludedTimeRequest
 }
 
 /** What the contract form sends, for a `POST` as well as for a `PUT` (`ContractRequest`). */
@@ -6107,6 +6170,8 @@ export type TimeRateOrigin =
   | 'PRICE_GROUP'
   | 'DEFAULT_PRICE_GROUP'
   | 'BASE_PRICE'
+  /** No rate: the minutes are included in a contract, the line stands at 0.00 (backend ADR-0176). */
+  | 'CONTRACT'
 
 /** Why a chosen entry does not go onto the invoice (`BillingSkipReason`). */
 export type TimeSkipReason =
@@ -6175,11 +6240,16 @@ export type TimeBillingCandidate = {
   serviceName?: string | null
   /** As measured. */
   durationMinutes: number
-  /** What the invoice would charge, rounded up to the increment. */
+  /**
+   * What the invoice would charge, rounded up to the increment; for a ticked entry a contract
+   * covers, only the rest beyond it.
+   */
   billedMinutes: number
   description?: string | null
   /** Whether it was ticked in the request this preview answers. */
   selected: boolean
+  /** The minutes of a ticked entry the time of a contract covers, 0 for none. */
+  includedMinutes: number
 }
 
 /** One line of the preview, as it will stand on the invoice (`BillingLineDto`). */
@@ -6208,6 +6278,34 @@ export type TimeBillingLine = {
   /** Quantity times rate, to the Rappen. */
   amount: number
   entryIds: number[]
+  /** The number of the contract the line is included in, at 0.00; absent for a charged line. */
+  includedIn?: string | null
+}
+
+/**
+ * What a billing does with the time a contract includes in one period (`IncludedTimeUseDto`):
+ * «0:30 von 0:30 im Vertrag V-00007 enthalten, 0:45 verrechnet» (backend ADR-0176).
+ */
+export type TimeIncludedTimeUse = {
+  contractId: number
+  contractNumber: string
+  /** The position that includes the time; with the period it tells two uses apart. */
+  positionKey: string
+  positionTitle: string
+  productId: number
+  serviceName: string
+  /** ISO date of the first day of the period. */
+  periodStart: string
+  /** ISO date of its last day. */
+  periodEnd: string
+  /** What the period includes. */
+  minutes: number
+  /** What billings before this one used — and in a run, the rows of the customer before. */
+  usedBeforeMinutes: number
+  /** What this billing counts as included. */
+  includedMinutes: number
+  /** What this billing charges of the same service in the period beyond it. */
+  billedMinutes: number
 }
 
 /** A chosen entry that does not go onto the invoice (`SkippedEntryDto`). */
@@ -6255,6 +6353,8 @@ export type TimeBillingPreview = {
    * no VAT, a line shows no rate, and `totalNet` equals `totalAmount`.
    */
   vatLiable: boolean
+  /** What the billing does with the time the contracts of the customer include; empty for none. */
+  includedTime: TimeIncludedTimeUse[]
 }
 
 /** What writing the draft produced (`BillingResultDto`). */
@@ -6356,6 +6456,11 @@ export type TimeBillingRunPreviewLine = {
   sectionTitle?: string | null
   /** What to read before the run, such as a second invoice in another currency. */
   notices: string[]
+  /**
+   * What the row does with the time the contracts of its customer include, after the rows of the
+   * customer before it; empty for none (backend ADR-0176).
+   */
+  includedTime: TimeIncludedTimeUse[]
 }
 
 /** A draft a billing run wrote, or wrote into (`BillingRunResultDto.Created`). */
