@@ -365,6 +365,44 @@ describe('LinesTable', () => {
     expect(leftOffThePaper(3)).toBe(false)
   })
 
+  /**
+   * Time a contract includes stands at 0.00 in the section: the row names all the hours and the
+   * part without charge, word for word as the paper does; the mask adds nothing up.
+   */
+  it('linesTableShowsTheHoursWithoutChargeOfACollapsedSectionTest', async () => {
+    await draw(
+      order([
+        line({
+          lineNumber: 1,
+          kind: 'COMMENT',
+          description: 'Projekt P-00012 Website',
+          startsSection: true,
+          printCollapsed: true,
+          sectionPrint: [
+            {
+              text: 'Projekt P-00012 Website, 12:30 Std, davon 0:30 ohne Berechnung',
+              vatRate: 8.1,
+              amount: 1800,
+              serviceDateFrom: '2026-11-03',
+              serviceDateTo: '2026-11-24',
+            },
+          ],
+        }),
+        line({ lineNumber: 2, description: 'Im Vertrag V-00007 enthalten', quantity: 0.5, unit: 'HOUR', unitPrice: 0, vatRate: 8.1, lineNet: 0, omittedInPrint: true }),
+        line({ lineNumber: 3, description: 'Konzeption', quantity: 12, unit: 'HOUR', unitPrice: 150, vatRate: 8.1, lineNet: 1800, omittedInPrint: true }),
+      ]),
+    )
+
+    const printed = [...container.querySelectorAll('[aria-label="Gedruckte Zeilen"] li')]
+    expect(printed).toHaveLength(1)
+    expect(printed[0].textContent).toContain(
+      'Projekt P-00012 Website, 12:30 Std, davon 0:30 ohne Berechnung',
+    )
+    expect(printed[0].textContent).toContain('1’800.00')
+    expect(leftOffThePaper(1)).toBe(true)
+    expect(leftOffThePaper(2)).toBe(true)
+  })
+
   it('linesTableSwitchesACollapsedSectionBackToDetailTest', async () => {
     await draw(monthlyInvoice(true))
 
