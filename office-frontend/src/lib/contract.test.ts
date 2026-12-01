@@ -791,6 +791,13 @@ describe('contract', () => {
     )
   })
 
+  /** A reader without TIME_READ gets no open time: the sentence ends after «bezogen». */
+  it('includedTimeStandingTextWithoutTheRightToTheOpenTimeTest', () => {
+    expect(includedTimeStandingText({ ...STANDING, openMinutes: undefined })).toBe(
+      'Laufende Periode 01.11.2026 – 30.11.2026: 0:20 von 0:30 Support bezogen.',
+    )
+  })
+
   it('includedTimeStandingTextWithoutOpenTimeTest', () => {
     expect(includedTimeStandingText({ ...STANDING, usedMinutes: 0, openMinutes: 0 })).toBe(
       'Laufende Periode 01.11.2026 – 30.11.2026: 0:00 von 0:30 Support bezogen.',

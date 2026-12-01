@@ -823,13 +823,14 @@ export function positionIncludedText(position: PositionForm): string | null {
  *
  * @param standing what the time tracking answers for the position
  * @returns «Laufende Periode 01.11.2026 – 30.11.2026: 0:20 von 0:30 Support bezogen, 0:45 noch
- *          nicht abgerechnet.»; without open time the sentence ends after «bezogen»
+ *          nicht abgerechnet.»; without open time — none, or not shown to a reader without
+ *          `TIME_READ` — the sentence ends after «bezogen»
  */
 export function includedTimeStandingText(standing: ContractIncludedTimeStanding): string {
   const period = `${formatDate(standing.periodStart)} – ${formatDate(standing.periodEnd)}`
   const used = `${formatDurationShort(standing.usedMinutes)} von ${formatDurationShort(standing.minutes)} ${standing.productName} bezogen`
   const open =
-    standing.openMinutes > 0
+    standing.openMinutes != null && standing.openMinutes > 0
       ? `, ${formatDurationShort(standing.openMinutes)} noch nicht abgerechnet`
       : ''
   return `Laufende Periode ${period}: ${used}${open}.`

@@ -77,6 +77,7 @@ import type {
 const SLA_USE: TimeIncludedTimeUse = {
   contractId: 5,
   contractNumber: 'V-00007',
+  positionKey: '00000000-0000-0000-0000-000000000001',
   positionTitle: 'SLA Basic',
   productId: 71,
   serviceName: 'Support',

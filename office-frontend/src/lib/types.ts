@@ -5312,8 +5312,12 @@ export type ContractIncludedTimeStanding = {
   minutes: number
   /** What billings used of it, on drafts or invoices that still stand. */
   usedMinutes: number
-  /** Open billable time of the customer with the service in the period, not billed yet. */
-  openMinutes: number
+  /**
+   * Open billable time of the customer with the service in the period, not billed yet. Absent for
+   * a reader without `TIME_READ`: with one person working for the customer, it is that person's
+   * time (OR Art. 328b, backend ADR-0176).
+   */
+  openMinutes?: number | null
 }
 
 /**
@@ -6226,6 +6230,8 @@ export type TimeBillingLine = {
 export type TimeIncludedTimeUse = {
   contractId: number
   contractNumber: string
+  /** The position that includes the time; with the period it tells two uses apart. */
+  positionKey: string
   positionTitle: string
   productId: number
   serviceName: string

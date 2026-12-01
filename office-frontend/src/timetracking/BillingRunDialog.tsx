@@ -189,7 +189,7 @@ function PreviewTable({
                   <span className="grid gap-0.5">
                     {line.includedTime.map((use) => (
                       <span
-                        key={`${use.contractId}-${use.periodStart}-${use.productId}`}
+                        key={`${use.positionKey}-${use.periodStart}`}
                         title={includedTimePeriodText(use)}
                       >
                         {includedTimeUseText(use)}

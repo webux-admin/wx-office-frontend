@@ -297,7 +297,7 @@ function PreviewBlock({ preview, framed }: { preview: TimeBillingPreview; framed
           <ul className="grid gap-2 text-body" aria-label="Im Vertrag enthaltene Zeit">
             {preview.includedTime.map((use) => (
               <li
-                key={`${use.contractId}-${use.periodStart}-${use.productId}-${use.positionTitle}`}
+                key={`${use.positionKey}-${use.periodStart}`}
                 className="grid gap-0.5"
               >
                 <span>{includedTimeUseText(use)}</span>
