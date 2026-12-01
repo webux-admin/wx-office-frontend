@@ -343,7 +343,7 @@ export type Tenant = {
   /**
    * How a section of a monthly invoice is printed for a customer without a choice of its own:
    * every position, or its title with the amount per VAT rate. A new tenant starts with
-   * `DETAILED`; leaving the field out of a payload keeps what is stored (backend ADR-0180).
+   * `DETAILED`; leaving the field out of a payload keeps what is stored (backend ADR-0177).
    */
   monthlyInvoiceDetail?: MonthlyInvoiceDetail
   createdAt?: string
@@ -353,7 +353,7 @@ export type Tenant = {
 /**
  * How detailed a section of a monthly invoice is printed, as `MonthlyInvoiceDetail` of the
  * backend: `DETAILED` with every position, `SUMMARY` as the title with the amount per VAT rate.
- * A matter of print only — the positions always stay on the document (backend ADR-0180).
+ * A matter of print only — the positions always stay on the document (backend ADR-0177).
  */
 export type MonthlyInvoiceDetail = 'DETAILED' | 'SUMMARY'
 
@@ -452,7 +452,7 @@ export type Partner = {
   /**
    * How a section of a monthly invoice to this customer is printed; absent means the default of
    * the tenant, which `PartnerDefaults` names. Copied onto each section when it is written, so a
-   * change here leaves invoices already written as they are (backend ADR-0180).
+   * change here leaves invoices already written as they are (backend ADR-0177).
    */
   monthlyInvoiceDetail?: MonthlyInvoiceDetail
   addresses?: PartnerAddress[]
@@ -1754,12 +1754,12 @@ export type DocumentLine = {
   startsSection?: boolean
   /**
    * Only on a section title: whether the section is printed as its title with the amount per
-   * VAT rate instead of its positions. The positions stay on the document (backend ADR-0180).
+   * VAT rate instead of its positions. The positions stay on the document (backend ADR-0177).
    */
   printCollapsed?: boolean
   /**
    * Whether the paper leaves this line out: a position or subtotal written with a section that
-   * prints collapsed and has a row to print. A line appended later says false (backend ADR-0180).
+   * prints collapsed and has a row to print. A line appended later says false (backend ADR-0177).
    */
   omittedInPrint?: boolean
   /**

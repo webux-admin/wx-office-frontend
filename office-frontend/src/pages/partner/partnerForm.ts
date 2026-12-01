@@ -29,7 +29,7 @@ export type PartnerForm = {
   creditLimit: string
   notes: string
   creditorReference: string
-  /** `DETAILED`, `SUMMARY`, or empty for the default of the tenant (backend ADR-0180). */
+  /** `DETAILED`, `SUMMARY`, or empty for the default of the tenant (backend ADR-0177). */
   monthlyInvoiceDetail: string
   isCustomer: boolean
   isSupplier: boolean
@@ -155,7 +155,7 @@ export function toPayload(form: PartnerForm): Partial<Partner> {
     notes: blankToUndefined(form.notes),
     creditorReference: blankToUndefined(form.creditorReference),
     // Absent is the default of the tenant: the backend replaces the choice like the payment
-    // term, so emptying the field goes back to the tenant (backend ADR-0180).
+    // term, so emptying the field goes back to the tenant (backend ADR-0177).
     monthlyInvoiceDetail: toMonthlyInvoiceDetail(form.monthlyInvoiceDetail),
     isCustomer: form.isCustomer,
     isSupplier: form.isSupplier,

@@ -429,7 +429,7 @@ function DocumentMask({
     onSuccess: refresh,
   })
 
-  // Only the paper changes: the positions and the totals stay as they are (backend ADR-0180).
+  // Only the paper changes: the positions and the totals stay as they are (backend ADR-0177).
   const setSectionPrint = useMutation({
     mutationFn: ({ lineNumber, collapsed }: { lineNumber: number; collapsed: boolean }) =>
       api.put<SalesDocument>(`${base}/structure-lines/${lineNumber}/print`, { collapsed }),

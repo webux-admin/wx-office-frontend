@@ -236,7 +236,7 @@ describe('TenantPage', () => {
     expect(written[0].body.overpaymentKeepMaximum).toBe(20)
   })
 
-  // --- the detail of monthly invoices (backend ADR-0180) ----------------------
+  // --- the detail of monthly invoices (backend ADR-0177) ----------------------
 
   it('tenantPageReadsTheMonthlyInvoiceDetailTest', async () => {
     stored = tenant({ monthlyInvoiceDetail: 'SUMMARY' })

@@ -22,7 +22,7 @@ Stand der Module (in dieser Reihenfolge gebaut):
   Faktenzeile über den Registern, Reaktivieren steht im Kopf (ADR-0050). Ein Kunde wählt in
   «Konditionen» die **Monatsrechnung**: «Vorgabe des Mandanten (detailliert)», «detailliert» oder
   «zusammengefasst»; die Vorgabe nennt `GET /partners/defaults`, und die leere Wahl geht nicht
-  mit. In den Beleg-Vorgaben des Mandanten steht dieselbe Wahl ohne die leere (Backend ADR-0180)
+  mit. In den Beleg-Vorgaben des Mandanten steht dieselbe Wahl ohne die leere (Backend ADR-0177)
 - **product** — Produkte, Preisgruppen, Kundenpreise
 - **document** — Offerte, Auftrag, Lieferschein, Rechnung: eine Liste und eine Maske je
   Belegart, aus `lib/salesDocument.ts` erzeugt. Die **Gutschrift** hat eine Maske unter
@@ -49,7 +49,7 @@ Stand der Module (in dieser Reihenfolge gebaut):
   Tabelle, getönt, wo `omittedInPrint` es sagt, und für Screenreader «nicht gedruckt»; eine später
   angehängte Position druckt sich selbst und bleibt ungetönt. Jeder Umschalter nennt im Namen den
   Titel seines Teils. Die Maske rechnet keine
-  dieser Zeilen selbst (Backend ADR-0180)
+  dieser Zeilen selbst (Backend ADR-0177)
 - **project** — Projektliste und Projektmaske unter `/projekte`, hinter dem Modulschalter
   `PROJECT`. Kunde, Kontaktperson und Verantwortlicher kommen aus den Nachschlagewegen des
   Projektmoduls, nicht aus `/partners` und `/users` (Backend ADR-0130). Die Maske bietet nur

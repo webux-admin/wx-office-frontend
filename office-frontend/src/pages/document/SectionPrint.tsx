@@ -9,7 +9,7 @@ import type { DocumentLine, SectionPrintRow } from '../../lib/types'
  *
  * <p>On a draft the switch «Zusammengefasst drucken». When the section prints collapsed, the
  * rows the paper shows instead of its positions — one per VAT rate, as the backend worked them
- * out from the same place the PDF takes them from (backend ADR-0180). The mask itself keeps
+ * out from the same place the PDF takes them from (backend ADR-0177). The mask itself keeps
  * showing every position: they stay on the document, only the paper leaves them out.
  *
  * <p>On an issued document nothing can be switched, and a section printed in detail says

@@ -102,7 +102,7 @@ export function DocumentLines({
   onRemoveLine: (lineNumber: number) => void
   /**
    * Prints the section a title starts collapsed or in detail; left out where the document
-   * offers no switch (backend ADR-0180).
+   * offers no switch (backend ADR-0177).
    */
   onSectionPrint?: (lineNumber: number, collapsed: boolean) => void
   busy: boolean

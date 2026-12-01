@@ -92,7 +92,7 @@ export function PartnerConditionFields({
       />
       {/* Only a customer gets an invoice. The choice is copied onto each section of a monthly
           invoice when it is written, so changing it leaves invoices already written as they
-          are (backend ADR-0180). */}
+          are (backend ADR-0177). */}
       {form.isCustomer && (
         <SelectField
           label="Monatsrechnung"

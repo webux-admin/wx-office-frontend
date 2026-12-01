@@ -157,7 +157,7 @@ export function LinesTable({
   positionErrors?: ReadonlyMap<number, string>
   /**
    * Prints the section a title starts collapsed or in detail. Left out where the switch is not
-   * offered; a collapsed section still says so on its title (backend ADR-0180).
+   * offered; a collapsed section still says so on its title (backend ADR-0177).
    */
   onSectionPrint?: (line: DocumentLine, collapsed: boolean) => void
 }) {
@@ -507,7 +507,7 @@ function LineCells({
   refusal,
 }: {
   line: DocumentLine
-  /** Under the title of a section: its print, the switch on a draft (backend ADR-0180). */
+  /** Under the title of a section: its print, the switch on a draft (backend ADR-0177). */
   sectionPrint?: ReactNode
   units: readonly SelectableEntry[]
   /** Currency of the document, for a discount that was given as an amount. */

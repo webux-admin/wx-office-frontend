@@ -1083,7 +1083,7 @@ describe('SalesDocumentPage', () => {
     expect(sent.some((entry) => entry.url.includes('/time-tracking/'))).toBe(false)
   })
 
-  /** The switch of a section asks the backend and changes nothing else (backend ADR-0180). */
+  /** The switch of a section asks the backend and changes nothing else (backend ADR-0177). */
   it('salesDocumentPagePrintsASectionCollapsedTest', async () => {
     sessionState = sessionWith(['INVOICE_READ', 'INVOICE_WRITE'])
     invoiceState = {

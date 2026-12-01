@@ -280,7 +280,7 @@ function drag(element: HTMLElement, step: 'dragstart' | 'dragover' | 'drop') {
 
 /**
  * A monthly invoice with one Lieferschein under its title and a position typed by hand after
- * it, the section printed collapsed or in detail (backend ADR-0180).
+ * it, the section printed collapsed or in detail (backend ADR-0177).
  */
 function monthlyInvoice(collapsed: boolean, status: DocumentStatus = 'DRAFT'): SalesDocument {
   return {
@@ -333,7 +333,7 @@ function leftOffThePaper(rowIndex: number): boolean {
 }
 
 describe('LinesTable', () => {
-  // --- a section printed collapsed (backend ADR-0180) ------------------------
+  // --- a section printed collapsed (backend ADR-0177) ------------------------
 
   it('linesTableOffersToPrintASectionCollapsedTest', async () => {
     await draw(monthlyInvoice(false))

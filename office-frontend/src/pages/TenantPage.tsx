@@ -593,7 +593,7 @@ function TenantMask({ tenant }: { tenant: Tenant | null }) {
               />
               {/* A matter of print: the positions always stay on the invoice, and each section
                   copies this when it is written, so an invoice already written keeps its print
-                  (backend ADR-0180). */}
+                  (backend ADR-0177). */}
               <SelectField
                 label="Monatsrechnung"
                 value={form.monthlyInvoiceDetail}

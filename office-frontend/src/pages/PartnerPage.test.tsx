@@ -292,7 +292,7 @@ describe('PartnerPage', () => {
     expect(written[0].body).not.toHaveProperty('paymentTerm')
   })
 
-  /** The empty choice names what the tenant prints, and stays out of the payload (ADR-0180). */
+  /** The empty choice names what the tenant prints, and stays out of the payload (ADR-0177). */
   it('partnerPageNamesTheMonthlyInvoiceDetailOfTheTenantTest', async () => {
     await render('/kunden/neu')
 
