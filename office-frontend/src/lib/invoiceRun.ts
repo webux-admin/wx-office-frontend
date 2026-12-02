@@ -164,12 +164,18 @@ export async function fetchFinalisePreview(
   return mergeFinalisePreviews(answers)
 }
 
+/** An invoice the server said nothing about: what the preview knew, and what to tell. */
+type InvoiceWithoutAnswer = Pick<
+  InvoiceFinaliseLeft,
+  'documentId' | 'documentNumber' | 'recipientName' | 'message'
+>
+
 /** What a run that issues came to on this screen: the lists of the backend and what stayed open. */
 export type InvoiceFinaliseOutcome = InvoiceFinaliseResult & {
   /** Asked for without an answer: issued or not, only the document itself says. */
-  unanswered: InvoiceFinaliseLeft[]
+  unanswered: InvoiceWithoutAnswer[]
   /** Never asked for, because the run stopped before. */
-  notAsked: InvoiceFinaliseLeft[]
+  notAsked: InvoiceWithoutAnswer[]
   /** What was confirmed, for the invoices issued with another amount, by document. */
   changed: ReadonlyMap<number, string>
 }
@@ -239,16 +245,16 @@ export function changedSince(
 
 /**
  * What a run that issued leaves to be sent: the invoices it issued, and the ones it found issued
- * already — after a request that broke, those are the ones it had issued itself. The backend looks
- * again at each before it queues anything.
+ * already — after a request that broke, those are the ones it had issued itself. A reversed one is
+ * found issued too, and nothing of it is sent. The backend looks again at each before it queues
+ * anything.
  *
  * @param outcome what the run did
  * @returns the documents, the ones issued first
  */
 export function sendableOf(outcome: Pick<InvoiceFinaliseOutcome, 'issued' | 'skipped'>): number[] {
-  return [...outcome.issued, ...outcome.skipped.filter((row) => row.documentNumber != null)].map(
-    (row) => row.documentId,
-  )
+  const found = outcome.skipped.filter((row) => row.documentNumber != null && !row.cancelled)
+  return [...outcome.issued, ...found].map((row) => row.documentId)
 }
 
 /** The rows of the preview an answer never came for, with what to tell about them. */
@@ -256,7 +262,7 @@ function leftOf(
   lines: readonly { documentId: number; documentNumber?: string | null; recipientName?: string | null }[],
   ids: readonly number[],
   message: string,
-): { documentId: number; documentNumber?: string | null; recipientName?: string | null; message: string }[] {
+): InvoiceWithoutAnswer[] {
   const wanted = new Set(ids)
   return lines
     .filter((line) => wanted.has(line.documentId))
@@ -291,6 +297,7 @@ export function withPreviewLeft(
         partnerId: line.partnerId,
         recipientName: line.recipientName,
         message: line.reason ?? '',
+        cancelled: line.cancelled,
       }))
   return {
     issued: result.issued,
@@ -662,7 +669,7 @@ export function invoiceRunMemoryKey(tenantId: number, userId: number | undefined
  * @param memory what was kept so far
  * @param outcome what a run that issues did
  * @returns the memory with what is issued now — by the run, or found issued by it — and waits to
- *          be sent
+ *          be sent; what it found reversed does not wait
  */
 export function withIssued(
   memory: InvoiceRunMemory,
@@ -675,9 +682,12 @@ export function withIssued(
       : [{ documentId: row.documentId, documentNumber: row.documentNumber }],
   )
   const ids = new Set(found.map((row) => row.documentId))
+  const reversed = new Set(
+    outcome.skipped.filter((row) => row.cancelled).map((row) => row.documentId),
+  )
   return {
     issued: [...memory.issued, ...found],
-    unsent: [...memory.unsent, ...ids],
+    unsent: [...memory.unsent, ...ids].filter((documentId) => !reversed.has(documentId)),
     heldBack: memory.heldBack.filter((documentId) => !ids.has(documentId)),
   }
 }
@@ -701,6 +711,22 @@ export function withSent(
       (documentId) => !asked.has(documentId) || waiting.has(documentId),
     ),
   }
+}
+
+/**
+ * @param memory what was kept so far
+ * @param preview who the invoices would go to, as somebody has seen it
+ * @returns the memory without what does not go by mail: printed, in the outbox already, or not to
+ *          be sent at all. It would wait forever, because no run takes it
+ */
+export function withoutUnmailable(
+  memory: InvoiceRunMemory,
+  preview: InvoiceMailPreview,
+): InvoiceRunMemory {
+  const left = new Set(
+    preview.lines.filter((line) => line.outlook !== 'MAIL').map((line) => line.documentId),
+  )
+  return { ...memory, unsent: memory.unsent.filter((documentId) => !left.has(documentId)) }
 }
 
 /**

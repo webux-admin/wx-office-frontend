@@ -6671,6 +6671,8 @@ export type InvoiceFinalisePreviewLine = {
   notices: string[]
   /** What is probably wrong although nothing blocks it: positions of a reversed document. */
   warnings: string[]
+  /** Whether the invoice is reversed: skipped like an issued one, but nothing of it to send. */
+  cancelled: boolean
 }
 
 /** The drafts of one currency that would be issued (`InvoiceFinaliseRunPreviewDto.TotalDto`). */
@@ -6709,6 +6711,8 @@ export type InvoiceFinaliseLeft = {
   partnerId?: number | null
   recipientName?: string | null
   message: string
+  /** Whether the invoice is reversed: nothing of it is to be sent. */
+  cancelled: boolean
 }
 
 /** What issuing a selection of invoice drafts did, in three lists (`InvoiceFinaliseRunResultDto`). */

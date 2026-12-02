@@ -33,6 +33,7 @@ import { InvoiceLink, RunLeftList, RunSection } from './InvoiceRunParts'
  *
  * @param documentIds the issued invoices
  * @param onSent told the outcome once the run is done
+ * @param onLeft told the preview that was seen when the box closes without a run
  */
 export function MailRunDialog({
   tenantId,
@@ -40,12 +41,14 @@ export function MailRunDialog({
   documentIds,
   onClose,
   onSent,
+  onLeft,
 }: {
   tenantId: number
   open: boolean
   documentIds: number[]
   onClose: () => void
   onSent: (outcome: InvoiceMailOutcome) => void
+  onLeft: (preview: InvoiceMailPreview) => void
 }) {
   const queryClient = useQueryClient()
   const [outcome, setOutcome] = useState<InvoiceMailOutcome | null>(null)
@@ -87,6 +90,10 @@ export function MailRunDialog({
 
   const data = preview.data
   const count = data === undefined ? 0 : mailableCount(data, deselected)
+  const leave = () => {
+    if (outcome === null && data !== undefined) onLeft(data)
+    onClose()
+  }
   const announcement =
     outcome !== null
       ? mailResultText(outcome)
@@ -97,7 +104,7 @@ export function MailRunDialog({
   return (
     <Dialog
       open={open}
-      onClose={run.isPending ? () => {} : onClose}
+      onClose={run.isPending ? () => {} : leave}
       title={outcome === null ? 'Rechnungen versenden' : 'In den Postausgang gelegt'}
       description={
         outcome === null

@@ -1,6 +1,12 @@
 import { useEffect, useState, type RefObject } from 'react'
 import { useAuth } from '../../auth/useAuth'
-import { maySendMany, withIssued, withSent, type InvoiceFinaliseOutcome } from '../../lib/invoiceRun'
+import {
+  maySendMany,
+  withIssued,
+  withSent,
+  withoutUnmailable,
+  type InvoiceFinaliseOutcome,
+} from '../../lib/invoiceRun'
 import { useRunsModule } from '../../lib/modules'
 import { FinaliseRunDialog } from './FinaliseRunDialog'
 import { MailRunDialog } from './MailRunDialog'
@@ -108,6 +114,7 @@ export function InvoiceRunDialogs({
           onSent={(outcome) =>
             remember((before) => withSent(before, send.step.documentIds, outcome))
           }
+          onLeft={(preview) => remember((before) => withoutUnmailable(before, preview))}
         />
       )}
     </>

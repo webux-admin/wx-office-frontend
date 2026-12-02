@@ -111,7 +111,11 @@ Mandant beginnt leer.
 Eine Mail lässt sich nicht zurückholen. Geschickt werden nur die Rechnungen unter «Per E-Mail», und
 jede trägt ein Häkchen: eine falsche Adresse sieht man hier und nicht nach dem Versand. Abgewähltes,
 Gescheitertes und Unbeantwortetes wartet weiter unter «Versenden»; was gedruckt wird, schon im
-Postausgang liegt oder sich nicht versenden lässt, nicht.
+Postausgang liegt oder sich nicht versenden lässt, nicht — auch dann, wenn **nichts** per E-Mail geht und
+es darum keinen Lauf gibt: schliesst jemand die Vorschau, fallen diese Rechnungen aus «Versenden (n)».
+Sonst bliebe der Knopf für immer stehen, etwa wenn alle ohne Adresse sind, wenn die Anfrage abbrach und
+der Server doch alles eingereiht hat, oder wenn jemand einzeln gesendet hat. Eine **stornierte** Rechnung
+kommt nie hinein; das Backend sagt es mit `cancelled`, weil sie wie eine ausgestellte «übersprungen» ist.
 
 ### 8. Fokus und Ansage
 

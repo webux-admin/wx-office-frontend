@@ -76,6 +76,7 @@ import {
 } from '../lib/subscription'
 import { invoicePathOf, timeBillingKey } from '../lib/timeBilling'
 import { timeEntriesKey } from '../lib/timetracking'
+import type { SubscriptionCurrencyTotal } from '../lib/types'
 import { InvoiceRunDialogs, type InvoiceRunStep } from './document/InvoiceRunDialogs'
 import { useInvoiceRunMemory } from './document/useInvoiceRunMemory'
 import { CustomerDetails } from './monthlyInvoices/CustomerDetails'
@@ -299,7 +300,9 @@ function MonthlyInvoices({
     {
       key: 'customer',
       header: 'Kunde',
-      render: (customer) => <CustomerCell customer={customer} />,
+      render: (customer) => (
+        <CustomerCell customer={customer} totals={customerTotals(customer, deselectedNotes)} />
+      ),
     },
     ...(has('SUBSCRIPTION')
       ? [
@@ -371,13 +374,17 @@ function MonthlyInvoices({
       key: 'total',
       header: 'Summe netto',
       align: 'right',
+      hideBelow: 'sm',
       render: (customer) => {
         const totals = customerTotals(customer, deselectedNotes)
         if (totals.length === 0) return <span className="text-text-tertiary">–</span>
         return (
           <span className="grid justify-items-end">
             {totals.map((total) => (
-              <span key={total.currency} className="font-mono font-medium tabular-nums">
+              <span
+                key={total.currency}
+                className="whitespace-nowrap font-mono font-medium tabular-nums"
+              >
                 {totalsText([total])}
               </span>
             ))}
@@ -632,12 +639,27 @@ function partOrderText(parts: readonly MonthlyInvoicePart[]): string {
   return parts.map((part) => words[part]).join(', dann ')
 }
 
-/** The customer, and the collecting drafts of the month that are there already. */
-function CustomerCell({ customer }: { customer: MonthlyCustomer }) {
+/**
+ * The customer, and the collecting drafts of the month that are there already. On a phone the sum
+ * stands under the name: beside it, the arrow and the box leave no room for an amount.
+ */
+function CustomerCell({
+  customer,
+  totals,
+}: {
+  customer: MonthlyCustomer
+  totals: SubscriptionCurrencyTotal[]
+}) {
   const drafts = existingDraftIds(customer)
   return (
     <span className="grid">
       <span className="font-medium">{customer.customerName}</span>
+      {totals.map((total) => (
+        <span key={total.currency} className="text-small text-text-secondary sm:hidden">
+          Netto{' '}
+          <span className="whitespace-nowrap font-mono tabular-nums">{totalsText([total])}</span>
+        </span>
+      ))}
       {drafts.map((documentId) => (
         <Link
           key={documentId}
@@ -652,10 +674,10 @@ function CustomerCell({ customer }: { customer: MonthlyCustomer }) {
   )
 }
 
-/** A count or hours over an amount, right aligned. */
+/** A count or hours over an amount, right aligned and never broken: an amount reads in one line. */
 function FigureCell({ head, amount, note }: { head: string; amount: string; note?: string | null }) {
   return (
-    <span className="grid justify-items-end">
+    <span className="grid justify-items-end whitespace-nowrap">
       <span className="tabular-nums">{head}</span>
       <span className="font-mono text-small tabular-nums text-text-secondary">{amount}</span>
       {note != null && <span className="text-small text-text-tertiary">{note}</span>}
@@ -668,7 +690,7 @@ function NoticesCell({ notices }: { notices: string[] }) {
   if (notices.length === 0) return <span className="text-text-tertiary">–</span>
   const shown = notices.slice(0, 2)
   return (
-    <ul className="grid gap-0.5 text-small text-text-secondary">
+    <ul className="grid max-w-[20rem] gap-0.5 text-small text-text-secondary">
       {shown.map((notice) => (
         <li key={notice}>{notice}</li>
       ))}

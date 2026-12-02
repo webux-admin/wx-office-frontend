@@ -86,6 +86,7 @@ function line(
     outlook,
     notices: [],
     warnings: [],
+    cancelled: false,
   }
 }
 
@@ -100,6 +101,8 @@ let mailPreview: InvoiceMailPreview | { detail: string }
 let mailResult: InvoiceMailResult
 /** When set, the run answers with a fault. */
 let runFails: boolean
+/** When set, the sending answers with a fault. */
+let mailFails: boolean
 let client: QueryClient
 
 function json(body: unknown, status = 200) {
@@ -111,6 +114,7 @@ function json(body: unknown, status = 200) {
 beforeEach(() => {
   requests = []
   runFails = false
+  mailFails = false
   rowsOfPage = [ROWS, SECOND_PAGE]
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   preview = {
@@ -143,7 +147,14 @@ beforeEach(() => {
       },
     ],
     skipped: [],
-    failed: [{ documentId: 23, recipientName: 'Ämtli GmbH', message: 'Die Periode ist abgeschlossen.' }],
+    failed: [
+      {
+        documentId: 23,
+        recipientName: 'Ämtli GmbH',
+        message: 'Die Periode ist abgeschlossen.',
+        cancelled: false,
+      },
+    ],
   }
   mailPreview = {
     lines: [
@@ -182,7 +193,9 @@ beforeEach(() => {
     if (url.endsWith('/outbox/invoice-batch/preview')) {
       return json(mailPreview, 'detail' in mailPreview ? 409 : 200)
     }
-    if (url.endsWith('/outbox/invoice-batch')) return json(mailResult)
+    if (url.endsWith('/outbox/invoice-batch')) {
+      return mailFails ? json({ detail: 'Der Server ist nicht erreichbar.' }, 503) : json(mailResult)
+    }
     if (/\/(invoices|orders)\?/.test(url)) {
       const page = Number(/[?&]page=(\d+)/.exec(url)?.[1] ?? '0')
       return json({
@@ -388,6 +401,81 @@ describe('SalesDocumentListPage', () => {
     expect(hasButton('Versenden (1)')).toBe(true)
   })
 
+  /**
+   * Nothing of it goes by mail — no address, in the outbox already, not to be sent: the box says so
+   * once, and «Versenden» does not wait for what no run will ever take.
+   */
+  it.each(['NO_ADDRESS', 'SKIP', 'REFUSE'] as const)(
+    'salesDocumentListPageDropsWhatDoesNotGoByMailTest %s',
+    async (outlook) => {
+      mailPreview = {
+        lines: [{ documentId: 24, documentNumber: 'RE-2026-0007', outlook, reason: 'Grund' }],
+      }
+      await render()
+      await issueBoth()
+      await clickOn(buttonNamed('Schliessen'))
+      await clickOn(buttonNamed('Versenden (1)'))
+      expect(dialogText()).toContain('Grund')
+      expect(buttonNamed('Nichts zu senden').disabled).toBe(true)
+
+      await clickOn(buttonNamed('Abbrechen'))
+
+      expect(hasButton('Versenden (')).toBe(false)
+    },
+  )
+
+  /** The request broke although the server queued everything: the new preview says so. */
+  it('salesDocumentListPageDropsWhatABrokenRequestSentTest', async () => {
+    mailFails = true
+    await render()
+    await issueBoth()
+    await clickOn(buttonNamed('Versenden …'))
+    mailPreview = {
+      lines: [
+        {
+          documentId: 24,
+          documentNumber: 'RE-2026-0007',
+          outlook: 'SKIP',
+          reason: 'Rechnung RE-2026-0007 liegt im Postausgang',
+        },
+      ],
+    }
+    await clickOn(buttonNamed('1 Rechnung per Mail senden'))
+    expect(dialogText()).toContain('Der Server ist nicht erreichbar.')
+    expect(dialogText()).toContain('liegt im Postausgang')
+
+    await clickOn(buttonNamed('Abbrechen'))
+
+    expect(hasButton('Versenden (')).toBe(false)
+  })
+
+  /** Reversed meanwhile: nothing to issue any more, and nothing to send. */
+  it('salesDocumentListPageOffersNoSendingOfAReversedInvoiceTest', async () => {
+    runFails = true
+    await render()
+    await clickOn(boxes()[2])
+    await clickOn(buttonNamed('Ausstellen (1)'))
+    preview = {
+      lines: [
+        {
+          ...line(24, 'Keller GmbH', 'SKIP'),
+          documentNumber: 'RE-2026-0007',
+          reason: 'Rechnung RE-2026-0007 ist storniert',
+          cancelled: true,
+        },
+      ],
+      totals: [],
+    }
+
+    await clickOn(buttonNamed('2 Rechnungen ausstellen'))
+
+    expect(dialogText()).toContain('Wird übersprungen: Rechnung RE-2026-0007 ist storniert')
+    expect(hasButton('Versenden')).toBe(false)
+    await clickOn(buttonNamed('Abbrechen'))
+    expect(hasButton('Versenden')).toBe(false)
+    expect(buttonNamed('Ausstellen').disabled).toBe(true)
+  })
+
   /** What the outbox refused waits for another try. */
   it('salesDocumentListPageKeepsWhatFailedToSendTest', async () => {
     mailResult = {
@@ -496,6 +584,7 @@ describe('SalesDocumentListPage', () => {
           reason: 'Beleg 24 gibt es nicht (mehr)',
           notices: [],
           warnings: [],
+          cancelled: false,
         },
       ],
       totals: [],

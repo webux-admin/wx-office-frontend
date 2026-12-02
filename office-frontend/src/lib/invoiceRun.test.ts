@@ -38,11 +38,13 @@ import {
   withIssued,
   withPreviewLeft,
   withSent,
+  withoutUnmailable,
   type InvoiceFinaliseOutcome,
   type InvoiceMailOutcome,
 } from './invoiceRun'
 import type {
   InvoiceFinaliseIssued,
+  InvoiceFinaliseLeft,
   InvoiceFinaliseOutlook,
   InvoiceFinalisePreview,
   InvoiceFinalisePreviewLine,
@@ -53,7 +55,19 @@ import type {
 } from './types'
 
 function line(documentId: number, outlook: InvoiceFinaliseOutlook): InvoiceFinalisePreviewLine {
-  return { documentId, outlook, currency: 'CHF', totalGross: 100, notices: [], warnings: [] }
+  return {
+    documentId,
+    outlook,
+    currency: 'CHF',
+    totalGross: 100,
+    notices: [],
+    warnings: [],
+    cancelled: false,
+  }
+}
+
+function left(documentId: number, message: string, documentNumber?: string): InvoiceFinaliseLeft {
+  return { documentId, message, documentNumber, cancelled: false }
 }
 
 function issued(documentId: number, documentNumber: string): InvoiceFinaliseIssued {
@@ -261,8 +275,8 @@ describe('invoiceRun', () => {
       { issued: [issued(1, 'RE-2026-0001')], skipped: [], failed: [] },
       {
         issued: [issued(2, 'RE-2026-0002')],
-        skipped: [{ documentId: 3, message: 'schon ausgestellt' }],
-        failed: [{ documentId: 4, message: 'Satzwechsel' }],
+        skipped: [left(3, 'schon ausgestellt')],
+        failed: [left(4, 'Satzwechsel')],
       },
     ])
 
@@ -271,7 +285,7 @@ describe('invoiceRun', () => {
       'RE-2026-0002',
     ])
     expect(merged.skipped).toHaveLength(1)
-    expect(merged.failed).toEqual([{ documentId: 4, message: 'Satzwechsel' }])
+    expect(merged.failed).toEqual([left(4, 'Satzwechsel')])
   })
 
   it('mergeFinaliseResultsWithoutResultsTest', () => {
@@ -460,8 +474,9 @@ describe('invoiceRun', () => {
       sendableOf({
         issued: [issued(1, 'RE-1')],
         skipped: [
-          { documentId: 2, documentNumber: 'RE-2', message: 'wurde inzwischen ausgestellt' },
-          { documentId: 3, message: 'gibt es nicht (mehr)' },
+          left(2, 'wurde inzwischen ausgestellt', 'RE-2'),
+          left(3, 'gibt es nicht (mehr)'),
+          { ...left(4, 'ist storniert', 'RE-4'), cancelled: true },
         ],
       }),
     ).toEqual([1, 2])
@@ -548,9 +563,9 @@ describe('invoiceRun', () => {
     const after = withIssued(before, {
       issued: [issued(2, 'RE-2')],
       skipped: [
-        { documentId: 1, documentNumber: 'RE-1', message: 'schon ausgestellt' },
-        { documentId: 3, documentNumber: 'RE-3', message: 'inzwischen ausgestellt' },
-        { documentId: 4, message: 'gibt es nicht (mehr)' },
+        left(1, 'schon ausgestellt', 'RE-1'),
+        left(3, 'inzwischen ausgestellt', 'RE-3'),
+        left(4, 'gibt es nicht (mehr)'),
       ],
     })
 
@@ -565,6 +580,46 @@ describe('invoiceRun', () => {
       heldBack: [],
     })
     expect(withIssued(NO_INVOICE_RUN_MEMORY, EMPTY_RESULT)).toEqual(NO_INVOICE_RUN_MEMORY)
+  })
+
+  /** Reversed: no draft any more, and nothing to send — not even where it waited already. */
+  it('withIssuedOfAReversedInvoiceTest', () => {
+    const before = {
+      issued: [{ documentId: 1, documentNumber: 'RE-1' }],
+      unsent: [1, 5],
+      heldBack: [2],
+    }
+
+    const after = withIssued(before, {
+      issued: [],
+      skipped: [
+        { ...left(1, 'ist storniert', 'RE-1'), cancelled: true },
+        { ...left(2, 'ist storniert', 'RE-2'), cancelled: true },
+      ],
+    })
+
+    expect(after).toEqual({
+      issued: [
+        { documentId: 1, documentNumber: 'RE-1' },
+        { documentId: 2, documentNumber: 'RE-2' },
+      ],
+      unsent: [5],
+      heldBack: [],
+    })
+  })
+
+  /** Only what goes by mail may wait: everything else no run would ever take. */
+  it('withoutUnmailableTest', () => {
+    const before = { issued: [], unsent: [1, 2, 3, 4, 9], heldBack: [7] }
+
+    const after = withoutUnmailable(before, mailPreview('MAIL', 'NO_ADDRESS', 'SKIP', 'REFUSE'))
+
+    expect(after).toEqual({ issued: [], unsent: [1, 9], heldBack: [7] })
+    expect(withoutUnmailable(before, mailPreview('NO_ADDRESS', 'SKIP')).unsent).toEqual([3, 4, 9])
+    expect(withoutUnmailable(before, mailPreview())).toEqual(before)
+    expect(withoutUnmailable(NO_INVOICE_RUN_MEMORY, mailPreview('SKIP'))).toEqual(
+      NO_INVOICE_RUN_MEMORY,
+    )
   })
 
   it('withSentTest', () => {
@@ -659,8 +714,8 @@ describe('invoiceRun', () => {
       finaliseResultText({
         ...NOTHING_ISSUED,
         issued: [issued(1, 'RE-1'), issued(2, 'RE-2')],
-        skipped: [{ documentId: 3, message: 'x' }],
-        failed: [{ documentId: 4, message: 'y' }],
+        skipped: [left(3, 'x')],
+        failed: [left(4, 'y')],
         unanswered: [{ documentId: 5, message: 'z' }],
         notAsked: [
           { documentId: 6, message: 'z' },

@@ -246,6 +246,7 @@ function foundIssued(preview: InvoiceFinalisePreview): InvoiceFinaliseLeft[] {
       documentNumber: line.documentNumber,
       recipientName: line.recipientName,
       message: line.reason ?? '',
+      cancelled: line.cancelled,
     }))
 }
 

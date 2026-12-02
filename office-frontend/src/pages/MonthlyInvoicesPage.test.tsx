@@ -165,6 +165,7 @@ const FINALISE_PREVIEW: InvoiceFinalisePreview = {
       outlook: 'ISSUE',
       notices: [],
       warnings: [],
+      cancelled: false,
     },
     {
       documentId: 902,
@@ -177,6 +178,7 @@ const FINALISE_PREVIEW: InvoiceFinalisePreview = {
       reason: 'Die Position 2 läuft über einen Satzwechsel.',
       notices: [],
       warnings: [],
+      cancelled: false,
     },
   ],
   totals: [{ currency: 'CHF', count: 1, totalGross: 270.25 }],
@@ -556,11 +558,9 @@ describe('MonthlyInvoicesPage', () => {
   it('monthlyInvoicesPageMergesThePreviewsTest', async () => {
     await render()
 
-    expect(rows().map((row) => row.querySelector('td:nth-child(3)')?.textContent)).toEqual([
-      'Bäckerei Huber AG',
-      'Keller GmbH',
-      'Muster AG',
-    ])
+    expect(
+      rows().map((row) => row.querySelector('td:nth-child(3) span.font-medium')?.textContent),
+    ).toEqual(['Bäckerei Huber AG', 'Keller GmbH', 'Muster AG'])
     const huber = rowOf('Bäckerei Huber AG').textContent ?? ''
     expect(huber).toContain('1 Vertrag')
     expect(huber).toContain('150.00 CHF')
@@ -574,6 +574,17 @@ describe('MonthlyInvoicesPage', () => {
     expect(keller).toContain('2 Lieferscheine')
     expect(keller).toContain('250.00 CHF')
     expect(rowOf('Muster AG').textContent).toContain('400.00 CHF')
+  })
+
+  /** Below `sm` only the customer stays, with the sums under the name; above, they have a column. */
+  it('monthlyInvoicesPageStacksTheSumOnAPhoneTest', async () => {
+    await render()
+    const [customer, ...others] = [...rowOf('Bäckerei Huber AG').querySelectorAll('td')].slice(2)
+
+    const sums = [...customer.querySelectorAll('span[class~="sm:hidden"]')]
+    expect(sums.map((sum) => sum.textContent)).toEqual(['Netto 262.50 CHF', 'Netto 80.00 EUR'])
+    expect(customer.className).not.toContain('hidden')
+    expect(others.every((cell) => cell.className.includes('hidden sm:table-cell'))).toBe(true)
   })
 
   /** Opened, a row shows the included time of the contract and each Lieferschein. */
