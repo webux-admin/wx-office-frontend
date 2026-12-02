@@ -36,21 +36,27 @@ import { invoicePathOf } from '../../lib/timeBilling'
  * @param month the billing month of the run, for the title
  * @param retrying the customer and part being run again, while that runs
  * @param onRetry runs one part again for one customer
+ * @param issued the numbers of the drafts issued since, by document
+ * @param action the buttons that issue and send what the run wrote
  */
 export function RunOutcome({
   outcome,
   month,
   retrying,
   onRetry,
+  issued,
+  action,
 }: {
   outcome: MonthlyRunOutcome
   month: string
   retrying: { partnerId: number; part: MonthlyInvoicePart } | null
   onRetry: (partnerId: number, part: MonthlyInvoicePart) => void
+  issued: ReadonlyMap<number, string>
+  action?: ReactNode
 }) {
   const lists = outcomeLists(outcome)
   return (
-    <Panel title={`Ergebnis ${monthLabel(month)}`}>
+    <Panel title={`Ergebnis ${monthLabel(month)}`} action={action}>
       <div className="grid gap-4">
         <p className="flex items-center gap-2 text-body">
           {lists.written.length > 0 && <Check size={15} className="text-accent-text" aria-hidden />}
@@ -59,7 +65,7 @@ export function RunOutcome({
 
         <OutcomeSection title="Entwürfe geschrieben" count={lists.written.length}>
           {lists.written.map((customer) => (
-            <CustomerRow key={customerKey(customer)} customer={customer}>
+            <CustomerRow key={customerKey(customer)} customer={customer} issued={issued}>
               <RetryButtons customer={customer} retrying={retrying} onRetry={onRetry} />
             </CustomerRow>
           ))}
@@ -67,7 +73,7 @@ export function RunOutcome({
 
         <OutcomeSection title="Übersprungen" count={lists.skipped.length}>
           {lists.skipped.map((customer) => (
-            <CustomerRow key={customerKey(customer)} customer={customer}>
+            <CustomerRow key={customerKey(customer)} customer={customer} issued={issued}>
               <RetryButtons customer={customer} retrying={retrying} onRetry={onRetry} />
             </CustomerRow>
           ))}
@@ -75,7 +81,7 @@ export function RunOutcome({
 
         <OutcomeSection title="Fehlgeschlagen" count={lists.failed.length}>
           {lists.failed.map((customer) => (
-            <CustomerRow key={customerKey(customer)} customer={customer}>
+            <CustomerRow key={customerKey(customer)} customer={customer} issued={issued}>
               <p className="text-small text-text-secondary">{failedHintText(customer)}</p>
               <RetryButtons customer={customer} retrying={retrying} onRetry={onRetry} />
             </CustomerRow>
@@ -129,7 +135,15 @@ function customerKey(customer: CustomerOutcome): string {
 }
 
 /** One customer of a list: his drafts, then per part what was written, left alone or broke. */
-function CustomerRow({ customer, children }: { customer: CustomerOutcome; children?: ReactNode }) {
+function CustomerRow({
+  customer,
+  issued,
+  children,
+}: {
+  customer: CustomerOutcome
+  issued: ReadonlyMap<number, string>
+  children?: ReactNode
+}) {
   const drafts = draftsOf(customer)
   return (
     <li className="grid gap-1 border-b border-line-subtle pb-3 last:border-b-0 last:pb-0">
@@ -142,7 +156,9 @@ function CustomerRow({ customer, children }: { customer: CustomerOutcome; childr
             state={MONTHLY_INVOICES_ORIGIN}
             className="text-small text-accent-text hover:underline"
           >
-            {draft.newDraft ? 'Neuer Entwurf' : 'Entwurf'} {draft.currency} öffnen
+            {issued.get(draft.documentId) ??
+              `${draft.newDraft ? 'Neuer Entwurf' : 'Entwurf'} ${draft.currency}`}{' '}
+            öffnen
           </Link>
         ))}
       </span>

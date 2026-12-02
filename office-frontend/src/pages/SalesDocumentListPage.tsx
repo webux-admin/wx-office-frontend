@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
 import { Copy, FileInput, Plus } from 'lucide-react'
 import { Badge } from '../components/Badge'
+import { Button } from '../components/Button'
 import { DataTable, type Column } from '../components/DataTable'
 import { EmptyState } from '../components/Notice'
 import { LinkButton } from '../components/LinkButton'
@@ -13,9 +14,11 @@ import { useAuth } from '../auth/useAuth'
 import { RequireTenant } from '../layout/RequireTenant'
 import { api } from '../lib/api'
 import { formatAmount, formatCount, formatDate } from '../lib/format'
+import { invoiceLabel, issueOrder, mayIssueMany } from '../lib/invoiceRun'
 import { originState } from '../lib/origin'
 import { emptyPage, listQuery, PAGE_SIZE } from '../lib/paging'
 import {
+  INVOICE_KIND,
   indefiniteArticle,
   salesDocumentListKey,
   type SalesDocumentKind,
@@ -30,6 +33,7 @@ import type {
 } from '../lib/types'
 import { useCatalogueLabel } from '../masterdata/useMasterData'
 import { CopyDocumentDialog } from './document/CopyDocumentDialog'
+import { InvoiceRunDialogs, type InvoiceRunStep } from './document/InvoiceRunDialogs'
 import { TakeoverDialog } from './document/TakeoverDialog'
 
 /** Status of the badge next to a document. */
@@ -245,6 +249,11 @@ function DocumentList({ tenantId, kind }: { tenantId: number; kind: SalesDocumen
   const queryClient = useQueryClient()
   const [takeover, setTakeover] = useState(false)
   const [copying, setCopying] = useState(false)
+  // The drafts ticked for issuing, as rows and not as ids: they stay ticked over the pages, and
+  // the order their numbers follow hangs on date and customer.
+  const [ticked, setTicked] = useState<ReadonlyMap<number, DocumentSummary>>(new Map())
+  const [runStep, setRunStep] = useState<InvoiceRunStep | null>(null)
+  const issuesMany = kind.category === INVOICE_KIND.category && mayIssueMany(can)
 
   // The kinds of document of this category, so the takeover dialog knows which of them names
   // a predecessor. The catalogue has a right of its own, so asking without it would only
@@ -289,6 +298,11 @@ function DocumentList({ tenantId, kind }: { tenantId: number; kind: SalesDocumen
     },
   ]
 
+  const changeTicked = (next: Set<string | number>) => {
+    const kept = [...ticked.values(), ...rows].filter((row) => next.has(row.id))
+    setTicked(new Map(kept.map((row) => [row.id, row])))
+  }
+
   // A document written this way is not finished: it opens straight away, the way a new one
   // does, and the way back out leads to this list. That list is a row longer from now on, so
   // it is marked stale before it is left — otherwise the way back shows the state from before.
@@ -302,6 +316,17 @@ function DocumentList({ tenantId, kind }: { tenantId: number; kind: SalesDocumen
   return (
     <>
       <PageHeader title={kind.plural} subtitle={`${formatCount(result.totalElements)} Belege`}>
+        {issuesMany && (
+          <Button
+            variant="secondary"
+            disabled={ticked.size === 0}
+            onClick={() =>
+              setRunStep({ kind: 'issue', documentIds: issueOrder([...ticked.values()]) })
+            }
+          >
+            {ticked.size === 0 ? 'Ausstellen' : `Ausstellen (${formatCount(ticked.size)})`}
+          </Button>
+        )}
         {can(kind.rights.write) && (
           <SplitButton
             onClick={() => navigate(`${kind.path}/neu`, { state: origin })}
@@ -325,6 +350,9 @@ function DocumentList({ tenantId, kind }: { tenantId: number; kind: SalesDocumen
                 onClick={() => {
                   setFilterId(entry.id)
                   setPage(0)
+                  // What is ticked may not be on any page of the next filter, and what cannot be
+                  // seen must not be issued.
+                  setTicked(new Map())
                 }}
                 className={`h-8 rounded-[var(--radius-sm)] px-3 text-body transition-colors ${
                   filter.id === entry.id
@@ -350,6 +378,13 @@ function DocumentList({ tenantId, kind }: { tenantId: number; kind: SalesDocumen
               setSort(next)
               setPage(0)
             }}
+            {...(issuesMany && {
+              selected: new Set(ticked.keys()),
+              onSelectedChange: changeTicked,
+              selectableRow: (row: DocumentSummary) => row.status === 'DRAFT',
+              selectionLabel: (row: DocumentSummary) =>
+                `${invoiceLabel({ documentId: row.id, documentNumber: row.documentNumber })} markieren`,
+            })}
             loading={documents.isPending}
             error={documents.error}
             empty={
@@ -390,6 +425,19 @@ function DocumentList({ tenantId, kind }: { tenantId: number; kind: SalesDocumen
         open={copying}
         onClose={() => setCopying(false)}
         onCreated={openCreated}
+      />
+
+      <InvoiceRunDialogs
+        tenantId={tenantId}
+        step={runStep}
+        onStep={setRunStep}
+        origin={origin}
+        onIssued={(done) => {
+          // What is issued is no draft any more; what was refused stays ticked for another try.
+          const left = new Map(ticked)
+          for (const row of [...done.issued, ...done.skipped]) left.delete(row.documentId)
+          setTicked(left)
+        }}
       />
     </>
   )

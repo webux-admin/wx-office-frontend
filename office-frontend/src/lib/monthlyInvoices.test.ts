@@ -14,6 +14,8 @@ import {
   deliveryNotePieces,
   deliveryNotesFromOf,
   draftsOf,
+  heldBackText,
+  issuableDrafts,
   existingDraftIds,
   failedHintText,
   failedParts,
@@ -946,6 +948,75 @@ describe('outcomes', () => {
     expect(outcomeText(lists)).toBe('0 Kunden mit Entwurf, 0 übersprungen, 0 fehlgeschlagen.')
   })
 
+  it('issuableDraftsTest', () => {
+    const outcome: MonthlyRunOutcome = new Map([
+      ['id:1', customerWith(1, 'Muster AG', [901, 902])],
+      ['id:2', customerWith(2, 'Huber AG', [900])],
+    ])
+
+    expect(issuableDrafts(outcome, new Set())).toEqual({
+      documentIds: [900, 901, 902],
+      heldBack: 0,
+    })
+    expect(issuableDrafts(outcome, new Set([901]))).toEqual({
+      documentIds: [900, 902],
+      heldBack: 0,
+    })
+  })
+
+  it('issuableDraftsHoldsBackAnIncompleteMonthTest', () => {
+    const broken = customerWith(3, 'Keller GmbH', [903])
+    const outcome: MonthlyRunOutcome = new Map([
+      ['id:2', customerWith(2, 'Huber AG', [900])],
+      [
+        'id:3',
+        {
+          ...broken,
+          parts: { ...broken.parts, TIMES: { ...emptyPart(), failed: [{ key: 't', text: 'x' }] } },
+        },
+      ],
+      [
+        'id:4',
+        {
+          partnerId: 4,
+          customerName: 'Lang SA',
+          parts: {
+            DELIVERY_NOTES: {
+              ...emptyPart(),
+              written: [{ key: 'd', text: 'LS-00042' }],
+              drafts: [{ documentId: 904, currency: 'EUR', newDraft: true }],
+            },
+            SUBSCRIPTION: { ...emptyPart(), awaitingRate: ['EUR'] },
+          },
+        },
+      ],
+      [
+        'id:5',
+        {
+          partnerId: 5,
+          customerName: 'Vogel AG',
+          parts: { TIMES: { ...emptyPart(), failed: [{ key: 't', text: 'x' }] } },
+        },
+      ],
+    ])
+
+    expect(issuableDrafts(outcome, new Set())).toEqual({ documentIds: [900], heldBack: 2 })
+  })
+
+  it('issuableDraftsOfAnEmptyOutcomeTest', () => {
+    expect(issuableDrafts(new Map(), new Set())).toEqual({ documentIds: [], heldBack: 0 })
+  })
+
+  it('heldBackTextTest', () => {
+    expect(heldBackText(0)).toBeNull()
+    expect(heldBackText(1)).toBe(
+      '1 Kunde wartet noch auf einen Teil; seine Entwürfe werden hier nicht ausgestellt.',
+    )
+    expect(heldBackText(3)).toBe(
+      '3 Kunden warten noch auf einen Teil; ihre Entwürfe werden hier nicht ausgestellt.',
+    )
+  })
+
   it('draftsOfTest', () => {
     expect(
       draftsOf({
@@ -1352,6 +1423,21 @@ const texts = (items: readonly OutcomeItem[] | undefined) => (items ?? []).map((
 
 function emptyPart(): PartOutcome {
   return { written: [], skipped: [], failed: [], drafts: [], awaitingRate: [] }
+}
+
+/** A customer whose Lieferscheine were written into the drafts. */
+function customerWith(partnerId: number, customerName: string, documentIds: number[]): CustomerOutcome {
+  return {
+    partnerId,
+    customerName,
+    parts: {
+      DELIVERY_NOTES: {
+        ...emptyPart(),
+        written: [{ key: 'd', text: 'Lieferschein LS-00042' }],
+        drafts: documentIds.map((documentId) => ({ documentId, currency: 'CHF', newDraft: true })),
+      },
+    },
+  }
 }
 
 /** Lieferschein `id` of a customer, written into a draft. */

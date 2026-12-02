@@ -1538,6 +1538,44 @@ export function draftsOf(customer: CustomerOutcome): DraftWritten[] {
 }
 
 /**
+ * The drafts of a run that can be issued now, by customer in the order of the lists — which is
+ * the order their numbers follow.
+ *
+ * <p>Only of customers whose month is complete: where a part broke, or can be made up for, the
+ * draft still waits for it, and issued it could not take it any more.
+ *
+ * @param outcome what the run did, per customer
+ * @param issued the invoices issued from here already
+ * @returns the drafts, and how many customers with a draft are held back
+ */
+export function issuableDrafts(
+  outcome: MonthlyRunOutcome,
+  issued: ReadonlySet<number>,
+): { documentIds: number[]; heldBack: number } {
+  const lists = outcomeLists(outcome)
+  const openOf = (customer: CustomerOutcome) =>
+    draftsOf(customer)
+      .map((draft) => draft.documentId)
+      .filter((documentId) => !issued.has(documentId))
+  const complete = lists.written.filter((customer) => retryableParts(customer).length === 0)
+  const waiting = [...lists.written, ...lists.failed].filter(
+    (customer) => retryableParts(customer).length > 0 && openOf(customer).length > 0,
+  )
+  return { documentIds: [...new Set(complete.flatMap(openOf))], heldBack: waiting.length }
+}
+
+/**
+ * @param heldBack how many customers with a draft wait for a part
+ * @returns «1 Kunde wartet noch auf einen Teil und wird nicht ausgestellt.», or `null` for none
+ */
+export function heldBackText(heldBack: number): string | null {
+  if (heldBack === 0) return null
+  return heldBack === 1
+    ? '1 Kunde wartet noch auf einen Teil; seine Entwürfe werden hier nicht ausgestellt.'
+    : `${heldBack} Kunden warten noch auf einen Teil; ihre Entwürfe werden hier nicht ausgestellt.`
+}
+
+/**
  * What a failed row says about the parts that did write.
  *
  * @param customer what the run did for one customer, with at least one part that broke

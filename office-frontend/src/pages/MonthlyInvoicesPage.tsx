@@ -11,7 +11,8 @@ import { TextField } from '../components/TextField'
 import { useAuth } from '../auth/useAuth'
 import { NoTenantNotice } from '../layout/RequireTenant'
 import { useTenantId } from '../layout/useTenantId'
-import { formatDate, isCompleteIsoDate } from '../lib/format'
+import { formatCount, formatDate, isCompleteIsoDate } from '../lib/format'
+import { mayIssueMany, maySendMany } from '../lib/invoiceRun'
 import { useRunsModule } from '../lib/modules'
 import {
   MONTHLY_INVOICES_ORIGIN,
@@ -30,9 +31,11 @@ import {
   fetchSubscriptionPart,
   fetchTimePart,
   headForMonth,
+  heldBackText,
   includedText,
   invoiceDateWarning,
   isBillable,
+  issuableDrafts,
   mergePreviews,
   monthlyInvoicesKey,
   monthlyRunRequests,
@@ -72,6 +75,7 @@ import {
 } from '../lib/subscription'
 import { invoicePathOf, timeBillingKey } from '../lib/timeBilling'
 import { timeEntriesKey } from '../lib/timetracking'
+import { InvoiceRunDialogs, type InvoiceRunStep } from './document/InvoiceRunDialogs'
 import { CustomerDetails } from './monthlyInvoices/CustomerDetails'
 import { RunOutcome } from './monthlyInvoices/RunOutcome'
 
@@ -83,7 +87,8 @@ import { RunOutcome } from './monthlyInvoices/RunOutcome'
  * the screen puts them side by side per customer. The run calls the three parts one after the
  * other for the customers ticked, each in the transactions of its own run, and sorts what came
  * back into three lists per customer. A part the session may not run, or whose module is off, is
- * missing, and a sentence says why. Nothing is issued: that stays an act on the draft.
+ * missing, and a sentence says why. The run issues nothing; issuing what it wrote, and sending
+ * what is issued, are two steps of their own after it, each with a preview (#152, ADR-0099).
  */
 export function MonthlyInvoicesPage() {
   const tenantId = useTenantId()
@@ -132,6 +137,8 @@ function MonthlyInvoices({
   missing: string[]
 }) {
   const queryClient = useQueryClient()
+  const { can } = useAuth()
+  const runs = useRunsModule()
   const [head, setHead] = useState<MonthlyInvoiceHead>(() => defaultHead())
   // The customers and Lieferscheine held back, kept for as long as the screen is open: after a
   // run they are exactly what is left, and ticking them again would bill them on the next click.
@@ -142,6 +149,11 @@ function MonthlyInvoices({
   const [runningPart, setRunningPart] = useState<MonthlyInvoicePart | null>(null)
   const [outcome, setOutcome] = useState<MonthlyRunOutcome | null>(null)
   const [lastRun, setLastRun] = useState<LastRun | null>(null)
+  // What was issued from here, in the order of the numbers, and what of it still waits to be sent.
+  // Kept for as long as the screen is open, over later runs too.
+  const [issued, setIssued] = useState<ReadonlyMap<number, string>>(new Map())
+  const [unsent, setUnsent] = useState<number[]>([])
+  const [runStep, setRunStep] = useState<InvoiceRunStep | null>(null)
 
   const monthComplete = isCompleteMonth(head.month)
   const untilComplete = isCompleteIsoDate(head.until)
@@ -188,6 +200,12 @@ function MonthlyInvoices({
   const runnable = Object.keys(requests).length > 0
   const dateWarning = invoiceDateWarning(head.invoiceDate, head.month)
   const announcement = outcome === null ? '' : outcomeText(outcomeLists(outcome))
+
+  const toIssue =
+    outcome === null
+      ? { documentIds: [], heldBack: 0 }
+      : issuableDrafts(outcome, new Set(issued.keys()))
+  const heldBack = mayIssueMany(can) ? heldBackText(toIssue.heldBack) : null
 
   const changeHead = (next: MonthlyInvoiceHead) => {
     setHead(next)
@@ -358,7 +376,7 @@ function MonthlyInvoices({
     <>
       <PageHeader
         title="Monatsrechnungen"
-        subtitle="Je Kunde ein Sammelentwurf mit Abo, Lieferscheinen und Zeiten des Monats. Nichts wird ausgestellt."
+        subtitle="Je Kunde ein Sammelentwurf mit Abo, Lieferscheinen und Zeiten des Monats. Ausgestellt wird danach, in einem eigenen Schritt."
       >
         <Button
           onClick={() => {
@@ -387,8 +405,31 @@ function MonthlyInvoices({
             month={lastRun.month}
             retrying={retry.isPending ? (retry.variables ?? null) : null}
             onRetry={(partnerId, part) => retry.mutate({ partnerId, part })}
+            issued={issued}
+            action={
+              <span className="flex flex-wrap justify-end gap-2">
+                {mayIssueMany(can) && toIssue.documentIds.length > 0 && (
+                  <Button
+                    disabled={run.isPending || retry.isPending}
+                    onClick={() => setRunStep({ kind: 'issue', documentIds: toIssue.documentIds })}
+                  >
+                    {`Entwürfe ausstellen (${formatCount(toIssue.documentIds.length)})`}
+                  </Button>
+                )}
+                {maySendMany(can, runs) && unsent.length > 0 && (
+                  <Button
+                    variant="secondary"
+                    onClick={() => setRunStep({ kind: 'send', documentIds: unsent })}
+                  >
+                    {`Versenden (${formatCount(unsent.length)})`}
+                  </Button>
+                )}
+              </span>
+            }
           />
         )}
+
+        {heldBack !== null && <p className="text-body text-text-secondary">{heldBack}</p>}
 
         <Panel title="Monat und Daten">
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -549,6 +590,27 @@ function MonthlyInvoices({
           </p>
         )}
       </ConfirmDialog>
+
+      <InvoiceRunDialogs
+        tenantId={tenantId}
+        step={runStep}
+        onStep={setRunStep}
+        origin={MONTHLY_INVOICES_ORIGIN}
+        onIssued={(done) => {
+          setIssued(
+            new Map([
+              ...issued,
+              ...done.issued.map((entry) => [entry.documentId, entry.documentNumber] as const),
+            ]),
+          )
+          setUnsent([...unsent, ...done.issued.map((entry) => entry.documentId)])
+        }}
+        onSent={(done) => {
+          // What broke can be tried again; the rest is in the outbox or goes by post.
+          const failed = new Set(done.failed.map((entry) => entry.documentId))
+          setUnsent(unsent.filter((documentId) => failed.has(documentId)))
+        }}
+      />
     </>
   )
 }

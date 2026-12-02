@@ -18,6 +18,10 @@ import {
 } from '../lib/monthlyInvoicesTesting'
 import type {
   DeliveryNoteBillingResult,
+  InvoiceFinalisePreview,
+  InvoiceFinaliseResult,
+  InvoiceMailPreview,
+  InvoiceMailResult,
   SubscriptionPreview,
   SubscriptionRunResult,
   TimeBillingRunResult,
@@ -148,6 +152,79 @@ const TIME_RETRIED: TimeBillingRunResult = {
   failed: [],
 }
 
+/** Keller in francs and Muster in francs, his time over a change of the VAT rate. */
+const FINALISE_PREVIEW: InvoiceFinalisePreview = {
+  lines: [
+    {
+      documentId: 903,
+      partnerId: KELLER,
+      recipientName: 'Keller GmbH',
+      documentDate: '2026-12-01',
+      currency: 'CHF',
+      totalGross: 270.25,
+      outlook: 'ISSUE',
+      notices: [],
+    },
+    {
+      documentId: 902,
+      partnerId: MUSTER,
+      recipientName: 'Muster AG',
+      documentDate: '2026-12-01',
+      currency: 'CHF',
+      totalGross: 540.5,
+      outlook: 'REFUSE',
+      reason: 'Die Position 2 läuft über einen Satzwechsel.',
+      notices: [],
+    },
+  ],
+  totals: [{ currency: 'CHF', count: 1, totalGross: 270.25 }],
+}
+
+const FINALISE_RESULT: InvoiceFinaliseResult = {
+  issued: [
+    {
+      documentId: 903,
+      documentNumber: 'RE-2026-0042',
+      partnerId: KELLER,
+      recipientName: 'Keller GmbH',
+      documentDate: '2026-12-01',
+      currency: 'CHF',
+      totalGross: 270.25,
+    },
+  ],
+  skipped: [],
+  failed: [],
+}
+
+const MAIL_PREVIEW: InvoiceMailPreview = {
+  lines: [
+    {
+      documentId: 903,
+      documentNumber: 'RE-2026-0042',
+      recipientName: 'Keller GmbH',
+      recipientEmail: 'keller@example.ch',
+      language: 'de',
+      outlook: 'MAIL',
+    },
+  ],
+}
+
+const MAIL_RESULT: InvoiceMailResult = {
+  queued: [
+    {
+      documentId: 903,
+      documentNumber: 'RE-2026-0042',
+      recipientName: 'Keller GmbH',
+      recipient: 'keller@example.ch',
+      language: 'de',
+      messageId: 5,
+    },
+  ],
+  withoutAddress: [],
+  skipped: [],
+  failed: [],
+}
+
 function session(permissions: string[], modules = ALL_MODULES): AuthState {
   return {
     user: {
@@ -212,6 +289,10 @@ beforeEach(() => {
       timeRuns += 1
       return json(timeRuns === 1 ? TIME_RESULT : TIME_RETRIED)
     }
+    if (url.endsWith('/invoice-finalise-run/preview')) return json(FINALISE_PREVIEW)
+    if (url.endsWith('/invoice-finalise-run')) return json(FINALISE_RESULT)
+    if (url.endsWith('/outbox/invoice-batch/preview')) return json(MAIL_PREVIEW)
+    if (url.endsWith('/outbox/invoice-batch')) return json(MAIL_RESULT)
     return json({ detail: 'unbekannt' }, 404)
   })
   container = document.createElement('div')
@@ -297,7 +378,111 @@ async function runTheMonth(count = 3) {
   await clickOn(confirm)
 }
 
+const ISSUING_RIGHTS = [...ALL_RIGHTS, 'INVOICE_FINALISE_RUN', 'OUTBOX_SEND']
+const ISSUING_MODULES = [...ALL_MODULES, 'OUTBOX']
+// The last one: the box that confirmed the run may still be fading out before it.
+const dialogText = () => [...document.querySelectorAll('[role="dialog"]')].at(-1)?.textContent ?? ''
+const hasButton = (start: string) =>
+  [...document.querySelectorAll('button')].some((entry) =>
+    (entry.textContent ?? '').trim().startsWith(start),
+  )
+
 describe('MonthlyInvoicesPage', () => {
+  /**
+   * After the run: the drafts of the customers with a complete month, by customer, with preview,
+   * count, sum and warning; what the preview refused is not sent and stands under «Fehlgeschlagen».
+   */
+  it('monthlyInvoicesPageIssuesTheDraftsTest', async () => {
+    await render(ISSUING_RIGHTS, ISSUING_MODULES)
+    expect(hasButton('Entwürfe ausstellen')).toBe(false)
+    await runTheMonth()
+
+    expect(text()).toContain('1 Kunde wartet noch auf einen Teil')
+    await clickOn(buttonNamed('Entwürfe ausstellen (2)'))
+
+    expect(requests.at(-1)).toMatchObject({
+      url: '/api/tenants/1/invoice-finalise-run/preview',
+      body: { documentIds: [903, 902] },
+    })
+    expect(dialogText()).toContain('1 Rechnung, zusammen 270.25 CHF mit MWST.')
+    expect(dialogText()).toContain('Ausgestellte Rechnungen sind unveränderlich.')
+    expect(dialogText()).toContain('Wird nicht ausgestellt: Die Position 2 läuft')
+    expect(writes().some((request) => request.url.endsWith('/invoice-finalise-run'))).toBe(false)
+
+    await clickOn(buttonNamed('1 Rechnung ausstellen'))
+
+    expect(writes().at(-1)).toMatchObject({
+      url: '/api/tenants/1/invoice-finalise-run',
+      body: { documentIds: [903] },
+    })
+    expect(dialogText()).toContain('1 Rechnung ausgestellt, 1 fehlgeschlagen.')
+    expect(dialogText()).toContain('RE-2026-0042')
+    expect(dialogText()).toContain('Die Position 2 läuft über einen Satzwechsel.')
+
+    await clickOn(buttonNamed('Schliessen'))
+    expect(text()).toContain('RE-2026-0042 öffnen')
+    expect(hasButton('Entwürfe ausstellen (1)')).toBe(true)
+    expect(hasButton('Versenden (1)')).toBe(true)
+  })
+
+  /** Issued, then sent: first who goes by mail, then what lies in the outbox. */
+  it('monthlyInvoicesPageSendsWhatIsIssuedTest', async () => {
+    await render(ISSUING_RIGHTS, ISSUING_MODULES)
+    await runTheMonth()
+    await clickOn(buttonNamed('Entwürfe ausstellen (2)'))
+    await clickOn(buttonNamed('1 Rechnung ausstellen'))
+
+    await clickOn(buttonNamed('Versenden …'))
+
+    expect(dialogText()).toContain('keller@example.ch')
+    expect(requests.at(-1)).toMatchObject({
+      url: '/api/tenants/1/outbox/invoice-batch/preview',
+      body: { documentIds: [903] },
+    })
+    await clickOn(buttonNamed('1 Rechnung per Mail senden'))
+    expect(dialogText()).toContain('1 Rechnung eingereiht.')
+    expect(writes().at(-1)?.url).toBe('/api/tenants/1/outbox/invoice-batch')
+
+    await clickOn(buttonNamed('Schliessen'))
+    expect(hasButton('Versenden (')).toBe(false)
+  })
+
+  /** Without the right of the run there is no button, with it but without the outbox no sending. */
+  it('monthlyInvoicesPageIssuesOnlyWithTheRightTest', async () => {
+    await render([...ALL_RIGHTS, 'INVOICE_FINALISE', 'OUTBOX_SEND'], ISSUING_MODULES)
+    await runTheMonth()
+
+    expect(hasButton('Entwürfe ausstellen')).toBe(false)
+    expect(text()).not.toContain('wartet noch auf einen Teil')
+  })
+
+  it('monthlyInvoicesPageSendsOnlyWithTheOutboxTest', async () => {
+    await render(ISSUING_RIGHTS, ALL_MODULES)
+    await runTheMonth()
+    await clickOn(buttonNamed('Entwürfe ausstellen (2)'))
+    await clickOn(buttonNamed('1 Rechnung ausstellen'))
+
+    expect(hasButton('Versenden')).toBe(false)
+    await clickOn(buttonNamed('Schliessen'))
+    expect(hasButton('Versenden')).toBe(false)
+  })
+
+  /** The part made up for, the customer is complete and his drafts come along. */
+  it('monthlyInvoicesPageIssuesAfterTheRetryTest', async () => {
+    await render(ISSUING_RIGHTS, ISSUING_MODULES)
+    await runTheMonth()
+    const retry = [...document.querySelectorAll('button')].find((entry) =>
+      (entry.textContent ?? '').startsWith('Zeiten erneut abrechnen'),
+    )
+    if (retry === undefined) throw new Error('no retry button')
+    await clickOn(retry)
+
+    await clickOn(buttonNamed('Entwürfe ausstellen (4)'))
+
+    expect(requests.at(-1)).toMatchObject({ body: { documentIds: [900, 901, 903, 902] } })
+    expect(text()).not.toContain('wartet noch auf einen Teil')
+  })
+
   /** The month before, its last day and today, and the three previews asked for that month. */
   it('monthlyInvoicesPageOpensWithItsDefaultsTest', async () => {
     await render()

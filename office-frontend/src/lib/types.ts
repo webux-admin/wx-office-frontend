@@ -6645,3 +6645,123 @@ export type DeliveryNoteBillingResult = {
   skipped: DeliveryNoteBillingLeft[]
   failed: DeliveryNoteBillingLeft[]
 }
+
+/** What the run that issues invoice drafts would do with one document (backend ADR-0179). */
+export type InvoiceFinaliseOutlook = 'ISSUE' | 'SKIP' | 'REFUSE'
+
+/** One document of the selection, before issuing (`InvoiceFinaliseRunPreviewDto.LineDto`). */
+export type InvoiceFinalisePreviewLine = {
+  documentId: number
+  /** Absent for a draft that never carried a number. */
+  documentNumber?: string | null
+  /** Absent for a document that does not exist. */
+  partnerId?: number | null
+  recipientName?: string | null
+  /** The date it is issued with: issuing does not change it. */
+  documentDate?: string | null
+  currency?: string | null
+  totalGross?: number | null
+  /** The rate into the bookkeeping currency; absent in that currency. */
+  exchangeRate?: number | null
+  exchangeRateDate?: string | null
+  outlook: InvoiceFinaliseOutlook
+  /** Why it is skipped or refused; absent for one that would be issued. */
+  reason?: string | null
+  /** What to look at before issuing, such as the rate of a foreign currency. */
+  notices: string[]
+}
+
+/** The drafts of one currency that would be issued (`InvoiceFinaliseRunPreviewDto.TotalDto`). */
+export type InvoiceFinaliseTotal = {
+  currency: string
+  count: number
+  totalGross: number
+}
+
+/** What issuing a selection of invoice drafts would do (`InvoiceFinaliseRunPreviewDto`). */
+export type InvoiceFinalisePreview = {
+  lines: InvoiceFinalisePreviewLine[]
+  totals: InvoiceFinaliseTotal[]
+}
+
+/** The drafts to issue, or to send, in the order their numbers follow. */
+export type InvoiceRunRequest = {
+  documentIds: number[]
+}
+
+/** An invoice the run issued (`InvoiceFinaliseRunResultDto.IssuedDto`). */
+export type InvoiceFinaliseIssued = {
+  documentId: number
+  documentNumber: string
+  partnerId: number
+  recipientName?: string | null
+  documentDate: string
+  currency: string
+  totalGross: number
+}
+
+/** A document the run skipped or that the issuing refused (`InvoiceFinaliseRunResultDto.LeftDto`). */
+export type InvoiceFinaliseLeft = {
+  documentId: number
+  documentNumber?: string | null
+  partnerId?: number | null
+  recipientName?: string | null
+  message: string
+}
+
+/** What issuing a selection of invoice drafts did, in three lists (`InvoiceFinaliseRunResultDto`). */
+export type InvoiceFinaliseResult = {
+  issued: InvoiceFinaliseIssued[]
+  skipped: InvoiceFinaliseLeft[]
+  failed: InvoiceFinaliseLeft[]
+}
+
+/** What the run that sends invoices by mail would do with one of them (backend ADR-0179). */
+export type InvoiceMailOutlook = 'MAIL' | 'NO_ADDRESS' | 'SKIP' | 'REFUSE'
+
+/** One invoice of the selection, before sending (`DocumentBatchMailPreviewDto.LineDto`). */
+export type InvoiceMailPreviewLine = {
+  documentId: number
+  documentNumber?: string | null
+  recipientName?: string | null
+  /** The address it would go to; absent where there is none. */
+  recipientEmail?: string | null
+  /** The language of the invoice, which picks the covering text. */
+  language?: string | null
+  outlook: InvoiceMailOutlook
+  /** Why it would not be mailed; absent for one that would. */
+  reason?: string | null
+}
+
+/** Who a selection of invoices would go to by mail (`DocumentBatchMailPreviewDto`). */
+export type InvoiceMailPreview = {
+  lines: InvoiceMailPreviewLine[]
+}
+
+/** An invoice put into the outbox (`DocumentBatchMailResultDto.QueuedDto`). */
+export type InvoiceMailQueued = {
+  documentId: number
+  documentNumber: string
+  recipientName?: string | null
+  recipient: string
+  language?: string | null
+  messageId: number
+}
+
+/** An invoice that did not go into the outbox (`DocumentBatchMailResultDto.LeftDto`). */
+export type InvoiceMailLeft = {
+  documentId: number
+  documentNumber?: string | null
+  recipientName?: string | null
+  message: string
+}
+
+/** What sending a selection of invoices did, in four lists (`DocumentBatchMailResultDto`). */
+export type InvoiceMailResult = {
+  queued: InvoiceMailQueued[]
+  /** To be printed and posted. */
+  withoutAddress: InvoiceMailLeft[]
+  /** A message about it is in the outbox already, waiting or sent. */
+  skipped: InvoiceMailLeft[]
+  failed: InvoiceMailLeft[]
+}
