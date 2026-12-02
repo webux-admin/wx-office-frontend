@@ -1,4 +1,4 @@
-import { UnauthorizedError, api } from './api'
+import { api } from './api'
 import { formatAmount, formatCount } from './format'
 import type { LicensedModuleCode } from './modules'
 import { OUTBOX_MODULE, OUTBOX_RIGHTS } from './outbox'
@@ -10,6 +10,7 @@ import type {
   InvoiceFinaliseResult,
   InvoiceFinaliseTotal,
   InvoiceMailLeft,
+  InvoiceMailOutlook,
   InvoiceMailPreview,
   InvoiceMailResult,
   InvoiceRunRequest,
@@ -93,19 +94,30 @@ export function portionsOf(ids: readonly number[], size: number = INVOICE_RUN_PO
   return portions
 }
 
+/** What came of asking portion by portion. */
+export type AskedInPortions<T> = {
+  answers: T[]
+  /** The ids of the portion that broke: the server may have worked on them, nobody knows here. */
+  unanswered: number[]
+  /** The ids of the portions after it, which were never sent. */
+  notAsked: number[]
+  /** What broke, `null` where everything was answered. */
+  error: unknown
+}
+
 /**
  * Asks for each portion in turn and stops at the first that breaks as a whole.
  *
  * <p>In turn and not at once, because the numbers follow the order of the selection. Stopping
- * because a broken request — a lost connection, a server that did not answer — may break the next
- * one too, and the portions after it would otherwise be issued ahead of the one that broke.
+ * because a broken request — a lost connection, a session that ended — may break the next one
+ * too, and the portions after it would otherwise be issued ahead of the one that broke. What the
+ * portions before it answered is kept in every case.
  *
  * @param ids the selection, in its order
  * @param ask asks the server for one portion
  * @param onAnswered told after each answer how many of the selection are answered
  * @param size how many per portion
- * @returns the answers in order, and the ids not answered with the error that stopped the run
- * @throws UnauthorizedError when the session is gone
+ * @returns the answers in order, and what was left open
  * @throws Error the one of the first portion: with no answer at all there is nothing to show
  */
 export async function askInPortions<T>(
@@ -113,19 +125,24 @@ export async function askInPortions<T>(
   ask: (portion: number[]) => Promise<T>,
   onAnswered: (count: number) => void = () => {},
   size: number = INVOICE_RUN_PORTION,
-): Promise<{ answers: T[]; unanswered: number[]; error: unknown }> {
+): Promise<AskedInPortions<T>> {
   const portions = portionsOf(ids, size)
   const answers: T[] = []
   for (let index = 0; index < portions.length; index++) {
     try {
       answers.push(await ask(portions[index]))
     } catch (error) {
-      if (index === 0 || error instanceof UnauthorizedError) throw error
-      return { answers, unanswered: portions.slice(index).flat(), error }
+      if (index === 0) throw error
+      return {
+        answers,
+        unanswered: portions[index],
+        notAsked: portions.slice(index + 1).flat(),
+        error,
+      }
     }
     onAnswered(portions.slice(0, index + 1).flat().length)
   }
-  return { answers, unanswered: [], error: null }
+  return { answers, unanswered: [], notAsked: [], error: null }
 }
 
 /**
@@ -147,35 +164,112 @@ export async function fetchFinalisePreview(
   return mergeFinalisePreviews(answers)
 }
 
+/** What a run that issues came to on this screen: the lists of the backend and what stayed open. */
+export type InvoiceFinaliseOutcome = InvoiceFinaliseResult & {
+  /** Asked for without an answer: issued or not, only the document itself says. */
+  unanswered: InvoiceFinaliseLeft[]
+  /** Never asked for, because the run stopped before. */
+  notAsked: InvoiceFinaliseLeft[]
+  /** What was confirmed, for the invoices issued with another amount, by document. */
+  changed: ReadonlyMap<number, string>
+}
+
 /**
  * Issues the drafts the preview showed as issuable, and no other.
  *
  * <p>What the preview refused stays out on purpose: somebody may have mended it since, and it
  * would be issued without ever having been in the count and the sum that were confirmed. Both the
- * refused and the skipped stand in the result with the reason of the preview, so nothing of the
- * selection is missing from the lists.
+ * refused and the skipped stand in the outcome with the reason of the preview, so nothing of the
+ * selection is missing from the lists. An invoice issued with another amount than confirmed — its
+ * draft was changed in between — is marked.
  *
  * @param tenantId the tenant
  * @param preview the preview that was confirmed
  * @param onAnswered told after each portion how many are done
- * @returns the three lists over the whole selection
+ * @returns the lists over the whole selection
  * @throws Error when not even the first portion was answered
  */
 export async function runFinalise(
   tenantId: number,
   preview: InvoiceFinalisePreview,
   onAnswered?: (count: number) => void,
-): Promise<InvoiceFinaliseResult> {
+): Promise<InvoiceFinaliseOutcome> {
   const ids = preview.lines
     .filter((line) => line.outlook === 'ISSUE')
     .map((line) => line.documentId)
-  const { answers, unanswered, error } = await askInPortions(
+  const asked = await askInPortions(
     ids,
     (portion) => api.post<InvoiceFinaliseResult>(finaliseRunUrl(tenantId), requestOf(portion)),
     onAnswered,
   )
-  return withPreviewLeft(mergeFinaliseResults(answers, unanswered, unansweredText(error)), preview)
+  const result = mergeFinaliseResults(asked.answers)
+  return {
+    ...withPreviewLeft(result, preview),
+    unanswered: leftOf(preview.lines, asked.unanswered, unansweredText(asked.error)),
+    notAsked: leftOf(preview.lines, asked.notAsked, NOT_ASKED),
+    changed: changedSince(preview, result),
+  }
 }
+
+/**
+ * The invoices issued with another amount or currency than the confirmed preview showed.
+ *
+ * @param preview the preview that was confirmed
+ * @param result what the run issued
+ * @returns per document what had been confirmed, for example «108.10 CHF»
+ */
+export function changedSince(
+  preview: InvoiceFinalisePreview,
+  result: InvoiceFinaliseResult,
+): ReadonlyMap<number, string> {
+  const confirmed = new Map(preview.lines.map((line) => [line.documentId, line]))
+  const changed = new Map<number, string>()
+  for (const issued of result.issued) {
+    const line = confirmed.get(issued.documentId)
+    if (line === undefined || line.totalGross == null) continue
+    const same =
+      line.currency === issued.currency &&
+      roundToRappen(line.totalGross) === roundToRappen(issued.totalGross)
+    if (!same) {
+      changed.set(issued.documentId, `${formatAmount(line.totalGross)} ${line.currency ?? ''}`.trim())
+    }
+  }
+  return changed
+}
+
+/**
+ * What a run that issued leaves to be sent: the invoices it issued, and the ones it found issued
+ * already — after a request that broke, those are the ones it had issued itself. The backend looks
+ * again at each before it queues anything.
+ *
+ * @param outcome what the run did
+ * @returns the documents, the ones issued first
+ */
+export function sendableOf(outcome: Pick<InvoiceFinaliseOutcome, 'issued' | 'skipped'>): number[] {
+  return [...outcome.issued, ...outcome.skipped.filter((row) => row.documentNumber != null)].map(
+    (row) => row.documentId,
+  )
+}
+
+/** The rows of the preview an answer never came for, with what to tell about them. */
+function leftOf(
+  lines: readonly { documentId: number; documentNumber?: string | null; recipientName?: string | null }[],
+  ids: readonly number[],
+  message: string,
+): { documentId: number; documentNumber?: string | null; recipientName?: string | null; message: string }[] {
+  const wanted = new Set(ids)
+  return lines
+    .filter((line) => wanted.has(line.documentId))
+    .map((line) => ({
+      documentId: line.documentId,
+      documentNumber: line.documentNumber,
+      recipientName: line.recipientName,
+      message,
+    }))
+}
+
+/** Why a portion was never sent. */
+const NOT_ASKED = 'Nicht gesendet: der Lauf hat vorher angehalten.'
 
 /**
  * Adds to a result what the preview had left out already, each with the reason it gave.
@@ -224,29 +318,64 @@ export async function fetchMailPreview(
   return mergeMailPreviews(answers)
 }
 
+/** What a run that sends came to on this screen. */
+export type InvoiceMailOutcome = InvoiceMailResult & {
+  /** Asked for without an answer: queued or not, only the outbox says. */
+  unanswered: InvoiceMailLeft[]
+  /** Never asked for, because the run stopped before. */
+  notAsked: InvoiceMailLeft[]
+  /** Taken out of the confirmed preview by hand. */
+  deselected: InvoiceMailLeft[]
+  /** What still waits to be sent: everything that may go another time. */
+  waiting: number[]
+}
+
 /**
- * Puts the invoices into the outbox.
- *
- * <p>All of them and not only the ones with an address: the backend queues none twice and
- * sorts the rest into its lists.
+ * Puts the invoices the preview showed by mail, and that stayed ticked, into the outbox — and no
+ * other: a mail cannot be called back, so it goes only to an address somebody has seen.
  *
  * @param tenantId the tenant
- * @param documentIds the invoices, in the order to queue
+ * @param preview the preview that was confirmed
+ * @param deselected the invoices taken out of it, for example for a wrong address
  * @param onAnswered told after each portion how many are done
- * @returns the four lists
+ * @returns the lists over the whole selection
  * @throws Error when not even the first portion was answered
  */
 export async function runMail(
   tenantId: number,
-  documentIds: readonly number[],
+  preview: InvoiceMailPreview,
+  deselected: ReadonlySet<number>,
   onAnswered?: (count: number) => void,
-): Promise<InvoiceMailResult> {
-  const { answers, unanswered, error } = await askInPortions(
-    documentIds,
+): Promise<InvoiceMailOutcome> {
+  const byMail = preview.lines.filter((line) => line.outlook === 'MAIL')
+  const asked = await askInPortions(
+    byMail.map((line) => line.documentId).filter((documentId) => !deselected.has(documentId)),
     (portion) => api.post<InvoiceMailResult>(mailRunUrl(tenantId), requestOf(portion)),
     onAnswered,
   )
-  return mergeMailResults(answers, unanswered, unansweredText(error))
+  const result = mergeMailResults(asked.answers)
+  const left = (outlook: InvoiceMailOutlook): InvoiceMailLeft[] =>
+    preview.lines
+      .filter((line) => line.outlook === outlook)
+      .map((line) => ({
+        documentId: line.documentId,
+        documentNumber: line.documentNumber,
+        recipientName: line.recipientName,
+        message: line.reason ?? '',
+      }))
+  const unanswered = leftOf(byMail, asked.unanswered, unansweredText(asked.error))
+  const notAsked = leftOf(byMail, asked.notAsked, NOT_ASKED)
+  const heldBack = leftOf(byMail, [...deselected], 'Abgewählt, nicht gesendet.')
+  return {
+    queued: result.queued,
+    withoutAddress: [...left('NO_ADDRESS'), ...result.withoutAddress],
+    skipped: [...left('SKIP'), ...result.skipped],
+    failed: [...left('REFUSE'), ...result.failed],
+    unanswered,
+    notAsked,
+    deselected: heldBack,
+    waiting: [...result.failed, ...unanswered, ...notAsked, ...heldBack].map((row) => row.documentId),
+  }
 }
 
 function requestOf(documentIds: number[]): InvoiceRunRequest {
@@ -331,23 +460,18 @@ export function mergeFinalisePreviews(
 }
 
 /**
- * Joins the results of several portions, and lists what was never asked for as failed.
+ * Joins the results of several portions.
  *
  * @param results the results, in the order of the portions
- * @param unanswered the ids of the portions that were not answered
- * @param message why they were not, a sentence for the user
  * @returns one result in the order of the selection
  */
 export function mergeFinaliseResults(
   results: readonly InvoiceFinaliseResult[],
-  unanswered: readonly number[] = [],
-  message = '',
 ): InvoiceFinaliseResult {
-  const notAsked: InvoiceFinaliseLeft[] = unanswered.map((documentId) => ({ documentId, message }))
   return {
     issued: results.flatMap((result) => result.issued),
     skipped: results.flatMap((result) => result.skipped),
-    failed: [...results.flatMap((result) => result.failed), ...notAsked],
+    failed: results.flatMap((result) => result.failed),
   }
 }
 
@@ -362,24 +486,17 @@ export function mergeMailPreviews(previews: readonly InvoiceMailPreview[]): Invo
 }
 
 /**
- * Joins the results of sending of several portions, and lists what was never asked for as failed.
+ * Joins the results of sending of several portions.
  *
  * @param results the results, in the order of the portions
- * @param unanswered the ids of the portions that were not answered
- * @param message why they were not, a sentence for the user
  * @returns one result
  */
-export function mergeMailResults(
-  results: readonly InvoiceMailResult[],
-  unanswered: readonly number[] = [],
-  message = '',
-): InvoiceMailResult {
-  const notAsked: InvoiceMailLeft[] = unanswered.map((documentId) => ({ documentId, message }))
+export function mergeMailResults(results: readonly InvoiceMailResult[]): InvoiceMailResult {
   return {
     queued: results.flatMap((result) => result.queued),
     withoutAddress: results.flatMap((result) => result.withoutAddress),
     skipped: results.flatMap((result) => result.skipped),
-    failed: [...results.flatMap((result) => result.failed), ...notAsked],
+    failed: results.flatMap((result) => result.failed),
   }
 }
 
@@ -424,66 +541,184 @@ export function totalsText(totals: readonly InvoiceFinaliseTotal[]): string {
 /**
  * The sentence above the lists of a run that issued.
  *
- * @param result what the run did
+ * @param outcome what the run did
  * @returns for example «2 Rechnungen ausgestellt, 1 übersprungen, 1 fehlgeschlagen.»
  */
-export function finaliseResultText(result: InvoiceFinaliseResult): string {
-  const issued = `${invoiceCountText(result.issued.length)} ausgestellt`
-  const rest = [
-    result.skipped.length > 0 ? `${formatCount(result.skipped.length)} übersprungen` : null,
-    result.failed.length > 0 ? `${formatCount(result.failed.length)} fehlgeschlagen` : null,
-  ].filter((part) => part !== null)
-  return `${[issued, ...rest].join(', ')}.`
+export function finaliseResultText(outcome: InvoiceFinaliseOutcome): string {
+  return sentenceOf(`${invoiceCountText(outcome.issued.length)} ausgestellt`, [
+    [outcome.skipped.length, 'übersprungen'],
+    [outcome.failed.length, 'fehlgeschlagen'],
+    [outcome.unanswered.length, 'ohne Antwort'],
+    [outcome.notAsked.length, 'nicht gesendet'],
+  ])
+}
+
+/** «2 Rechnungen ausgestellt, 1 übersprungen.», a part with nothing in it left out. */
+function sentenceOf(head: string, parts: readonly (readonly [number, string])[]): string {
+  const rest = parts
+    .filter(([count]) => count > 0)
+    .map(([count, word]) => `${formatCount(count)} ${word}`)
+  return `${[head, ...rest].join(', ')}.`
 }
 
 /**
- * The numbers a run gave, as a range where they are more than one.
+ * The numbers a run gave. «bis» only where every number between is there: same kind and year, one
+ * after the other, rising. Everything else is named one by one.
  *
  * @param result what the run did
- * @returns for example «RE-2026-0001 bis RE-2026-0030», one number alone, or null for none
+ * @returns for example «RE-2026-0001 bis RE-2026-0030, RE-2027-0001», or null for none
  */
-export function issuedNumbersText(result: InvoiceFinaliseResult): string | null {
-  const numbers = result.issued.map((issued) => issued.documentNumber)
-  if (numbers.length === 0) return null
-  if (numbers.length === 1) return numbers[0]
-  return `${numbers[0]} bis ${numbers[numbers.length - 1]}`
+export function issuedNumbersText(result: Pick<InvoiceFinaliseResult, 'issued'>): string | null {
+  const ranges: { first: string; last: string }[] = []
+  for (const { documentNumber } of result.issued) {
+    const range = ranges.at(-1)
+    if (range !== undefined && follows(range.last, documentNumber)) range.last = documentNumber
+    else ranges.push({ first: documentNumber, last: documentNumber })
+  }
+  if (ranges.length === 0) return null
+  return ranges
+    .map(({ first, last }) => (first === last ? first : `${first} bis ${last}`))
+    .join(', ')
+}
+
+/** Whether the second number is the very next one of the same series. */
+function follows(before: string, after: string): boolean {
+  const one = /^(.*?)(\d+)$/.exec(before)
+  const next = /^(.*?)(\d+)$/.exec(after)
+  if (one === null || next === null) return false
+  return one[1] === next[1] && Number(next[2]) === Number(one[2]) + 1
 }
 
 /**
- * The label of the button that sends, from the preview.
+ * The label of the button that sends.
  *
- * @param preview who the invoices would go to
- * @returns «2 Rechnungen per Mail senden», or «Nichts zu senden» where none goes by mail
+ * @param count how many invoices are ticked to go by mail
+ * @returns «2 Rechnungen per Mail senden», or «Nichts zu senden» for none
  */
-export function mailActionText(preview: InvoiceMailPreview): string {
-  const count = mailableCount(preview)
+export function mailActionText(count: number): string {
   return count === 0 ? 'Nichts zu senden' : `${invoiceCountText(count)} per Mail senden`
 }
 
 /**
+ * The invoices of a preview that would go into the outbox.
+ *
  * @param preview who the invoices would go to
- * @returns how many would go into the outbox
+ * @param deselected the ones taken out by hand
+ * @returns how many are left
  */
-export function mailableCount(preview: InvoiceMailPreview): number {
-  return preview.lines.filter((line) => line.outlook === 'MAIL').length
+export function mailableCount(
+  preview: InvoiceMailPreview,
+  deselected: ReadonlySet<number> = new Set(),
+): number {
+  return preview.lines.filter(
+    (line) => line.outlook === 'MAIL' && !deselected.has(line.documentId),
+  ).length
 }
 
 /**
  * The sentence above the lists of a run that sent.
  *
- * @param result what the run did
+ * @param outcome what the run did
  * @returns for example «2 Rechnungen eingereiht, 1 ohne E-Mail-Adresse.»
  */
-export function mailResultText(result: InvoiceMailResult): string {
-  const queued = `${invoiceCountText(result.queued.length)} eingereiht`
-  const rest = [
-    result.withoutAddress.length > 0
-      ? `${formatCount(result.withoutAddress.length)} ohne E-Mail-Adresse`
-      : null,
-    result.skipped.length > 0 ? `${formatCount(result.skipped.length)} übersprungen` : null,
-    result.failed.length > 0 ? `${formatCount(result.failed.length)} fehlgeschlagen` : null,
-  ].filter((part) => part !== null)
-  return `${[queued, ...rest].join(', ')}.`
+export function mailResultText(outcome: InvoiceMailOutcome): string {
+  return sentenceOf(`${invoiceCountText(outcome.queued.length)} eingereiht`, [
+    [outcome.withoutAddress.length, 'ohne E-Mail-Adresse'],
+    [outcome.skipped.length, 'übersprungen'],
+    [outcome.failed.length, 'fehlgeschlagen'],
+    [outcome.unanswered.length, 'ohne Antwort'],
+    [outcome.notAsked.length, 'nicht gesendet'],
+    [outcome.deselected.length, 'abgewählt'],
+  ])
+}
+
+// --- what this session has issued and not sent yet ---------------------------------------------
+
+/**
+ * What was issued in the runs of this session, what of it still waits to be sent, and which drafts
+ * the monthly invoices hold back — kept over the screens, so a link out of a result loses nothing.
+ *
+ * <p>Ids and numbers only, in the memory of the browser tab: a reload forgets them.
+ */
+export type InvoiceRunMemory = {
+  issued: { documentId: number; documentNumber: string }[]
+  unsent: number[]
+  heldBack: number[]
+}
+
+/** Nothing issued, nothing to send, nothing held back. */
+export const NO_INVOICE_RUN_MEMORY: InvoiceRunMemory = { issued: [], unsent: [], heldBack: [] }
+
+/**
+ * @param tenantId the tenant
+ * @param userId the user: another one at the same browser starts with nothing
+ * @returns where the memory of the runs lies in the cache
+ */
+export function invoiceRunMemoryKey(tenantId: number, userId: number | undefined): readonly unknown[] {
+  return ['invoice-run-memory', tenantId, userId ?? null]
+}
+
+/**
+ * @param memory what was kept so far
+ * @param outcome what a run that issues did
+ * @returns the memory with what is issued now — by the run, or found issued by it — and waits to
+ *          be sent
+ */
+export function withIssued(
+  memory: InvoiceRunMemory,
+  outcome: Pick<InvoiceFinaliseOutcome, 'issued' | 'skipped'>,
+): InvoiceRunMemory {
+  const known = new Set(memory.issued.map((row) => row.documentId))
+  const found = [...outcome.issued, ...outcome.skipped].flatMap((row) =>
+    row.documentNumber == null || known.has(row.documentId)
+      ? []
+      : [{ documentId: row.documentId, documentNumber: row.documentNumber }],
+  )
+  const ids = new Set(found.map((row) => row.documentId))
+  return {
+    issued: [...memory.issued, ...found],
+    unsent: [...memory.unsent, ...ids],
+    heldBack: memory.heldBack.filter((documentId) => !ids.has(documentId)),
+  }
+}
+
+/**
+ * @param memory what was kept so far
+ * @param documentIds the invoices a run was asked to send
+ * @param outcome what it did
+ * @returns the memory without what is sent, printed or skipped; what may go another time stays
+ */
+export function withSent(
+  memory: InvoiceRunMemory,
+  documentIds: readonly number[],
+  outcome: Pick<InvoiceMailOutcome, 'waiting'>,
+): InvoiceRunMemory {
+  const asked = new Set(documentIds)
+  const waiting = new Set(outcome.waiting)
+  return {
+    ...memory,
+    unsent: memory.unsent.filter(
+      (documentId) => !asked.has(documentId) || waiting.has(documentId),
+    ),
+  }
+}
+
+/**
+ * @param memory what was kept so far
+ * @param heldBack the drafts the last monthly run holds back
+ * @param complete the drafts it does not
+ * @returns the memory with both applied; drafts of earlier runs stay as they were
+ */
+export function withHeldBack(
+  memory: InvoiceRunMemory,
+  heldBack: readonly number[],
+  complete: readonly number[],
+): InvoiceRunMemory {
+  const done = new Set(complete)
+  return {
+    ...memory,
+    heldBack: [...new Set([...memory.heldBack, ...heldBack])].filter((id) => !done.has(id)),
+  }
 }
 
 /**

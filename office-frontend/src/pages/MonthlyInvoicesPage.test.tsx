@@ -164,6 +164,7 @@ const FINALISE_PREVIEW: InvoiceFinalisePreview = {
       totalGross: 270.25,
       outlook: 'ISSUE',
       notices: [],
+      warnings: [],
     },
     {
       documentId: 902,
@@ -175,6 +176,7 @@ const FINALISE_PREVIEW: InvoiceFinalisePreview = {
       outlook: 'REFUSE',
       reason: 'Die Position 2 läuft über einen Satzwechsel.',
       notices: [],
+      warnings: [],
     },
   ],
   totals: [{ currency: 'CHF', count: 1, totalGross: 270.25 }],
@@ -315,8 +317,11 @@ async function settle() {
   }
 }
 
-async function render(permissions = ALL_RIGHTS, modules = ALL_MODULES) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+async function render(
+  permissions = ALL_RIGHTS,
+  modules = ALL_MODULES,
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
   await act(async () => {
     root.render(
       <MemoryRouter initialEntries={['/monatsrechnungen']}>
@@ -352,7 +357,7 @@ function fieldLabelled(label: string): HTMLInputElement {
 
 function buttonNamed(name: string): HTMLButtonElement {
   const found = [...document.querySelectorAll('button')].find(
-    (entry) => entry.textContent?.trim() === name,
+    (entry) => entry.closest('[inert]') === null && entry.textContent?.trim() === name,
   )
   if (found === undefined) throw new Error(`no button ${name}`)
   return found
@@ -380,11 +385,14 @@ async function runTheMonth(count = 3) {
 
 const ISSUING_RIGHTS = [...ALL_RIGHTS, 'INVOICE_FINALISE_RUN', 'OUTBOX_SEND']
 const ISSUING_MODULES = [...ALL_MODULES, 'OUTBOX']
-// The last one: the box that confirmed the run may still be fading out before it.
-const dialogText = () => [...document.querySelectorAll('[role="dialog"]')].at(-1)?.textContent ?? ''
+// The one somebody can reach: a box that fades out is inert.
+const dialogText = () =>
+  [...document.querySelectorAll('[role="dialog"]')].find((entry) => entry.closest('[inert]') === null)
+    ?.textContent ?? ''
 const hasButton = (start: string) =>
-  [...document.querySelectorAll('button')].some((entry) =>
-    (entry.textContent ?? '').trim().startsWith(start),
+  [...document.querySelectorAll('button')].some(
+    (entry) =>
+      entry.closest('[inert]') === null && (entry.textContent ?? '').trim().startsWith(start),
   )
 
 describe('MonthlyInvoicesPage', () => {
@@ -465,6 +473,50 @@ describe('MonthlyInvoicesPage', () => {
     expect(hasButton('Versenden')).toBe(false)
     await clickOn(buttonNamed('Schliessen'))
     expect(hasButton('Versenden')).toBe(false)
+  })
+
+  /** The screen left by a link and opened again: what is issued still waits to be sent. */
+  it('monthlyInvoicesPageRemembersWhatIsNotSentTest', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    await render(ISSUING_RIGHTS, ISSUING_MODULES, client)
+    await runTheMonth()
+    await clickOn(buttonNamed('Entwürfe ausstellen (2)'))
+    await clickOn(buttonNamed('1 Rechnung ausstellen'))
+    await clickOn(buttonNamed('Schliessen'))
+
+    act(() => root.unmount())
+    root = createRoot(container)
+    await render(ISSUING_RIGHTS, ISSUING_MODULES, client)
+
+    await clickOn(buttonNamed('Versenden (1)'))
+    expect(requests.at(-1)).toMatchObject({ body: { documentIds: [903] } })
+  })
+
+  /** A part whose preview was not there when the run started: the box that issues says so. */
+  it('monthlyInvoicesPageWarnsOfAPartThatDidNotRunTest', async () => {
+    subscriptionPreviewFails = true
+    await render(ISSUING_RIGHTS, ISSUING_MODULES)
+    await runTheMonth()
+    await clickOn(buttonNamed('Entwürfe ausstellen (2)'))
+
+    expect(dialogText()).toContain(
+      'Das Abo ist nicht dabei: seine Vorschau war beim Lauf nicht da.',
+    )
+  })
+
+  /** A part this session may not run is not in the drafts either; a module that is off has none. */
+  it('monthlyInvoicesPageWarnsOfAPartWithoutItsRightsTest', async () => {
+    await render(
+      ['INVOICE_READ', 'INVOICE_WRITE', 'INVOICE_FINALISE_RUN'],
+      ['SUBSCRIPTION', 'OUTBOX'],
+    )
+    await runTheMonth(2)
+    await clickOn(buttonNamed('Entwürfe ausstellen (2)'))
+
+    expect(dialogText()).toContain(
+      'Das Abo ist nicht dabei: dazu fehlen die Rechte SUBSCRIPTION_READ und SUBSCRIPTION_RUN.',
+    )
+    expect(dialogText()).not.toContain('Die Zeiten sind nicht dabei')
   })
 
   /** The part made up for, the customer is complete and his drafts come along. */

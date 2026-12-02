@@ -28,6 +28,7 @@ import {
   isBillable,
   lastDayOfMonth,
   mergePreviews,
+  missingPartWarnings,
   monthlyRunRequests,
   olderDeliveryNotesText,
   outcomeLists,
@@ -956,10 +957,12 @@ describe('outcomes', () => {
 
     expect(issuableDrafts(outcome, new Set())).toEqual({
       documentIds: [900, 901, 902],
+      heldBackIds: [],
       heldBack: 0,
     })
     expect(issuableDrafts(outcome, new Set([901]))).toEqual({
       documentIds: [900, 902],
+      heldBackIds: [],
       heldBack: 0,
     })
   })
@@ -1000,11 +1003,43 @@ describe('outcomes', () => {
       ],
     ])
 
-    expect(issuableDrafts(outcome, new Set())).toEqual({ documentIds: [900], heldBack: 2 })
+    expect(issuableDrafts(outcome, new Set())).toEqual({
+      documentIds: [900],
+      heldBackIds: [904, 903],
+      heldBack: 2,
+    })
   })
 
   it('issuableDraftsOfAnEmptyOutcomeTest', () => {
-    expect(issuableDrafts(new Map(), new Set())).toEqual({ documentIds: [], heldBack: 0 })
+    expect(issuableDrafts(new Map(), new Set())).toEqual({
+      documentIds: [],
+      heldBackIds: [],
+      heldBack: 0,
+    })
+  })
+
+  it('missingPartWarningsTest', () => {
+    const rights = ['SUBSCRIPTION_READ', 'SUBSCRIPTION_RUN', 'INVOICE_READ', 'INVOICE_WRITE', 'TIME_BILL']
+    const can = (permission: string) => rights.includes(permission)
+
+    expect(missingPartWarnings([], can, () => true)).toEqual([])
+    expect(missingPartWarnings(['TIMES', 'SUBSCRIPTION'], can, () => true)).toEqual([
+      'Das Abo ist nicht dabei: seine Vorschau war beim Lauf nicht da. Was dort offen ist, kommt auf diese Rechnungen nicht mehr.',
+      'Die Zeiten sind nicht dabei: ihre Vorschau war beim Lauf nicht da. Was dort offen ist, kommt auf diese Rechnungen nicht mehr.',
+    ])
+  })
+
+  /** A right that is missing warns, a module that is off has nothing to bring and does not. */
+  it('missingPartWarningsWithoutRightsTest', () => {
+    const can = (permission: string) => permission !== 'TIME_BILL'
+
+    expect(missingPartWarnings([], can, () => true)).toEqual([
+      'Die Zeiten sind nicht dabei: dazu fehlt das Recht TIME_BILL. Was dort offen ist, kommt auf diese Rechnungen nicht mehr.',
+    ])
+    expect(missingPartWarnings([], can, (module) => module !== 'TIMETRACKING')).toEqual([])
+    expect(missingPartWarnings([], () => false, () => true)[0]).toContain(
+      'fehlen die Rechte SUBSCRIPTION_READ und SUBSCRIPTION_RUN',
+    )
   })
 
   it('heldBackTextTest', () => {

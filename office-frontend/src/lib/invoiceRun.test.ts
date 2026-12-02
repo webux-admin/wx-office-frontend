@@ -3,7 +3,9 @@ import { UnauthorizedError } from './api'
 import { formatAmount } from './format'
 import {
   INVOICE_RUN_PORTION,
+  NO_INVOICE_RUN_MEMORY,
   askInPortions,
+  changedSince,
   fetchFinalisePreview,
   fetchMailPreview,
   finaliseActionText,
@@ -11,6 +13,7 @@ import {
   finaliseResultText,
   finaliseRunUrl,
   invoiceLabel,
+  invoiceRunMemoryKey,
   invoiceCountText,
   issuableCount,
   issueOrder,
@@ -29,8 +32,14 @@ import {
   portionsOf,
   runFinalise,
   runMail,
+  sendableOf,
   totalsText,
+  withHeldBack,
+  withIssued,
   withPreviewLeft,
+  withSent,
+  type InvoiceFinaliseOutcome,
+  type InvoiceMailOutcome,
 } from './invoiceRun'
 import type {
   InvoiceFinaliseIssued,
@@ -44,7 +53,7 @@ import type {
 } from './types'
 
 function line(documentId: number, outlook: InvoiceFinaliseOutlook): InvoiceFinalisePreviewLine {
-  return { documentId, outlook, currency: 'CHF', totalGross: 100, notices: [] }
+  return { documentId, outlook, currency: 'CHF', totalGross: 100, notices: [], warnings: [] }
 }
 
 function issued(documentId: number, documentNumber: string): InvoiceFinaliseIssued {
@@ -64,6 +73,12 @@ function mailPreview(...outlooks: InvoiceMailOutlook[]): InvoiceMailPreview {
 }
 
 const EMPTY_RESULT: InvoiceFinaliseResult = { issued: [], skipped: [], failed: [] }
+const NOTHING_ISSUED: InvoiceFinaliseOutcome = {
+  ...EMPTY_RESULT,
+  unanswered: [],
+  notAsked: [],
+  changed: new Map(),
+}
 const EMPTY_MAIL: InvoiceMailResult = { queued: [], withoutAddress: [], skipped: [], failed: [] }
 
 function manyIds(count: number): number[] {
@@ -96,6 +111,14 @@ function stubFetch(answer: (index: number) => unknown) {
 }
 
 afterEach(() => vi.unstubAllGlobals())
+
+const NOTHING_SENT: InvoiceMailOutcome = {
+  ...EMPTY_MAIL,
+  unanswered: [],
+  notAsked: [],
+  deselected: [],
+  waiting: [],
+}
 
 /** Issuing many invoice drafts and sending them: portions, joins and wording (ADR-0099). */
 describe('invoiceRun', () => {
@@ -152,7 +175,7 @@ describe('invoiceRun', () => {
 
     expect(asked).toEqual([[1, 2], [3, 4], [5]])
     expect(answered).toEqual([2, 4, 5])
-    expect(done).toEqual({ answers: [2, 2, 1], unanswered: [], error: null })
+    expect(done).toEqual({ answers: [2, 2, 1], unanswered: [], notAsked: [], error: null })
   })
 
   it('askInPortionsWithNothingToAskTest', async () => {
@@ -182,7 +205,7 @@ describe('invoiceRun', () => {
     )
 
     expect(asked).toEqual([[1, 2], [3, 4]])
-    expect(done).toEqual({ answers: [1], unanswered: [3, 4, 5], error: broken })
+    expect(done).toEqual({ answers: [1], unanswered: [3, 4], notAsked: [5], error: broken })
   })
 
   it('askInPortionsWithoutAnyAnswerTest', async () => {
@@ -191,13 +214,18 @@ describe('invoiceRun', () => {
     await expect(askInPortions([1, 2], () => Promise.reject(broken))).rejects.toBe(broken)
   })
 
+  /** A session that ends on the way: what the portions before it did is kept. */
   it('askInPortionsWithoutASessionTest', async () => {
+    const gone = new UnauthorizedError()
     const ask = (portion: number[]) =>
-      portion[0] === 2 ? Promise.reject(new UnauthorizedError()) : Promise.resolve(1)
+      portion[0] === 2 ? Promise.reject(gone) : Promise.resolve('answered')
 
-    await expect(askInPortions([1, 2], ask, undefined, 1)).rejects.toBeInstanceOf(
-      UnauthorizedError,
-    )
+    expect(await askInPortions([1, 2, 3], ask, undefined, 1)).toEqual({
+      answers: ['answered'],
+      unanswered: [2],
+      notAsked: [3],
+      error: gone,
+    })
   })
 
   // --- merging ---------------------------------------------------------------------------------
@@ -246,13 +274,8 @@ describe('invoiceRun', () => {
     expect(merged.failed).toEqual([{ documentId: 4, message: 'Satzwechsel' }])
   })
 
-  it('mergeFinaliseResultsWithUnansweredPortionsTest', () => {
-    const merged = mergeFinaliseResults([EMPTY_RESULT], [8, 9], 'Nicht ausgestellt: Zeitüberschreitung')
-
-    expect(merged.failed).toEqual([
-      { documentId: 8, message: 'Nicht ausgestellt: Zeitüberschreitung' },
-      { documentId: 9, message: 'Nicht ausgestellt: Zeitüberschreitung' },
-    ])
+  it('mergeFinaliseResultsWithoutResultsTest', () => {
+    expect(mergeFinaliseResults([])).toEqual(EMPTY_RESULT)
   })
 
   it('mergeMailPreviewsTest', () => {
@@ -263,26 +286,27 @@ describe('invoiceRun', () => {
   })
 
   it('mergeMailResultsTest', () => {
-    const merged = mergeMailResults(
-      [
-        {
-          queued: [
-            { documentId: 1, documentNumber: 'RE-1', recipient: 'a@example.ch', messageId: 5 },
-          ],
-          withoutAddress: [{ documentId: 2, message: 'zum Drucken' }],
-          skipped: [],
-          failed: [],
-        },
-        { ...EMPTY_MAIL, skipped: [{ documentId: 3, message: 'im Postausgang' }] },
-      ],
-      [4],
-      'Nicht gesendet',
-    )
+    const merged = mergeMailResults([
+      {
+        queued: [
+          { documentId: 1, documentNumber: 'RE-1', recipient: 'a@example.ch', messageId: 5 },
+        ],
+        withoutAddress: [{ documentId: 2, message: 'zum Drucken' }],
+        skipped: [],
+        failed: [],
+      },
+      {
+        ...EMPTY_MAIL,
+        skipped: [{ documentId: 3, message: 'im Postausgang' }],
+        failed: [{ documentId: 4, message: 'abgewiesen' }],
+      },
+    ])
 
     expect(merged.queued).toHaveLength(1)
     expect(merged.withoutAddress).toHaveLength(1)
     expect(merged.skipped).toHaveLength(1)
-    expect(merged.failed).toEqual([{ documentId: 4, message: 'Nicht gesendet' }])
+    expect(merged.failed).toEqual([{ documentId: 4, message: 'abgewiesen' }])
+    expect(mergeMailResults([])).toEqual(EMPTY_MAIL)
   })
 
   it('withPreviewLeftTest', () => {
@@ -359,12 +383,89 @@ describe('invoiceRun', () => {
     )
 
     expect(done).toEqual([INVOICE_RUN_PORTION])
-    expect(result.failed).toEqual([
+    expect(result.failed).toEqual([])
+    expect(result.unanswered).toMatchObject([
       {
         documentId: INVOICE_RUN_PORTION + 1,
         message: 'Ohne Antwort des Servers (Zeitüberschreitung). Den Beleg öffnen und prüfen.',
       },
     ])
+    expect(result.notAsked).toEqual([])
+  })
+
+  /** Asked without an answer and never asked are two things, and both keep their names. */
+  it('runFinaliseNeverSendsWhatComesAfterABrokenPortionTest', async () => {
+    const sent = stubFetch((index) => (index === 0 ? EMPTY_RESULT : null))
+    const ids = manyIds(2 * INVOICE_RUN_PORTION + 1)
+
+    const result = await runFinalise(7, {
+      lines: ids.map((id) => ({ ...line(id, 'ISSUE'), recipientName: `Kunde ${id}` })),
+      totals: [],
+    })
+
+    expect(sent).toHaveLength(2)
+    expect(result.unanswered).toHaveLength(INVOICE_RUN_PORTION)
+    expect(result.unanswered[0].recipientName).toBe(`Kunde ${INVOICE_RUN_PORTION + 1}`)
+    expect(result.notAsked).toEqual([
+      {
+        documentId: ids.length,
+        documentNumber: undefined,
+        recipientName: `Kunde ${ids.length}`,
+        message: 'Nicht gesendet: der Lauf hat vorher angehalten.',
+      },
+    ])
+  })
+
+  it('changedSinceTest', () => {
+    const preview: InvoiceFinalisePreview = {
+      lines: [line(1, 'ISSUE'), line(2, 'ISSUE'), line(3, 'ISSUE'), line(4, 'ISSUE')],
+      totals: [],
+    }
+    const result: InvoiceFinaliseResult = {
+      ...EMPTY_RESULT,
+      issued: [
+        { ...issued(1, 'RE-1'), totalGross: 100 },
+        { ...issued(2, 'RE-2'), totalGross: 100.01 },
+        { ...issued(3, 'RE-3'), totalGross: 100, currency: 'EUR' },
+        { ...issued(9, 'RE-9'), totalGross: 5 },
+      ],
+    }
+
+    expect([...changedSince(preview, result)]).toEqual([
+      [2, '100.00 CHF'],
+      [3, '100.00 CHF'],
+    ])
+  })
+
+  it('changedSinceEdgeCasesTest', () => {
+    const preview: InvoiceFinalisePreview = {
+      lines: [{ ...line(1, 'ISSUE'), totalGross: 100.004 }, { ...line(2, 'ISSUE'), totalGross: null }],
+      totals: [],
+    }
+
+    expect(
+      changedSince(preview, {
+        ...EMPTY_RESULT,
+        issued: [
+          { ...issued(1, 'RE-1'), totalGross: 100 },
+          { ...issued(2, 'RE-2'), totalGross: 7 },
+        ],
+      }).size,
+    ).toBe(0)
+    expect(changedSince(preview, EMPTY_RESULT).size).toBe(0)
+  })
+
+  it('sendableOfTest', () => {
+    expect(
+      sendableOf({
+        issued: [issued(1, 'RE-1')],
+        skipped: [
+          { documentId: 2, documentNumber: 'RE-2', message: 'wurde inzwischen ausgestellt' },
+          { documentId: 3, message: 'gibt es nicht (mehr)' },
+        ],
+      }),
+    ).toEqual([1, 2])
+    expect(sendableOf({ issued: [], skipped: [] })).toEqual([])
   })
 
   it('runFinaliseWithoutAnyAnswerTest', async () => {
@@ -390,30 +491,94 @@ describe('invoiceRun', () => {
     )
   })
 
+  /** Only what the preview showed by mail and stayed ticked goes out; the rest is listed. */
   it('runMailTest', async () => {
-    const sent = stubFetch(() => EMPTY_MAIL)
+    const sent = stubFetch(() => ({
+      ...EMPTY_MAIL,
+      queued: [{ documentId: 1, documentNumber: 'RE-1', recipient: 'a@example.ch', messageId: 5 }],
+      failed: [{ documentId: 5, message: 'abgewiesen' }],
+    }))
 
-    expect(await runMail(7, [4, 5])).toEqual(EMPTY_MAIL)
+    const outcome = await runMail(
+      7,
+      mailPreview('MAIL', 'NO_ADDRESS', 'SKIP', 'REFUSE', 'MAIL', 'MAIL'),
+      new Set([6]),
+    )
+
     expect(sent).toEqual([
-      { url: '/api/tenants/7/outbox/invoice-batch', body: { documentIds: [4, 5] } },
+      { url: '/api/tenants/7/outbox/invoice-batch', body: { documentIds: [1, 5] } },
     ])
+    expect(outcome.queued).toHaveLength(1)
+    expect(outcome.withoutAddress.map((row) => row.documentId)).toEqual([2])
+    expect(outcome.skipped.map((row) => row.documentId)).toEqual([3])
+    expect(outcome.failed.map((row) => row.documentId)).toEqual([4, 5])
+    expect(outcome.deselected.map((row) => row.documentId)).toEqual([6])
+    // What was refused for good is not waiting; what broke or was taken out is.
+    expect(outcome.waiting).toEqual([5, 6])
   })
 
   it('runMailWithABrokenPortionTest', async () => {
     stubFetch((index) => (index === 0 ? EMPTY_MAIL : null))
+    const all = manyIds(2 * INVOICE_RUN_PORTION + 1)
 
-    const result = await runMail(7, manyIds(INVOICE_RUN_PORTION + 2))
+    const outcome = await runMail(7, mailPreview(...all.map(() => 'MAIL' as const)), new Set())
 
-    expect(result.failed.map((left) => left.documentId)).toEqual([
-      INVOICE_RUN_PORTION + 1,
-      INVOICE_RUN_PORTION + 2,
-    ])
+    expect(outcome.unanswered).toHaveLength(INVOICE_RUN_PORTION)
+    expect(outcome.notAsked.map((row) => row.documentId)).toEqual([all.length])
+    expect(outcome.waiting).toEqual(all.slice(INVOICE_RUN_PORTION))
   })
 
   it('runMailWithoutAnyAnswerTest', async () => {
     stubFetch(() => null)
 
-    await expect(runMail(7, [4])).rejects.toThrow('Zeitüberschreitung')
+    await expect(runMail(7, mailPreview('MAIL'), new Set())).rejects.toThrow('Zeitüberschreitung')
+  })
+
+  // --- what the session keeps --------------------------------------------------------------------
+
+  it('invoiceRunMemoryKeyTest', () => {
+    expect(invoiceRunMemoryKey(7, 3)).not.toEqual(invoiceRunMemoryKey(8, 3))
+    expect(invoiceRunMemoryKey(7, 3)).not.toEqual(invoiceRunMemoryKey(7, 4))
+    expect(invoiceRunMemoryKey(7, undefined)).toEqual(['invoice-run-memory', 7, null])
+  })
+
+  it('withIssuedTest', () => {
+    const before = { issued: [{ documentId: 1, documentNumber: 'RE-1' }], unsent: [], heldBack: [3] }
+
+    const after = withIssued(before, {
+      issued: [issued(2, 'RE-2')],
+      skipped: [
+        { documentId: 1, documentNumber: 'RE-1', message: 'schon ausgestellt' },
+        { documentId: 3, documentNumber: 'RE-3', message: 'inzwischen ausgestellt' },
+        { documentId: 4, message: 'gibt es nicht (mehr)' },
+      ],
+    })
+
+    // RE-1 was issued and sent from here before, so it does not wait a second time.
+    expect(after).toEqual({
+      issued: [
+        { documentId: 1, documentNumber: 'RE-1' },
+        { documentId: 2, documentNumber: 'RE-2' },
+        { documentId: 3, documentNumber: 'RE-3' },
+      ],
+      unsent: [2, 3],
+      heldBack: [],
+    })
+    expect(withIssued(NO_INVOICE_RUN_MEMORY, EMPTY_RESULT)).toEqual(NO_INVOICE_RUN_MEMORY)
+  })
+
+  it('withSentTest', () => {
+    const before = { issued: [], unsent: [1, 2, 3, 4], heldBack: [] }
+
+    expect(withSent(before, [1, 2, 3], { waiting: [2] }).unsent).toEqual([2, 4])
+    expect(withSent(before, [], { waiting: [] }).unsent).toEqual([1, 2, 3, 4])
+  })
+
+  it('withHeldBackTest', () => {
+    const before = { issued: [], unsent: [], heldBack: [1, 2] }
+
+    expect(withHeldBack(before, [2, 3], [1]).heldBack).toEqual([2, 3])
+    expect(withHeldBack(before, [], []).heldBack).toEqual([1, 2])
   })
 
   // --- rights and order ------------------------------------------------------------------------
@@ -492,15 +657,23 @@ describe('invoiceRun', () => {
   it('finaliseResultTextTest', () => {
     expect(
       finaliseResultText({
+        ...NOTHING_ISSUED,
         issued: [issued(1, 'RE-1'), issued(2, 'RE-2')],
         skipped: [{ documentId: 3, message: 'x' }],
         failed: [{ documentId: 4, message: 'y' }],
+        unanswered: [{ documentId: 5, message: 'z' }],
+        notAsked: [
+          { documentId: 6, message: 'z' },
+          { documentId: 7, message: 'z' },
+        ],
       }),
-    ).toBe('2 Rechnungen ausgestellt, 1 übersprungen, 1 fehlgeschlagen.')
-    expect(finaliseResultText({ ...EMPTY_RESULT, issued: [issued(1, 'RE-1')] })).toBe(
+    ).toBe(
+      '2 Rechnungen ausgestellt, 1 übersprungen, 1 fehlgeschlagen, 1 ohne Antwort, 2 nicht gesendet.',
+    )
+    expect(finaliseResultText({ ...NOTHING_ISSUED, issued: [issued(1, 'RE-1')] })).toBe(
       '1 Rechnung ausgestellt.',
     )
-    expect(finaliseResultText(EMPTY_RESULT)).toBe('0 Rechnungen ausgestellt.')
+    expect(finaliseResultText(NOTHING_ISSUED)).toBe('0 Rechnungen ausgestellt.')
   })
 
   it('issuedNumbersTextTest', () => {
@@ -516,25 +689,46 @@ describe('invoiceRun', () => {
     expect(issuedNumbersText(EMPTY_RESULT)).toBeNull()
   })
 
+  /** «bis» is a promise about every number between; a gap, a fall, a year or a kind breaks it. */
+  it('issuedNumbersTextWithoutAStretchTest', () => {
+    const text = (...numbers: string[]) =>
+      issuedNumbersText({ issued: numbers.map((number, index) => issued(index, number)) })
+
+    expect(text('RE-2026-0001', 'RE-2026-0003')).toBe('RE-2026-0001, RE-2026-0003')
+    expect(text('RE-2026-0002', 'RE-2026-0001')).toBe('RE-2026-0002, RE-2026-0001')
+    expect(text('RE-2026-0009', 'RE-2026-0010', 'RE-2027-0011')).toBe(
+      'RE-2026-0009 bis RE-2026-0010, RE-2027-0011',
+    )
+    expect(text('RE-2026-0001', 'SR-2026-0002')).toBe('RE-2026-0001, SR-2026-0002')
+    expect(text('RE-2026-9999', 'RE-2026-10000')).toBe('RE-2026-9999 bis RE-2026-10000')
+    expect(text('ohne', 'Ziffer')).toBe('ohne, Ziffer')
+  })
+
   it('mailActionTextTest', () => {
     const preview = mailPreview('MAIL', 'NO_ADDRESS', 'MAIL', 'SKIP', 'REFUSE')
 
     expect(mailableCount(preview)).toBe(2)
-    expect(mailActionText(preview)).toBe('2 Rechnungen per Mail senden')
-    expect(mailActionText(mailPreview('MAIL'))).toBe('1 Rechnung per Mail senden')
-    expect(mailActionText(mailPreview('NO_ADDRESS'))).toBe('Nichts zu senden')
+    expect(mailableCount(preview, new Set([1, 2]))).toBe(1)
+    expect(mailableCount(mailPreview('NO_ADDRESS'))).toBe(0)
+    expect(mailActionText(2)).toBe('2 Rechnungen per Mail senden')
+    expect(mailActionText(1)).toBe('1 Rechnung per Mail senden')
+    expect(mailActionText(0)).toBe('Nichts zu senden')
   })
 
   it('mailResultTextTest', () => {
     expect(
       mailResultText({
+        ...NOTHING_SENT,
         queued: [{ documentId: 1, documentNumber: 'RE-1', recipient: 'a@example.ch', messageId: 5 }],
         withoutAddress: [{ documentId: 2, message: 'x' }],
         skipped: [{ documentId: 3, message: 'y' }],
         failed: [{ documentId: 4, message: 'z' }],
+        deselected: [{ documentId: 5, message: 'a' }],
       }),
-    ).toBe('1 Rechnung eingereiht, 1 ohne E-Mail-Adresse, 1 übersprungen, 1 fehlgeschlagen.')
-    expect(mailResultText(EMPTY_MAIL)).toBe('0 Rechnungen eingereiht.')
+    ).toBe(
+      '1 Rechnung eingereiht, 1 ohne E-Mail-Adresse, 1 übersprungen, 1 fehlgeschlagen, 1 abgewählt.',
+    )
+    expect(mailResultText(NOTHING_SENT)).toBe('0 Rechnungen eingereiht.')
   })
 
   it('invoiceLabelTest', () => {

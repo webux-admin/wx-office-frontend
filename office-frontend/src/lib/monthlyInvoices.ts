@@ -1546,12 +1546,12 @@ export function draftsOf(customer: CustomerOutcome): DraftWritten[] {
  *
  * @param outcome what the run did, per customer
  * @param issued the invoices issued from here already
- * @returns the drafts, and how many customers with a draft are held back
+ * @returns the drafts, the ones held back, and how many customers these belong to
  */
 export function issuableDrafts(
   outcome: MonthlyRunOutcome,
   issued: ReadonlySet<number>,
-): { documentIds: number[]; heldBack: number } {
+): { documentIds: number[]; heldBackIds: number[]; heldBack: number } {
   const lists = outcomeLists(outcome)
   const openOf = (customer: CustomerOutcome) =>
     draftsOf(customer)
@@ -1561,7 +1561,54 @@ export function issuableDrafts(
   const waiting = [...lists.written, ...lists.failed].filter(
     (customer) => retryableParts(customer).length > 0 && openOf(customer).length > 0,
   )
-  return { documentIds: [...new Set(complete.flatMap(openOf))], heldBack: waiting.length }
+  return {
+    documentIds: [...new Set(complete.flatMap(openOf))],
+    heldBackIds: [...new Set(waiting.flatMap(openOf))],
+    heldBack: waiting.length,
+  }
+}
+
+/**
+ * What the box that issues has to say about parts that are not in the drafts at all: a part whose
+ * preview was not there when the run started, and a part this session may not run.
+ *
+ * <p>Nobody knows here what such a part would have brought, so no customer can be told apart and
+ * no draft is held back; issued, a draft takes nothing more, and whoever issues has to know. A
+ * part whose module is off brings nothing and is no reason to warn.
+ *
+ * @param notRun the parts that were to run and did not, for want of their preview
+ * @param can answers whether the session holds a right
+ * @param runs answers whether the tenant runs a module
+ * @returns one sentence per part, in the order of the parts
+ */
+export function missingPartWarnings(
+  notRun: readonly MonthlyInvoicePart[],
+  can: (permission: string) => boolean,
+  runs: (module: LicensedModuleCode) => boolean,
+): string[] {
+  return MONTHLY_INVOICE_PARTS.flatMap((part) => {
+    const { module, permissions } = MONTHLY_INVOICE_PART_ACCESS[part]
+    if (module !== undefined && !runs(module)) return []
+    const missing = permissions.filter((permission) => !can(permission))
+    const why =
+      missing.length > 0
+        ? `dazu ${missing.length === 1 ? 'fehlt das Recht' : 'fehlen die Rechte'} ${listed(missing)}`
+        : notRun.includes(part)
+          ? `${part === 'SUBSCRIPTION' ? 'seine' : 'ihre'} Vorschau war beim Lauf nicht da`
+          : null
+    if (why === null) return []
+    const verb = part === 'SUBSCRIPTION' ? 'ist' : 'sind'
+    return [
+      `${PART_NAMES[part]} ${verb} nicht dabei: ${why}. Was dort offen ist, kommt auf diese Rechnungen nicht mehr.`,
+    ]
+  })
+}
+
+/** Each part with its article, at the start of a sentence. */
+const PART_NAMES: Record<MonthlyInvoicePart, string> = {
+  SUBSCRIPTION: 'Das Abo',
+  DELIVERY_NOTES: 'Die Lieferscheine',
+  TIMES: 'Die Zeiten',
 }
 
 /**

@@ -196,13 +196,16 @@ Stand der Module (in dieser Reihenfolge gebaut):
   Teil fehlt und warum (ADR-0098, Backend ADR-0172 bis ADR-0178). `/abo-lauf` und `/zeiten-abrechnen`
   bleiben. Nach dem Lauf **«Entwürfe ausstellen»** (#152, `INVOICE_FINALISE_RUN`): die Entwürfe der
   Kunden mit vollständigem Monat, nach Kunde, mit Vorschau — Anzahl, Summe je Währung, «Ausgestellte
-  Rechnungen sind unveränderlich», Kurs einer Fremdwährung — und drei Listen; verschickt wird nur, was
+  Rechnungen sind unveränderlich», Kurs einer Fremdwährung, Warnungen zu stornierten Vorgängern, zu
+  wartenden Entwürfen und zu Teilen, die beim Lauf fehlten — und die Listen; verschickt wird nur, was
   die Vorschau als ausstellbar zeigte, in Portionen von 50 nacheinander, weil die Nummern der
-  Reihenfolge folgen. Dann **«Versenden»** (`OUTBOX_SEND`, Schalter `OUTBOX`): wer per Mail, wer ohne
-  Adresse gedruckt wird, dann vier Listen. Dieselben zwei Boxen (`pages/document/InvoiceRunDialogs`,
-  Baustein `lib/invoiceRun.ts`) hängen an der **Rechnungsliste** mit Häkchen an den Entwürfen, dort
-  nach Datum und Kunde; kein Tastenkürzel löst ein Ausstellen im Stapel aus (ADR-0099, Backend
-  ADR-0179). ✅ umgesetzt
+  Reihenfolge folgen; «ohne Antwort» und «nicht gesendet» stehen getrennt. Dann **«Versenden»**
+  (`OUTBOX_SEND`, Schalter `OUTBOX`): wer per Mail, je Zeile abwählbar, wer ohne Adresse gedruckt wird,
+  dann die Listen. Dieselben zwei Boxen (`pages/document/InvoiceRunDialogs`, Baustein
+  `lib/invoiceRun.ts`) hängen an der **Rechnungsliste** mit Häkchen an den Entwürfen, dort nach Datum
+  und Kunde. Links aus den Boxen öffnen einen neuen Tab; was ausgestellt und nicht versendet ist, merkt
+  sich die Sitzung je Mandant und Benutzer (`useInvoiceRunMemory`); kein Tastenkürzel löst ein Ausstellen
+  im Stapel aus (ADR-0099, Backend ADR-0179). ✅ umgesetzt
 
 ## Tech-Stack (nicht ohne Rückfrage ändern)
 

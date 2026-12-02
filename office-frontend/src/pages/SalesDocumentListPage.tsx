@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
 import { Copy, FileInput, Plus } from 'lucide-react'
@@ -14,7 +14,8 @@ import { useAuth } from '../auth/useAuth'
 import { RequireTenant } from '../layout/RequireTenant'
 import { api } from '../lib/api'
 import { formatAmount, formatCount, formatDate } from '../lib/format'
-import { invoiceLabel, issueOrder, mayIssueMany } from '../lib/invoiceRun'
+import { invoiceLabel, issueOrder, mayIssueMany, maySendMany } from '../lib/invoiceRun'
+import { useRunsModule } from '../lib/modules'
 import { originState } from '../lib/origin'
 import { emptyPage, listQuery, PAGE_SIZE } from '../lib/paging'
 import {
@@ -35,6 +36,7 @@ import { useCatalogueLabel } from '../masterdata/useMasterData'
 import { CopyDocumentDialog } from './document/CopyDocumentDialog'
 import { InvoiceRunDialogs, type InvoiceRunStep } from './document/InvoiceRunDialogs'
 import { TakeoverDialog } from './document/TakeoverDialog'
+import { useInvoiceRunMemory } from './document/useInvoiceRunMemory'
 
 /** Status of the badge next to a document. */
 const TONES: Record<DocumentStatus, 'muted' | 'accent' | 'danger'> = {
@@ -118,7 +120,8 @@ const RECEIVABLE_FILTERS: DocumentFilter[] = [
 export function SalesDocumentListPage({ kind }: { kind: SalesDocumentKind }) {
   return (
     <RequireTenant permission={kind.rights.read}>
-      {(tenantId) => <DocumentList tenantId={tenantId} kind={kind} />}
+      {/* Keyed: what is ticked belongs to the tenant it was ticked in. */}
+      {(tenantId) => <DocumentList key={tenantId} tenantId={tenantId} kind={kind} />}
     </RequireTenant>
   )
 }
@@ -253,7 +256,12 @@ function DocumentList({ tenantId, kind }: { tenantId: number; kind: SalesDocumen
   // the order their numbers follow hangs on date and customer.
   const [ticked, setTicked] = useState<ReadonlyMap<number, DocumentSummary>>(new Map())
   const [runStep, setRunStep] = useState<InvoiceRunStep | null>(null)
-  const issuesMany = kind.category === INVOICE_KIND.category && mayIssueMany(can)
+  const { memory } = useInvoiceRunMemory(tenantId)
+  const runs = useRunsModule()
+  const list = useRef<HTMLDivElement>(null)
+  const isInvoiceList = kind.category === INVOICE_KIND.category
+  const issuesMany = isInvoiceList && mayIssueMany(can)
+  const sendsMany = isInvoiceList && maySendMany(can, runs) && memory.unsent.length > 0
 
   // The kinds of document of this category, so the takeover dialog knows which of them names
   // a predecessor. The catalogue has a right of its own, so asking without it would only
@@ -298,8 +306,15 @@ function DocumentList({ tenantId, kind }: { tenantId: number; kind: SalesDocumen
     },
   ]
 
+  // Somebody else may have issued a ticked draft meanwhile. The page on screen knows; of the others
+  // the preview says it.
+  const onPage = new Map(rows.map((row) => [row.id, row]))
+  const toIssue = [...ticked.values()]
+    .map((row) => onPage.get(row.id) ?? row)
+    .filter((row) => row.status === 'DRAFT')
+
   const changeTicked = (next: Set<string | number>) => {
-    const kept = [...ticked.values(), ...rows].filter((row) => next.has(row.id))
+    const kept = [...toIssue, ...rows].filter((row) => next.has(row.id))
     setTicked(new Map(kept.map((row) => [row.id, row])))
   }
 
@@ -316,15 +331,21 @@ function DocumentList({ tenantId, kind }: { tenantId: number; kind: SalesDocumen
   return (
     <>
       <PageHeader title={kind.plural} subtitle={`${formatCount(result.totalElements)} Belege`}>
+        {sendsMany && (
+          <Button
+            variant="secondary"
+            onClick={() => setRunStep({ kind: 'send', documentIds: memory.unsent })}
+          >
+            {`Versenden (${formatCount(memory.unsent.length)})`}
+          </Button>
+        )}
         {issuesMany && (
           <Button
             variant="secondary"
-            disabled={ticked.size === 0}
-            onClick={() =>
-              setRunStep({ kind: 'issue', documentIds: issueOrder([...ticked.values()]) })
-            }
+            disabled={toIssue.length === 0}
+            onClick={() => setRunStep({ kind: 'issue', documentIds: issueOrder(toIssue) })}
           >
-            {ticked.size === 0 ? 'Ausstellen' : `Ausstellen (${formatCount(ticked.size)})`}
+            {toIssue.length === 0 ? 'Ausstellen' : `Ausstellen (${formatCount(toIssue.length)})`}
           </Button>
         )}
         {can(kind.rights.write) && (
@@ -339,7 +360,7 @@ function DocumentList({ tenantId, kind }: { tenantId: number; kind: SalesDocumen
         )}
       </PageHeader>
 
-      <div className="px-8 pb-12">
+      <div ref={list} tabIndex={-1} className="px-8 pb-12 outline-none">
         <Panel padded={false}>
           <div className="flex flex-wrap items-center gap-1 border-b border-line-subtle px-5 py-3">
             {filters.map((entry) => (
@@ -379,7 +400,7 @@ function DocumentList({ tenantId, kind }: { tenantId: number; kind: SalesDocumen
               setPage(0)
             }}
             {...(issuesMany && {
-              selected: new Set(ticked.keys()),
+              selected: new Set(toIssue.map((row) => row.id)),
               onSelectedChange: changeTicked,
               selectableRow: (row: DocumentSummary) => row.status === 'DRAFT',
               selectionLabel: (row: DocumentSummary) =>
@@ -431,7 +452,7 @@ function DocumentList({ tenantId, kind }: { tenantId: number; kind: SalesDocumen
         tenantId={tenantId}
         step={runStep}
         onStep={setRunStep}
-        origin={origin}
+        focusAfter={list}
         onIssued={(done) => {
           // What is issued is no draft any more; what was refused stays ticked for another try.
           const left = new Map(ticked)

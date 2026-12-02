@@ -7,7 +7,8 @@
   («Offen»: Sammel-Ausstellen und Sammelversand) um zwei Schritte nach dem Lauf und die
   Rechnungsliste um eine Mehrfachauswahl. Folgt dem Ausbuchungslauf (ADR-0030: Häkchen an der
   `DataTable`) und dem Sammellauf der Zeiten (`BillingRunDialog`, #140: Vorschau und drei Listen in
-  einer Box).
+  einer Box). Nach zwei unabhängigen Durchsichten nachgeführt: Links, Gedächtnis der Sitzung,
+  abgebrochene Anfragen, fehlende Teile, Abwahl beim Versand, Fokus und Ansage, Nummern, Auswahl.
 
 ## Kontext
 
@@ -28,6 +29,14 @@ vier Listen) liegen unter `pages/document/`; `InvoiceRunDialogs` verbindet sie u
 Ausstellen «Versenden …» an — nur mit `OUTBOX_SEND`, `INVOICE_READ` und eingeschaltetem Postausgang.
 Wege, Portionen, Zusammenführen und Wortlaut stehen in `lib/invoiceRun.ts`.
 
+**Jeder Link aus den Boxen öffnet einen neuen Tab.** Ein Link im selben Tab verlöre die Entscheidung
+oder das Ergebnis, das in der Box steht, und einen Lauf, der noch läuft.
+
+**Was ausgestellt und noch nicht versendet ist, merkt sich die Sitzung** (`useInvoiceRunMemory`), je
+Mandant und Benutzer, über beide Bildschirme und jedes Wegklicken hinaus: «Versenden (12)» steht in der
+Rechnungsliste wie in den Monatsrechnungen. Es liegt im Cache der Abfragen, nur Ids und Nummern; ein
+Neuladen der Seite beginnt leer.
+
 ### 2. Die Vorschau ist die Rückfrage: Reihenfolge, Anzahl, Summe, Warnung
 
 Die Box zeigt die Entwürfe **in der Reihenfolge, der die Nummern folgen**, je Entwurf Kunde, Datum und
@@ -40,6 +49,10 @@ Bei einer Fremdwährung steht der Hinweis des Backends mit Kurs, Kursdatum und R
 Entwurf ist verlinkt: der Kurs wird dort geprüft und neu gesetzt. Ob er das muss, ist beim Treuhänder
 (#153, Frage 6); die Maske sperrt nichts.
 
+**Warnungen stehen über der Tabelle und an der Zeile**, und keine sperrt: Positionen eines seither
+stornierten Belegs (Backend-ADR-0179), ein Entwurf, den die Monatsrechnungen zurückhalten, und ein Teil
+des Monats, der nicht in den Entwürfen ist (Entscheidung 5).
+
 Die Vorschau wird bei jedem Öffnen neu geladen und nie aus dem Cache gezeigt.
 
 ### 3. Ausgestellt wird genau, was bestätigt ist
@@ -47,16 +60,24 @@ Die Vorschau wird bei jedem Öffnen neu geladen und nie aus dem Cache gezeigt.
 Geschickt werden nur die Entwürfe, die die Vorschau als ausstellbar zeigte. Ein Entwurf, den sie
 abwies, bleibt draussen — auch wenn ihn inzwischen jemand in Ordnung gebracht hat: er stand nicht in
 Anzahl und Summe. Er steht im Ergebnis unter «Fehlgeschlagen» mit dem Grund der Vorschau, ein schon
-ausgestellter unter «Übersprungen»; so fehlt nichts aus der Auswahl.
+ausgestellter unter «Übersprungen»; so fehlt nichts aus der Auswahl. Eine Rechnung, deren Entwurf
+zwischen Vorschau und Klick geändert wurde, ist markiert: «Seit der Vorschau geändert, bestätigt waren
+108.10 CHF.»
+
+Die Nummern fasst die Box nur zusammen, wo jede dazwischen da ist: «RE-2026-0001 bis RE-2026-0030»
+heisst gleiche Art, gleiches Jahr, lückenlos steigend; alles andere wird einzeln genannt.
 
 ### 4. Portionen von fünfzig, nacheinander, und beim ersten Ausfall Schluss
 
 Das Backend nimmt 200 Ids und rendert je Rechnung ein PDF. Fünfzig halten jede Antwort kurz; die Box
 zeigt «50 von 120 bearbeitet …». Nacheinander, weil die Nummern der Reihenfolge folgen. Bricht eine
 Anfrage als Ganzes ab, laufen die folgenden **nicht**: sie bekämen Nummern vor den abgebrochenen. Was
-ohne Antwort blieb, steht unter «Fehlgeschlagen» mit «Ohne Antwort des Servers (…). Den Beleg öffnen
-und prüfen.», denn ob ausgestellt ist, weiss dann nur das Backend. Bricht schon die erste ab, bleibt
-die Vorschau stehen und lädt neu; sie zeigt, was inzwischen ausgestellt ist. Während des Laufs lässt
+die Anfragen davor beantwortet haben, bleibt stehen, auch wenn die Sitzung abläuft. **«Ohne Antwort des
+Servers»** (ob ausgestellt ist, sagt nur der Beleg: öffnen und prüfen) und **«Nicht gesendet»** (der
+Entwurf ist unverändert) sind zwei Listen, mit den Namen aus der Vorschau, und stehen nicht unter
+«Fehlgeschlagen», wo es heisst, eine abgewiesene Rechnung verbrauche keine Nummer. Bricht schon die
+erste ab, bleibt die Vorschau stehen und lädt neu; was sie ausgestellt findet, zählt als erledigt und
+lässt sich gleich versenden — das Backend sieht jede noch einmal an. Während des Laufs lässt
 sich die Box nicht schliessen.
 
 ### 5. Monatsrechnungen: nur vollständige Kunden, in der Reihenfolge der Kunden
@@ -65,9 +86,15 @@ sich die Box nicht schliessen.
 Dabei sind die Entwürfe der Kunden unter «Entwürfe geschrieben», **bei denen kein Teil aussteht**. Wo
 ein Teil gescheitert ist oder das Abo sich nachholen lässt, bleibt der Entwurf liegen — ausgestellt
 nähme er den Teil nicht mehr auf —, und ein Satz sagt, wie viele Kunden warten; nach «… erneut
-abrechnen» sind sie dabei. Ein ausgestellter Entwurf heisst im Ergebnis «RE-2026-0042 öffnen». Was
-ausgestellt und noch nicht versendet ist, merkt sich die Maske, solange sie offen ist, über spätere
-Läufe hinaus.
+abrechnen» sind sie dabei. Ein ausgestellter Entwurf heisst im Ergebnis «RE-2026-0042 öffnen».
+
+**Ein Teil, der gar nicht lief, hält niemanden zurück, aber die Box warnt:** fehlte beim Lauf seine
+Vorschau, oder hat die Sitzung seine Rechte nicht, weiss hier niemand, welchem Kunden er etwas brächte.
+«Die Zeiten sind nicht dabei: ihre Vorschau war beim Lauf nicht da. Was dort offen ist, kommt auf diese
+Rechnungen nicht mehr.» Ein abgeschaltetes Modul bringt nichts und warnt nicht.
+
+Ein **zurückgehaltener** Entwurf lässt sich in der Rechnungsliste trotzdem ankreuzen; dort sagt die Box
+«1 Entwurf wartet in den Monatsrechnungen noch auf einen Teil».
 
 ### 6. Rechnungsliste: Häkchen an den Entwürfen, «Ausstellen (3)» im Kopf
 
@@ -75,9 +102,25 @@ Nur in der Liste der Rechnungen und nur mit `INVOICE_FINALISE_RUN` und `INVOICE_
 was ein Entwurf ist. Die Auswahl hält über Seiten und Sortierung, ein **anderer Filter** leert sie: was
 man nicht mehr sieht, wird nicht ausgestellt. Die Nummern folgen **Belegdatum, dann Kunde** — nicht der
 Reihenfolge des Anklickens, an die sich niemand erinnert. Nach dem Lauf bleibt angekreuzt, was
-gescheitert ist.
+gescheitert ist. Ein angekreuzter Entwurf, den jemand anders ausgestellt hat, fällt mit der nächsten
+Antwort der Liste aus «Ausstellen (3)»; von einer anderen Seite sagt es die Vorschau. Ein anderer
+Mandant beginnt leer.
 
-### 7. Rechte und Schalter wie im Backend
+### 7. Versendet wird nur, was die Vorschau per E-Mail zeigte, je Zeile abwählbar
+
+Eine Mail lässt sich nicht zurückholen. Geschickt werden nur die Rechnungen unter «Per E-Mail», und
+jede trägt ein Häkchen: eine falsche Adresse sieht man hier und nicht nach dem Versand. Abgewähltes,
+Gescheitertes und Unbeantwortetes wartet weiter unter «Versenden»; was gedruckt wird, schon im
+Postausgang liegt oder sich nicht versenden lässt, nicht.
+
+### 8. Fokus und Ansage
+
+Angesagt wird aus einer Live-Region, die in der Box steht, bevor etwas läuft: der Fortschritt und der
+Satz über den Listen. Nach dem Lauf geht der Fokus auf «Versenden …» oder «Schliessen», beim Schliessen
+zurück auf den Knopf, der die Box geöffnet hat; ist er weg oder aus, auf die Liste dahinter. Die Boxen
+schliessen mit `open={false}` und blenden aus wie jede andere.
+
+### 9. Rechte und Schalter wie im Backend
 
 | Schritt | Rechte | Schalter |
 |---|---|---|
@@ -100,8 +143,14 @@ nicht schon sagt. Die Warnung steht dort, wo die Beträge stehen.
 verschieden.
 
 **Alle gewählten Ids schicken und das Backend sortieren lassen.** Verworfen beim Ausstellen
-(Entscheidung 3). Beim Versenden geschieht es so: dort ist nichts unwiderruflich, und das Backend reiht
-nichts zweimal ein.
+(Entscheidung 3) und beim Versenden (Entscheidung 7). Zuerst geschah es dort so, mit der Begründung,
+nichts sei unwiderruflich — eine Mail an die falsche Adresse ist es.
+
+**Bei einem fehlenden Teil alle Entwürfe zurückhalten.** Verworfen: wer ohne das Recht auf die Zeiten
+arbeitet, könnte aus den Monatsrechnungen nie ausstellen.
+
+**Das Gedächtnis im `sessionStorage`.** Es überstünde ein Neuladen, aber auch ein Abmelden, und läge
+neben der Sitzung. Nach einem Neuladen stehen die Rechnungen in der Liste.
 
 **Portionen gleichzeitig schicken.** Verworfen: die Nummern folgten dann dem Zufall.
 
@@ -121,8 +170,10 @@ lassen sich dort nicht ankreuzen. Der Weg steht am Ergebnis des Ausstellens.
 
 ## Konsequenzen
 
-- Nach einem Neuladen der Seite weiss die Maske nicht mehr, was sie geschrieben und ausgestellt hat. Die
-  Entwürfe stehen in der Rechnungsliste; eine noch nicht versendete Rechnung sendet man aus ihrer Maske.
+- Nach einem Neuladen der Seite ist das Gedächtnis leer. Die Entwürfe stehen in der Rechnungsliste; eine
+  noch nicht versendete Rechnung sendet man aus ihrer Maske. Verlässt man die Monatsrechnungen, ist das
+  Ergebnis des Laufs weg, «Versenden (12)» nicht.
+- Ein neuer Tab kennt den Bildschirm nicht, aus dem er kam: der Rückweg führt in die Liste.
 - Eine Warnung zum Lagerbestand, die das einzelne Ausstellen zeigt, zeigt der Stapel nicht
   (Backend-ADR-0179).
 - Ein bestehender Mandant sieht den Knopf erst, wenn ein Administrator das Recht zuteilt.
@@ -130,7 +181,8 @@ lassen sich dort nicht ankreuzen. Der Weg steht am Ergebnis des Ausstellens.
 ## Abweichungen vom Issue
 
 - Das Versenden zeigt **vier** Listen: dazu «Übersprungen», was schon im Postausgang liegt
-  (Backend-ADR-0179).
+  (Backend-ADR-0179). Nach einer abgebrochenen Anfrage kommen «Ohne Antwort des Servers» und «Nicht
+  gesendet» dazu, beim Versenden auch «Abgewählt».
 - «Versenden …» steht auch nach dem Ausstellen aus der Rechnungsliste.
 - Entwürfe wartender Kunden sind in den Monatsrechnungen nicht dabei (Entscheidung 5).
 

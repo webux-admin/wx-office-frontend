@@ -6669,6 +6669,8 @@ export type InvoiceFinalisePreviewLine = {
   reason?: string | null
   /** What to look at before issuing, such as the rate of a foreign currency. */
   notices: string[]
+  /** What is probably wrong although nothing blocks it: positions of a reversed document. */
+  warnings: string[]
 }
 
 /** The drafts of one currency that would be issued (`InvoiceFinaliseRunPreviewDto.TotalDto`). */

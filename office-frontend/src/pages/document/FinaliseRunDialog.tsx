@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check } from 'lucide-react'
-import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
 import { Button } from '../../components/Button'
 import { Dialog } from '../../components/Dialog'
 import { DialogCancelButton } from '../../components/DialogCancelButton'
@@ -14,25 +13,29 @@ import {
   finaliseActionText,
   finaliseResultText,
   invoiceCountText,
-  invoiceLabel,
   issuableCount,
   issuedNumbersText,
   runFinalise,
+  sendableOf,
   totalsText,
+  type InvoiceFinaliseOutcome,
 } from '../../lib/invoiceRun'
 import { monthlyInvoicesKey } from '../../lib/monthlyInvoices'
 import { openItemTotalKey, openItemsKey } from '../../lib/openItem'
-import type { OriginState } from '../../lib/origin'
 import {
   INVOICE_KIND,
   salesDocumentKey,
   salesDocumentListKey,
   salesDocumentTrailKey,
 } from '../../lib/salesDocument'
-import { invoicePathOf, timeBillingKey } from '../../lib/timeBilling'
+import { timeBillingKey } from '../../lib/timeBilling'
 import { timeEntriesKey } from '../../lib/timetracking'
-import type { InvoiceFinalisePreview, InvoiceFinaliseResult } from '../../lib/types'
-import { RunLeftList, RunSection } from './InvoiceRunParts'
+import type {
+  InvoiceFinaliseLeft,
+  InvoiceFinalisePreview,
+  InvoiceFinalisePreviewLine,
+} from '../../lib/types'
+import { InvoiceLink, RunLeftList, RunSection } from './InvoiceRunParts'
 
 /**
  * «Entwürfe ausstellen»: many invoice drafts in one step, one transaction per draft (backend
@@ -40,38 +43,45 @@ import { RunLeftList, RunSection } from './InvoiceRunParts'
  *
  * <p>First the preview in the order the numbers follow, with the count, the sum per currency and
  * the warning that an issued invoice is immutable; a draft the issuing would refuse says why and
- * stays out, one in a foreign currency shows its rate. Then the three lists of what happened.
+ * stays out, one in a foreign currency shows its rate, and one with positions of a reversed
+ * document warns. Then the lists of what happened.
  *
  * <p>No keyboard shortcut on purpose: Ctrl+Enter out of habit must not issue a hundred invoices.
  *
  * @param documentIds the drafts, in the order their numbers follow
- * @param origin where a document opened from here leads back to
- * @param onIssued told the result once the run is done
+ * @param warnings what the screen knows about the selection, one sentence each
+ * @param heldBack drafts the monthly invoices hold back, because a part still waits for them
+ * @param onIssued told the outcome once the run is done
  * @param onSend opens the sending of the issued invoices; left out where the session may not send
  */
 export function FinaliseRunDialog({
   tenantId,
+  open,
   documentIds,
-  origin,
+  warnings,
+  heldBack,
   onClose,
   onIssued,
   onSend,
 }: {
   tenantId: number
+  open: boolean
   documentIds: number[]
-  origin: OriginState
+  warnings: string[]
+  heldBack: ReadonlySet<number>
   onClose: () => void
-  onIssued?: (result: InvoiceFinaliseResult) => void
+  onIssued: (outcome: Pick<InvoiceFinaliseOutcome, 'issued' | 'skipped'>) => void
   onSend?: (documentIds: number[]) => void
 }) {
   const queryClient = useQueryClient()
-  const [result, setResult] = useState<InvoiceFinaliseResult | null>(null)
+  const [outcome, setOutcome] = useState<InvoiceFinaliseOutcome | null>(null)
   const [answered, setAnswered] = useState(0)
+  const afterwards = useRef<HTMLButtonElement>(null)
 
   const preview = useQuery({
     queryKey: ['invoice-finalise-preview', tenantId, documentIds],
     queryFn: () => fetchFinalisePreview(tenantId, documentIds),
-    enabled: result === null,
+    enabled: open && outcome === null,
     // Always worked out afresh: the box asks for a decision on what it shows.
     staleTime: 0,
     gcTime: 0,
@@ -93,62 +103,100 @@ export function FinaliseRunDialog({
       runFinalise(tenantId, confirmed, setAnswered),
     onMutate: () => setAnswered(0),
     onSuccess: (done) => {
-      setResult(done)
+      setOutcome(done)
       refreshAll()
-      onIssued?.(done)
+      onIssued(done)
     },
-    // A request that broke may have issued all the same, so the preview is asked for again.
+    // A request that broke may have issued all the same, so the preview is asked for again: what
+    // it finds issued is skipped, and can be sent from here.
     onError: () => {
       refreshAll()
       void preview.refetch()
     },
   })
 
+  // The button that issued is gone with the preview, and the focus with it.
+  useEffect(() => {
+    if (outcome !== null) afterwards.current?.focus()
+  }, [outcome])
+
   const data = preview.data
   const count = data === undefined ? 0 : issuableCount(data)
-  const issuedIds = result?.issued.map((issued) => issued.documentId) ?? []
+  // After a request that broke: what the fresh preview finds issued, by that request as far as
+  // anybody can tell. Told to the screen on the way out of the box, sending or not.
+  const found: Pick<InvoiceFinaliseOutcome, 'issued' | 'skipped'> = {
+    issued: [],
+    skipped: outcome === null && run.isError && data !== undefined ? foundIssued(data) : [],
+  }
+  const sendable = sendableOf(outcome ?? found)
+  const leave = () => {
+    if (found.skipped.length > 0) onIssued(found)
+    onClose()
+  }
+  const announcement =
+    outcome !== null
+      ? finaliseResultText(outcome)
+      : run.isPending
+        ? `${answered} von ${count} bearbeitet`
+        : ''
 
   return (
     <Dialog
-      open
+      open={open}
       // A run under way is not stopped by closing its box, so the box stays until it answers.
-      onClose={run.isPending ? () => {} : onClose}
-      title={result === null ? 'Entwürfe ausstellen' : 'Ausgestellt'}
+      onClose={run.isPending ? () => {} : leave}
+      title={outcome === null ? 'Entwürfe ausstellen' : 'Ausgestellt'}
       description={
-        result === null
+        outcome === null
           ? 'Die Nummern folgen dieser Reihenfolge. Je Rechnung eine eigene Transaktion: scheitert eine, bleiben die anderen ausgestellt und es entsteht keine Lücke.'
           : undefined
       }
       dirty={false}
       large
       footer={
-        result === null ? (
-          <>
-            <DialogCancelButton />
+        <>
+          {onSend !== undefined && sendable.length > 0 && !run.isPending && (
             <Button
+              ref={outcome !== null ? afterwards : undefined}
+              variant="secondary"
               onClick={() => {
-                if (data !== undefined) run.mutate(data)
+                if (found.skipped.length > 0) onIssued(found)
+                onSend(sendable)
               }}
-              busy={run.isPending}
-              disabled={count === 0 || preview.isFetching || preview.isError}
             >
-              {data === undefined ? 'Ausstellen' : finaliseActionText(data)}
+              Versenden …
             </Button>
-          </>
-        ) : (
-          <>
-            {onSend !== undefined && issuedIds.length > 0 && (
-              <Button variant="secondary" onClick={() => onSend(issuedIds)}>
-                Versenden …
+          )}
+          {outcome === null ? (
+            <>
+              <DialogCancelButton />
+              <Button
+                onClick={() => {
+                  if (data !== undefined) run.mutate(data)
+                }}
+                busy={run.isPending}
+                disabled={count === 0 || preview.isFetching || preview.isError}
+              >
+                {data === undefined ? 'Ausstellen' : finaliseActionText(data)}
               </Button>
-            )}
-            <Button onClick={onClose}>Schliessen</Button>
-          </>
-        )
+            </>
+          ) : (
+            <Button
+              ref={onSend !== undefined && sendable.length > 0 ? undefined : afterwards}
+              onClick={onClose}
+            >
+              Schliessen
+            </Button>
+          )}
+        </>
       }
     >
-      {result !== null ? (
-        <FinaliseResult result={result} origin={origin} />
+      {/* There before anything happens, so what happens is announced. */}
+      <p className="sr-only" aria-live="polite">
+        {announcement}
+      </p>
+      {outcome !== null ? (
+        <FinaliseResult outcome={outcome} />
       ) : preview.isError ? (
         <ErrorNotice error={preview.error} />
       ) : data === undefined ? (
@@ -174,23 +222,64 @@ export function FinaliseRunDialog({
               </WarningNotice>
             </>
           )}
-          <p className="text-small text-text-secondary" aria-live="polite">
-            {run.isPending && `${answered} von ${count} bearbeitet …`}
-          </p>
-          <PreviewTable preview={data} origin={origin} />
+          {selectionWarnings(data, warnings, heldBack).map((warning) => (
+            <WarningNotice key={warning}>{warning}</WarningNotice>
+          ))}
+          {run.isPending && (
+            <p className="text-small text-text-secondary">
+              {answered} von {count} bearbeitet …
+            </p>
+          )}
+          <PreviewTable preview={data} heldBack={heldBack} />
         </div>
       )}
     </Dialog>
   )
 }
 
+/** The invoices a preview found issued already. */
+function foundIssued(preview: InvoiceFinalisePreview): InvoiceFinaliseLeft[] {
+  return preview.lines
+    .filter((line) => line.outlook === 'SKIP' && line.documentNumber != null)
+    .map((line) => ({
+      documentId: line.documentId,
+      documentNumber: line.documentNumber,
+      recipientName: line.recipientName,
+      message: line.reason ?? '',
+    }))
+}
+
+/** What stands above the table: what the screen says, and how many drafts carry a warning. */
+function selectionWarnings(
+  preview: InvoiceFinalisePreview,
+  warnings: readonly string[],
+  heldBack: ReadonlySet<number>,
+): string[] {
+  const issuable = preview.lines.filter((line) => line.outlook === 'ISSUE')
+  const reversed = issuable.filter((line) => line.warnings.length > 0).length
+  const waiting = issuable.filter((line) => heldBack.has(line.documentId)).length
+  return [
+    ...warnings,
+    ...(reversed > 0
+      ? [
+          `${reversed === 1 ? '1 Entwurf enthält' : `${reversed} Entwürfe enthalten`} Positionen eines stornierten Belegs. Ausgestellt werden sie verrechnet, und Ware geht noch einmal vom Lager.`,
+        ]
+      : []),
+    ...(waiting > 0
+      ? [
+          `${waiting === 1 ? '1 Entwurf wartet' : `${waiting} Entwürfe warten`} in den Monatsrechnungen noch auf einen Teil. Ausgestellt kommt er nicht mehr auf diese Rechnung.`,
+        ]
+      : []),
+  ]
+}
+
 /** The drafts in the order their numbers follow, each with what is to be looked at. */
 function PreviewTable({
   preview,
-  origin,
+  heldBack,
 }: {
   preview: InvoiceFinalisePreview
-  origin: OriginState
+  heldBack: ReadonlySet<number>
 }) {
   return (
     <div className="overflow-x-auto">
@@ -217,13 +306,7 @@ function PreviewTable({
               <td className="py-2 pr-4">
                 <span className="grid">
                   <span>{line.recipientName ?? '–'}</span>
-                  <Link
-                    to={invoicePathOf(line.documentId)}
-                    state={origin}
-                    className="font-mono text-small text-accent-text hover:underline"
-                  >
-                    {invoiceLabel(line)}
-                  </Link>
+                  <InvoiceLink row={line} />
                 </span>
               </td>
               <td className="py-2 pr-4 tabular-nums">{formatDate(line.documentDate)}</td>
@@ -233,15 +316,7 @@ function PreviewTable({
                   : '–'}
               </td>
               <td className="py-2 text-small text-text-secondary">
-                <span className="grid gap-0.5">
-                  {line.outlook === 'REFUSE' && (
-                    <span className="text-danger">Wird nicht ausgestellt: {line.reason}</span>
-                  )}
-                  {line.outlook === 'SKIP' && <span>Wird übersprungen: {line.reason}</span>}
-                  {line.notices.map((notice) => (
-                    <span key={notice}>{notice}</span>
-                  ))}
-                </span>
+                <LineNotes line={line} waiting={heldBack.has(line.documentId)} />
               </td>
             </tr>
           ))}
@@ -251,53 +326,90 @@ function PreviewTable({
   )
 }
 
-/** What the run did: the sentence with the numbers, then the three lists. */
-function FinaliseResult({
-  result,
-  origin,
-}: {
-  result: InvoiceFinaliseResult
-  origin: OriginState
-}) {
-  const numbers = issuedNumbersText(result)
+/** Why a draft stays out, what is probably wrong with it, and what to look at. */
+function LineNotes({ line, waiting }: { line: InvoiceFinalisePreviewLine; waiting: boolean }) {
+  return (
+    <span className="grid gap-0.5">
+      {line.outlook === 'REFUSE' && (
+        <span className="text-danger">Wird nicht ausgestellt: {line.reason}</span>
+      )}
+      {line.outlook === 'SKIP' && <span>Wird übersprungen: {line.reason}</span>}
+      {line.warnings.map((warning) => (
+        <span key={warning} className="font-medium text-warning">
+          {warning}
+        </span>
+      ))}
+      {waiting && line.outlook === 'ISSUE' && (
+        <span className="font-medium text-warning">
+          Wartet in den Monatsrechnungen noch auf einen Teil.
+        </span>
+      )}
+      {line.notices.map((notice) => (
+        <span key={notice}>{notice}</span>
+      ))}
+    </span>
+  )
+}
+
+/** What the run did: the sentence with the numbers, then the lists. */
+function FinaliseResult({ outcome }: { outcome: InvoiceFinaliseOutcome }) {
+  const numbers = issuedNumbersText(outcome)
   return (
     <div className="grid gap-4">
-      <p className="flex items-center gap-2 text-body" aria-live="polite">
-        {result.issued.length > 0 && <Check size={15} className="text-accent-text" aria-hidden />}
-        {finaliseResultText(result)}
+      <p className="flex flex-wrap items-center gap-2 text-body">
+        {outcome.issued.length > 0 && <Check size={15} className="text-accent-text" aria-hidden />}
+        {finaliseResultText(outcome)}
         {numbers !== null && <span className="font-mono tabular-nums">{numbers}</span>}
       </p>
 
-      <RunSection title="Ausgestellt" count={result.issued.length}>
+      <RunSection title="Ausgestellt" count={outcome.issued.length}>
         <ul className="grid gap-1 text-body">
-          {result.issued.map((issued) => (
-            <li key={issued.documentId} className="flex flex-wrap items-baseline gap-x-2">
-              <Link
-                to={invoicePathOf(issued.documentId)}
-                state={origin}
-                className="font-mono text-small text-accent-text hover:underline"
-              >
-                {issued.documentNumber}
-              </Link>
-              <span>{issued.recipientName ?? `Kunde ${issued.partnerId}`}</span>
-              <span className="font-mono tabular-nums text-text-secondary">
-                {formatAmount(issued.totalGross)} {issued.currency}
-              </span>
-            </li>
-          ))}
+          {outcome.issued.map((issued) => {
+            const before = outcome.changed.get(issued.documentId)
+            return (
+              <li key={issued.documentId} className="flex flex-wrap items-baseline gap-x-2">
+                <InvoiceLink row={issued} />
+                <span>{issued.recipientName ?? `Kunde ${issued.partnerId}`}</span>
+                <span className="font-mono tabular-nums text-text-secondary">
+                  {formatAmount(issued.totalGross)} {issued.currency}
+                </span>
+                {before !== undefined && (
+                  <span className="text-small font-medium text-warning">
+                    Seit der Vorschau geändert, bestätigt waren {before}.
+                  </span>
+                )}
+              </li>
+            )
+          })}
         </ul>
       </RunSection>
 
-      <RunSection title="Übersprungen" count={result.skipped.length}>
-        <RunLeftList rows={result.skipped} origin={origin} />
+      <RunSection title="Übersprungen" count={outcome.skipped.length}>
+        <RunLeftList rows={outcome.skipped} />
       </RunSection>
 
-      <RunSection title="Fehlgeschlagen" count={result.failed.length}>
-        <p className="text-small text-text-secondary">
-          Eine abgewiesene Rechnung verbraucht keine Nummer. Den Entwurf öffnen, beheben und erneut
-          ausstellen.
-        </p>
-        <RunLeftList rows={result.failed} origin={origin} />
+      <RunSection
+        title="Fehlgeschlagen"
+        count={outcome.failed.length}
+        hint="Eine abgewiesene Rechnung verbraucht keine Nummer. Den Entwurf öffnen, beheben und erneut ausstellen."
+      >
+        <RunLeftList rows={outcome.failed} />
+      </RunSection>
+
+      <RunSection
+        title="Ohne Antwort des Servers"
+        count={outcome.unanswered.length}
+        hint="Ob diese Rechnungen ausgestellt sind, ist hier nicht bekannt. Jede öffnen und prüfen."
+      >
+        <RunLeftList rows={outcome.unanswered} />
+      </RunSection>
+
+      <RunSection
+        title="Nicht gesendet"
+        count={outcome.notAsked.length}
+        hint="Diese Entwürfe sind unverändert und lassen sich erneut ausstellen."
+      >
+        <RunLeftList rows={outcome.notAsked} />
       </RunSection>
     </div>
   )

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '../components/Button'
@@ -12,7 +12,7 @@ import { useAuth } from '../auth/useAuth'
 import { NoTenantNotice } from '../layout/RequireTenant'
 import { useTenantId } from '../layout/useTenantId'
 import { formatCount, formatDate, isCompleteIsoDate } from '../lib/format'
-import { mayIssueMany, maySendMany } from '../lib/invoiceRun'
+import { mayIssueMany, maySendMany, withHeldBack } from '../lib/invoiceRun'
 import { useRunsModule } from '../lib/modules'
 import {
   MONTHLY_INVOICES_ORIGIN,
@@ -37,6 +37,7 @@ import {
   isBillable,
   issuableDrafts,
   mergePreviews,
+  missingPartWarnings,
   monthlyInvoicesKey,
   monthlyRunRequests,
   olderDeliveryNotesText,
@@ -76,6 +77,7 @@ import {
 import { invoicePathOf, timeBillingKey } from '../lib/timeBilling'
 import { timeEntriesKey } from '../lib/timetracking'
 import { InvoiceRunDialogs, type InvoiceRunStep } from './document/InvoiceRunDialogs'
+import { useInvoiceRunMemory } from './document/useInvoiceRunMemory'
 import { CustomerDetails } from './monthlyInvoices/CustomerDetails'
 import { RunOutcome } from './monthlyInvoices/RunOutcome'
 
@@ -100,7 +102,8 @@ export function MonthlyInvoicesPage() {
     (reason): reason is string => reason !== null,
   )
   if (parts.length === 0) return <NoPartNotice reasons={missing} />
-  return <MonthlyInvoices tenantId={tenantId} parts={parts} missing={missing} />
+  // Keyed: what a run wrote belongs to the tenant it ran for.
+  return <MonthlyInvoices key={tenantId} tenantId={tenantId} parts={parts} missing={missing} />
 }
 
 /** Shown instead of the screen when no part is left to this session. */
@@ -122,6 +125,8 @@ type LastRun = {
   requests: MonthlyRunRequests
   customers: MonthlyCustomer[]
   month: string
+  /** The parts that were to run and did not, because their preview was not there. */
+  notRun: MonthlyInvoicePart[]
 }
 
 /** The Lieferscheine kind, whose lists and masks a run changes along with the invoices. */
@@ -149,11 +154,12 @@ function MonthlyInvoices({
   const [runningPart, setRunningPart] = useState<MonthlyInvoicePart | null>(null)
   const [outcome, setOutcome] = useState<MonthlyRunOutcome | null>(null)
   const [lastRun, setLastRun] = useState<LastRun | null>(null)
-  // What was issued from here, in the order of the numbers, and what of it still waits to be sent.
-  // Kept for as long as the screen is open, over later runs too.
-  const [issued, setIssued] = useState<ReadonlyMap<number, string>>(new Map())
-  const [unsent, setUnsent] = useState<number[]>([])
+  // What was issued, and what of it still waits to be sent, outlives the screen: a link out of the
+  // result must not lose it.
+  const { memory, remember } = useInvoiceRunMemory(tenantId)
+  const issued = new Map(memory.issued.map((row) => [row.documentId, row.documentNumber]))
   const [runStep, setRunStep] = useState<InvoiceRunStep | null>(null)
+  const content = useRef<HTMLDivElement>(null)
 
   const monthComplete = isCompleteMonth(head.month)
   const untilComplete = isCompleteIsoDate(head.until)
@@ -203,9 +209,17 @@ function MonthlyInvoices({
 
   const toIssue =
     outcome === null
-      ? { documentIds: [], heldBack: 0 }
+      ? { documentIds: [], heldBackIds: [], heldBack: 0 }
       : issuableDrafts(outcome, new Set(issued.keys()))
   const heldBack = mayIssueMany(can) ? heldBackText(toIssue.heldBack) : null
+  const sendButton = maySendMany(can, runs) && memory.unsent.length > 0 && (
+    <Button
+      variant="secondary"
+      onClick={() => setRunStep({ kind: 'send', documentIds: memory.unsent })}
+    >
+      {`Versenden (${formatCount(memory.unsent.length)})`}
+    </Button>
+  )
 
   const changeHead = (next: MonthlyInvoiceHead) => {
     setHead(next)
@@ -233,6 +247,8 @@ function MonthlyInvoices({
 
   const afterRun = (done: MonthlyRunOutcome) => {
     setOutcome(done)
+    const drafts = issuableDrafts(done, new Set(issued.keys()))
+    remember((before) => withHeldBack(before, drafts.heldBackIds, drafts.documentIds))
     setRunningPart(null)
     setConfirming(false)
     void queryClient.invalidateQueries({ queryKey: monthlyInvoicesKey(tenantId) })
@@ -250,7 +266,12 @@ function MonthlyInvoices({
   const run = useMutation({
     mutationFn: () => runParts(requests, customers, new Map()),
     onMutate: () => {
-      setLastRun({ requests, customers, month: head.month })
+      setLastRun({
+        requests,
+        customers,
+        month: head.month,
+        notRun: queries.filter(({ query }) => query.isError).map(({ part }) => part),
+      })
       // Held back stays held back; only what is no longer listed is forgotten.
       const listed = new Set(customers.map((customer) => customer.partnerId))
       const notes = new Set(
@@ -387,9 +408,10 @@ function MonthlyInvoices({
         >
           {ticked.size === 0 ? 'Entwürfe schreiben' : `Entwürfe schreiben (${ticked.size})`}
         </Button>
+        {outcome === null && sendButton}
       </PageHeader>
 
-      <div className="grid gap-4 px-8 pb-12">
+      <div ref={content} tabIndex={-1} className="grid gap-4 px-8 pb-12 outline-none">
         {/* Mounted before anything is run, so the first result is announced, and afterwards only
             the sentence of the latest run or retry — not every list again. */}
         <p className="sr-only" aria-live="polite">
@@ -411,19 +433,18 @@ function MonthlyInvoices({
                 {mayIssueMany(can) && toIssue.documentIds.length > 0 && (
                   <Button
                     disabled={run.isPending || retry.isPending}
-                    onClick={() => setRunStep({ kind: 'issue', documentIds: toIssue.documentIds })}
+                    onClick={() =>
+                      setRunStep({
+                        kind: 'issue',
+                        documentIds: toIssue.documentIds,
+                        warnings: missingPartWarnings(lastRun.notRun, can, runs),
+                      })
+                    }
                   >
                     {`Entwürfe ausstellen (${formatCount(toIssue.documentIds.length)})`}
                   </Button>
                 )}
-                {maySendMany(can, runs) && unsent.length > 0 && (
-                  <Button
-                    variant="secondary"
-                    onClick={() => setRunStep({ kind: 'send', documentIds: unsent })}
-                  >
-                    {`Versenden (${formatCount(unsent.length)})`}
-                  </Button>
-                )}
+                {sendButton}
               </span>
             }
           />
@@ -595,21 +616,7 @@ function MonthlyInvoices({
         tenantId={tenantId}
         step={runStep}
         onStep={setRunStep}
-        origin={MONTHLY_INVOICES_ORIGIN}
-        onIssued={(done) => {
-          setIssued(
-            new Map([
-              ...issued,
-              ...done.issued.map((entry) => [entry.documentId, entry.documentNumber] as const),
-            ]),
-          )
-          setUnsent([...unsent, ...done.issued.map((entry) => entry.documentId)])
-        }}
-        onSent={(done) => {
-          // What broke can be tried again; the rest is in the outbox or goes by post.
-          const failed = new Set(done.failed.map((entry) => entry.documentId))
-          setUnsent(unsent.filter((documentId) => failed.has(documentId)))
-        }}
+        focusAfter={content}
       />
     </>
   )
