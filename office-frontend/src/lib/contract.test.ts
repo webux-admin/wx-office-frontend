@@ -58,10 +58,29 @@ import {
   type ContractForm,
   type PositionForm,
   type SlaValueForm,
+  withInclusive,
+  withIncludedService,
+  withoutIncludedTime,
+  includableService,
+  contractCurrency,
+  positionTerms,
+  positionQuantityText,
 } from './contract'
-import type { Contract, ContractIncludedTimeStanding } from './types'
+import { formatQuantity } from './format'
+import type { Contract, ContractIncludedTimeStanding, Product } from './types'
 
-/** The SLA of the issue: 0:30 Support each month, Support chosen in the lookup. */
+/** Six hours of Support each month, without a price of their own (backend ADR-0180). */
+const SUPPORT_SIX_HOURS: Partial<PositionForm> = {
+  title: 'Support',
+  quantity: '6',
+  unitPrice: '',
+  inclusive: true,
+  includedProductId: 71,
+  includedServiceName: 'Support',
+  includedServiceTerm: 'L-03 · Support',
+}
+
+/** 0:30 Support beside a price, as it was agreed before inclusive positions. */
 const SUPPORT_HALF_HOUR: Partial<PositionForm> = {
   title: 'SLA Basic',
   unitPrice: '150.00',
@@ -220,6 +239,7 @@ describe('contract', () => {
       vatCategory: 'STANDARD',
       interval: 'MONTHLY',
       amount: 1000,
+      inclusive: false,
       includedMinutes: '',
       includedProductId: null,
       includedServiceName: '',
@@ -821,24 +841,229 @@ describe('contract', () => {
     expect(contractServiceLabel({ productNumber: null, name: 'Support' })).toBe('Support')
   })
 
-  it('positionComplaintsOfIncludedTimeTest', () => {
+  it('positionComplaintsOfTimeBesideAPriceTest', () => {
     expect(positionComplaints(position(SUPPORT_HALF_HOUR))).toEqual({})
-    expect(positionComplaints(position({ ...SUPPORT_HALF_HOUR, includedMinutes: '' }))).toEqual({
-      includedMinutes: 'Zur Leistung fehlt die Dauer je Periode.',
-    })
+  })
+
+  it('positionComplaintsOfAnInclusivePositionTest', () => {
+    expect(positionComplaints(position(SUPPORT_SIX_HOURS))).toEqual({})
+    expect(positionComplaints(position({ ...SUPPORT_SIX_HOURS, quantity: '0:30' }))).toEqual({})
+    expect(
+      positionComplaints(position({ inclusive: true, unitPrice: '', quantity: '1' })),
+    ).toEqual({})
+  })
+
+  it('positionComplaintsOfABrokenInclusivePositionTest', () => {
+    const quantityOf = (quantity: string) =>
+      positionComplaints(position({ ...SUPPORT_SIX_HOURS, quantity })).quantity
+
+    expect(quantityOf('')).toBe('Die Dauer fehlt.')
+    expect(quantityOf('0')).toBe('Mindestens 1 Minute je Periode.')
+    expect(quantityOf('8785')).toBe('Höchstens 8784:00 je Periode.')
+    expect(quantityOf('viel')).toBe('Keine Dauer erkannt. Zum Beispiel 0:30, 1.5 oder 90m.')
     expect(
       positionComplaints(
-        position({ ...SUPPORT_HALF_HOUR, includedProductId: null, includedServiceTerm: '' }),
-      ),
-    ).toEqual({ includedProductId: 'Zur Dauer fehlt die Leistung.' })
-    expect(
-      positionComplaints(
-        position({ includedProductId: null, includedServiceTerm: 'sup', includedMinutes: '' }),
+        position({ ...SUPPORT_SIX_HOURS, includedProductId: null, includedServiceTerm: 'sup' }),
       ),
     ).toEqual({ includedProductId: 'Eine Leistung aus der Liste wählen, oder das Feld leeren.' })
-    expect(positionComplaints(position({ ...SUPPORT_HALF_HOUR, includedMinutes: '0' }))).toEqual({
-      includedMinutes: 'Mindestens 1 Minute je Periode.',
+    // Without a service it is no duration, and «0:30» is no quantity.
+    expect(
+      positionComplaints(position({ inclusive: true, unitPrice: '', quantity: '0:30' })).quantity,
+    ).toBe('Die Menge fehlt oder ist keine Zahl.')
+  })
+
+  it('withInclusiveTest', () => {
+    const inclusive = withInclusive(position({ priceIncludesVat: true }), true)
+
+    expect(inclusive).toMatchObject({
+      inclusive: true,
+      quantity: '1',
+      unitPrice: '',
+      priceIncludesVat: false,
     })
+  })
+
+  /** A slip of the box loses nothing, whichever kind the position was. */
+  it('withInclusiveBringsTheTermsPutAsideBackTest', () => {
+    for (const start of [
+      position({ priceIncludesVat: true }),
+      position(SUPPORT_SIX_HOURS),
+      position(SUPPORT_HALF_HOUR),
+    ]) {
+      const turned = withInclusive(start, !start.inclusive)
+
+      expect(turned.inclusive).toBe(!start.inclusive)
+      expect(withInclusive(turned, start.inclusive, positionTerms(start))).toEqual(start)
+    }
+  })
+
+  it('withInclusiveWithoutTermsHasAPriceToTypeTest', () => {
+    expect(withInclusive(position(SUPPORT_SIX_HOURS), false)).toMatchObject({
+      inclusive: false,
+      unitPrice: '',
+      includedProductId: null,
+      includedServiceTerm: '',
+    })
+  })
+
+  it('withInclusiveTakesTheServiceOfTheCatalogueTest', () => {
+    const service = { productId: 71, productNumber: 'L-03', name: 'Support' }
+
+    expect(withInclusive(position(), true, null, service)).toMatchObject({
+      includedProductId: 71,
+      includedServiceName: 'Support',
+      title: 'Hosting',
+      productNumber: 'L-03',
+    })
+  })
+
+  it('withInclusiveTurnsTimeBesideAPriceIntoTheQuantityTest', () => {
+    expect(withInclusive(position(SUPPORT_HALF_HOUR), true)).toMatchObject({
+      inclusive: true,
+      quantity: '0:30',
+      includedMinutes: '',
+      includedProductId: 71,
+    })
+  })
+
+  it('withIncludedServiceTest', () => {
+    const service = { productId: 71, productNumber: null, name: 'Support' }
+
+    expect(withIncludedService(position({ title: ' ' }), service)).toMatchObject({
+      title: 'Support',
+      productNumber: '',
+      includedProductId: 71,
+      includedServiceTerm: 'Support',
+    })
+  })
+
+  it('withoutIncludedTimeTest', () => {
+    expect(withoutIncludedTime(position(SUPPORT_HALF_HOUR))).toMatchObject({
+      unitPrice: '150.00',
+      includedMinutes: '',
+      includedProductId: null,
+      includedServiceTerm: '',
+    })
+  })
+
+  it('includableServiceTest', () => {
+    const support = {
+      id: 71,
+      productNumber: 'L-03',
+      productType: 'SERVICE',
+      name: 'Support',
+      unit: 'HOUR',
+      active: true,
+    } as Product
+
+    expect(includableService(support)).toEqual({
+      productId: 71,
+      productNumber: 'L-03',
+      name: 'Support',
+    })
+    expect(includableService({ ...support, productNumber: undefined })?.productNumber).toBeNull()
+    expect(includableService({ ...support, unit: 'DAY' })).toBeNull()
+    expect(includableService({ ...support, active: false })).toBeNull()
+    expect(includableService({ ...support, productType: 'GOODS' })).toBeNull()
+  })
+
+  it('contractCurrencyTest', () => {
+    expect(contractCurrency([])).toBe('')
+    expect(
+      contractCurrency([position({ ...SUPPORT_SIX_HOURS, currency: 'CHF' }), position({ currency: 'EUR' })]),
+    ).toBe('EUR')
+    expect(contractCurrency([position({ ...SUPPORT_SIX_HOURS, currency: 'CHF' })])).toBe('CHF')
+  })
+
+  it('positionQuantityTextTest', () => {
+    expect(positionQuantityText(position({ quantity: '2.5' }))).toBe(formatQuantity(2.5))
+    expect(positionQuantityText(position(SUPPORT_SIX_HOURS))).toBe('6:00 Std.')
+    expect(positionQuantityText(position({ ...SUPPORT_SIX_HOURS, quantity: '20m' }))).toBe('0:20 Std.')
+    expect(positionQuantityText(position({ inclusive: true, quantity: '3' }))).toBe(formatQuantity(3))
+  })
+
+  it('positionIncludedTextOfAnInclusivePositionTest', () => {
+    expect(positionIncludedText(position(SUPPORT_SIX_HOURS))).toBe('enthält je Monat 6:00 Support')
+    expect(positionIncludedText(position({ inclusive: true, quantity: '3' }))).toBeNull()
+  })
+
+  it('toPositionFormOfAnInclusivePositionTest', () => {
+    const stored = (minutes: number, quantity: number) =>
+      toPositionForm({
+        ...STORED.positions[0],
+        quantity,
+        unitPrice: 0,
+        amount: 0,
+        inclusive: true,
+        includedTime: { minutes, productId: 71, productNumber: 'L-03', productName: 'Support' },
+      })
+
+    expect(stored(360, 6)).toMatchObject({
+      inclusive: true,
+      quantity: '6',
+      unitPrice: '',
+      includedMinutes: '',
+      includedProductId: 71,
+      includedServiceTerm: 'L-03 · Support',
+    })
+    expect(stored(30, 0.5).quantity).toBe('0.5')
+    expect(stored(20, 0.3333).quantity).toBe('0:20')
+  })
+
+  it('toContractRequestWithAnInclusivePositionTest', () => {
+    const request = toContractRequest(
+      filled({
+        positions: [
+          position({ ...SUPPORT_SIX_HOURS, quantity: '0:20', currency: 'CHF', priceIncludesVat: true }),
+          position({ currency: 'EUR' }),
+          position({ title: 'Domain', inclusive: true, quantity: '1', unitPrice: '15' }),
+        ],
+      }),
+    )
+
+    expect(request.positions[0]).toMatchObject({
+      quantity: 0.3333,
+      unitPrice: 0,
+      currency: 'EUR',
+      priceIncludesVat: false,
+      inclusive: true,
+      includedTime: { minutes: 20, productId: 71 },
+    })
+    expect('inclusive' in request.positions[1]).toBe(false)
+    expect(request.positions[2]).toMatchObject({ quantity: 1, unitPrice: 0, inclusive: true })
+    expect('includedTime' in request.positions[2]).toBe(false)
+  })
+
+  it('agreementChangedByAnInclusivePositionTest', () => {
+    const stored = filled({ positions: [position(SUPPORT_SIX_HOURS)] })
+    const changed = (overrides: Partial<PositionForm>) =>
+      agreementChanged(stored, { ...stored, positions: [{ ...stored.positions[0], ...overrides }] })
+
+    expect(changed({ quantity: '6:00', unitPrice: '15', priceIncludesVat: true })).toBe(false)
+    expect(changed({ quantity: '8' })).toBe(true)
+    expect(changed({ includedProductId: 72 })).toBe(true)
+    expect(changed({ inclusive: false, unitPrice: '15' })).toBe(true)
+  })
+
+  it('withPositionKeepsTheAmountOfTheSameHoursTest', () => {
+    const stored = [{ ...position(SUPPORT_SIX_HOURS), amount: 0 }]
+
+    expect(withPosition(stored, 0, { ...stored[0], quantity: '6:00' })[0].amount).toBe(0)
+    expect(withPosition(stored, 0, { ...stored[0], quantity: '7' })[0].amount).toBeNull()
+    expect(withPosition(stored, 0, { ...stored[0], inclusive: false })[0].amount).toBeNull()
+  })
+
+  /** An inclusive position has no currency of its own: CHF beside EUR prices is no second one. */
+  it('contractComplaintsIgnoresTheCurrencyOfAnInclusivePositionTest', () => {
+    const positions = [
+      position({ currency: 'EUR' }),
+      position({ ...SUPPORT_SIX_HOURS, currency: 'CHF' }),
+    ]
+
+    expect(contractComplaints(filled({ positions })).positions).toBeUndefined()
+    expect(
+      contractComplaints(filled({ positions: [positions[0], position({ currency: 'CHF' })] })).positions,
+    ).toBe('Alle Positionen eines Vertrags lauten auf dieselbe Währung.')
   })
 
   it('toPositionFormWithIncludedTimeTest', () => {

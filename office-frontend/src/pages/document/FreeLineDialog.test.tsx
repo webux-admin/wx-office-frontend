@@ -208,6 +208,26 @@ describe('FreeLineDialog', () => {
     expect(text()).toContain('Leistung ab 01.07.2026')
   })
 
+  /** What a price does to an inclusive position is said before it is typed (backend ADR-0180). */
+  it('freeLineDialogSaysWhatAnInclusivePositionIsTest', async () => {
+    await render({
+      lineNumber: 1,
+      kind: 'ITEM',
+      description: 'Support',
+      quantity: 6,
+      unit: 'PIECE',
+      unitPrice: 0,
+      vatCategory: 'STANDARD',
+      priceIncludesVat: false,
+      lineNet: 0,
+      lineVat: 0,
+      lineGross: 0,
+      inclusive: true,
+    })
+
+    expect(text()).toContain('bei 0.00 ohne Preis gedruckt, mit einem Preis verrechnet')
+  })
+
   it('freeLineDialogWithoutADateOfSupplyTest', async () => {
     await render()
 

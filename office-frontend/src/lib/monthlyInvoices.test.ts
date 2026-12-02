@@ -76,7 +76,7 @@ import {
   subscriptionDraft,
   timeLine,
 } from './monthlyInvoicesTesting'
-import type { TimeBillingRunTarget } from './types'
+import type { SubscriptionSkippedPeriod, TimeBillingRunTarget } from './types'
 
 const ALL_RIGHTS = [
   'SUBSCRIPTION_READ',
@@ -93,6 +93,20 @@ const HEAD: MonthlyInvoiceHead = {
   until: '2026-11-30',
   from: '2025-12-01',
   invoiceDate: '2026-12-01',
+}
+
+/** Monthly hours of a contract with a yearly price: skipped, and nothing is left unbilled. */
+function onlyInclusive(): SubscriptionSkippedPeriod {
+  return {
+    contractId: 5,
+    contractNumber: 'V-00007',
+    positionKey: 'k-2',
+    title: 'Support',
+    periodStart: '2026-11-01',
+    periodEnd: '2026-11-30',
+    reason: 'ONLY_INCLUSIVE',
+    message: 'In diesem Monat ist nur Inklusives zu verrechnen.',
+  }
 }
 
 /** The three customers of the fixtures, merged. */
@@ -479,6 +493,18 @@ describe('customerNotices', () => {
     expect(customerNotices(customer(KELLER), NONE)).toEqual([])
   })
 
+  /** A yearly price and monthly hours: the customer is not listed eleven months a year for that. */
+  it('mergePreviewsWithoutOnlyInclusiveTest', () => {
+    const preview = (contracts: ReturnType<typeof contract>[]) =>
+      mergePreviews({ subscription: { ...SUBSCRIPTION_PREVIEW, contracts, drafts: [] } })
+
+    expect(preview([contract({ lines: [], skipped: [onlyInclusive()], notices: [] })])).toEqual([])
+    expect(
+      preview([contract({ lines: [], skipped: [onlyInclusive()], notices: ['Tage ohne Periode.'] })])[0]
+        .subscription?.skipped,
+    ).toEqual([])
+  })
+
   /** Every part says what it leaves out; a sentence said twice stands once. */
   it('customerNoticesOfWhatIsLeftOutTest', () => {
     const customers = mergePreviews({
@@ -672,6 +698,23 @@ describe('outcomes', () => {
     expect(texts(outcomes.get(`id:${MUSTER}`)?.outcome.failed)).toEqual([
       'Vertrag V-00008: Die Belegart steht nicht zur Verfügung.',
     ])
+  })
+
+  /** A month with only inclusive positions leaves nothing unbilled and is no outcome. */
+  it('subscriptionOutcomesWithoutOnlyInclusiveTest', () => {
+    const outcomes = subscriptionOutcomes(
+      {
+        runId: 1,
+        month: '2026-11',
+        created: [],
+        skipped: [onlyInclusive()],
+        failed: [],
+        notices: [],
+      },
+      month(),
+    )
+
+    expect(outcomes.size).toBe(0)
   })
 
   /** A contract skipped for want of a rate says so, with the currency it waits for. */

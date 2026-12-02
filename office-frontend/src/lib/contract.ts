@@ -16,6 +16,7 @@ import type {
   ContractSlaValueRequest,
   ContractStatus,
   NoticePeriodUnit,
+  Product,
   SlaMetric,
   SlaUnit,
 } from './types'
@@ -457,9 +458,18 @@ export type PositionForm = {
    * changed, because the mask does not work it out again.
    */
   amount: number | null
-  /** The time each period includes, as typed: «0:30», «1.5», «90m»; empty for none. */
+  /**
+   * Whether the position has no price of its own because another one pays for it. With a service,
+   * its quantity is a duration — «6», «1.5», «0:30» — and the time each period includes
+   * (backend ADR-0180).
+   */
+  inclusive: boolean
+  /**
+   * The time a priced position includes, the way it was agreed before inclusive positions:
+   * «0:30», only kept or taken off; empty for none.
+   */
   includedMinutes: string
-  /** The service that time is for, `null` while none is chosen. */
+  /** The service the included time is for, `null` while none is chosen. */
   includedProductId: number | null
   /** Its name as the contract copied it or the lookup gave it, for the list of positions. */
   includedServiceName: string
@@ -492,6 +502,17 @@ export type ContractForm = {
    */
   validFrom: string
 }
+
+/** A position that includes no time. */
+const NO_INCLUDED_TIME = {
+  includedMinutes: '',
+  includedProductId: null,
+  includedServiceName: '',
+  includedServiceTerm: '',
+} as const
+
+/** The unit a service has to be sold in to be included, as the master data spells it. */
+const HOUR_UNIT = 'HOUR'
 
 /** @returns the form of a new contract: nothing chosen yet, no positions */
 export function emptyContractForm(): ContractForm {
@@ -526,11 +547,123 @@ export function emptyPositionForm(currency = ''): PositionForm {
     vatCategory: 'STANDARD',
     interval: 'MONTHLY',
     amount: null,
-    includedMinutes: '',
-    includedProductId: null,
-    includedServiceName: '',
-    includedServiceTerm: '',
+    inclusive: false,
+    ...NO_INCLUDED_TIME,
   }
+}
+
+/** What a position says about quantity, price and included time: it differs with «Inklusivposition». */
+export type PositionTerms = Pick<
+  PositionForm,
+  | 'quantity'
+  | 'unitPrice'
+  | 'priceIncludesVat'
+  | 'includedMinutes'
+  | 'includedProductId'
+  | 'includedServiceName'
+  | 'includedServiceTerm'
+>
+
+/**
+ * @param position the position as the dialog holds it
+ * @returns its terms, to put aside while the other kind is tried
+ */
+export function positionTerms(position: PositionForm): PositionTerms {
+  return {
+    quantity: position.quantity,
+    unitPrice: position.unitPrice,
+    priceIncludesVat: position.priceIncludesVat,
+    includedMinutes: position.includedMinutes,
+    includedProductId: position.includedProductId,
+    includedServiceName: position.includedServiceName,
+    includedServiceTerm: position.includedServiceTerm,
+  }
+}
+
+/**
+ * Turns a position into an inclusive one, or back into one with a price.
+ *
+ * <p>A slip of the box loses nothing: the terms put aside when it was last switched come back.
+ * Without any, an inclusive position has no price, and time agreed beside a price becomes its
+ * quantity; a priced one has no included time and a price still to type.
+ *
+ * @param position the position as the dialog holds it
+ * @param inclusive what it should be
+ * @param aside the terms it had when it was that kind before, `null` for none
+ * @param service the service of the product taken from the catalogue, `null` for none
+ * @returns the changed position
+ */
+export function withInclusive(
+  position: PositionForm,
+  inclusive: boolean,
+  aside: PositionTerms | null = null,
+  service: ContractService | null = null,
+): PositionForm {
+  if (aside !== null) return { ...position, inclusive, ...aside }
+  const turned = { ...position, inclusive, unitPrice: '', priceIncludesVat: false }
+  if (!inclusive) return { ...turned, ...NO_INCLUDED_TIME }
+  const agreed = position.includedMinutes
+  const listed = {
+    ...turned,
+    quantity: agreed === '' ? position.quantity : agreed,
+    includedMinutes: '',
+  }
+  return service !== null && position.includedProductId === null
+    ? withIncludedService(listed, service)
+    : listed
+}
+
+/**
+ * @param position an inclusive position
+ * @param service the service whose time it includes
+ * @returns the position with it; title and number are filled in where they are empty
+ */
+export function withIncludedService(
+  position: PositionForm,
+  service: ContractService,
+): PositionForm {
+  return {
+    ...position,
+    title: position.title.trim() === '' ? service.name : position.title,
+    productNumber:
+      position.productNumber.trim() === '' ? (service.productNumber ?? '') : position.productNumber,
+    includedProductId: service.productId,
+    includedServiceName: service.name,
+    includedServiceTerm: contractServiceLabel(service),
+  }
+}
+
+/**
+ * @param position a priced position that includes time, as agreed before inclusive positions
+ * @returns the position without it
+ */
+export function withoutIncludedTime(position: PositionForm): PositionForm {
+  return { ...position, ...NO_INCLUDED_TIME }
+}
+
+/**
+ * The service a product of the catalogue can include time of: active and sold in hours, the same
+ * rule the backend keeps.
+ *
+ * @param product a product of the catalogue
+ * @returns the service, or `null` for any other product
+ */
+export function includableService(product: Product): ContractService | null {
+  if (product.productType !== 'SERVICE' || product.active === false) return null
+  if (product.unit !== HOUR_UNIT) return null
+  return { productId: product.id, productNumber: product.productNumber ?? null, name: product.name }
+}
+
+/**
+ * The currency a contract is agreed in: the one of the positions with a price. An inclusive
+ * position has none of its own and follows them.
+ *
+ * @param positions the positions of the form
+ * @returns the code, empty while there is no position
+ */
+export function contractCurrency(positions: readonly PositionForm[]): string {
+  const priced = positions.find((position) => !position.inclusive)
+  return (priced ?? positions[0])?.currency ?? ''
 }
 
 /**
@@ -583,11 +716,14 @@ export function agreementChanged(stored: ContractForm, form: ContractForm): bool
  * included time by its minutes and service, not by how it was typed or how the service is named.
  */
 function agreedPart(position: PositionForm): PositionForm {
-  const included = readIncludedMinutes(position.includedMinutes)
+  const minutes = positionMinutes(position)
   return {
     ...position,
     amount: null,
-    includedMinutes: included.state === 'read' ? String(included.minutes) : position.includedMinutes,
+    quantity: position.inclusive && minutes !== null ? `${minutes}m` : position.quantity,
+    unitPrice: position.inclusive ? '' : position.unitPrice,
+    priceIncludesVat: !position.inclusive && position.priceIncludesVat,
+    includedMinutes: minutes === null ? position.includedMinutes : String(minutes),
     includedServiceName: '',
     includedServiceTerm: '',
   }
@@ -658,19 +794,22 @@ export function endingComplaints(contract: Contract, form: EndingForm): FieldErr
  */
 export function toPositionForm(position: ContractPosition): PositionForm {
   const included = position.includedTime ?? null
+  const inclusive = position.inclusive === true
   return {
     positionKey: position.positionKey,
     title: position.title,
     productNumber: position.productNumber ?? '',
     description: position.description ?? '',
-    quantity: String(position.quantity),
-    unitPrice: String(position.unitPrice),
+    quantity:
+      inclusive && included !== null ? hoursInput(included.minutes) : String(position.quantity),
+    unitPrice: inclusive ? '' : String(position.unitPrice),
     currency: position.currency,
     priceIncludesVat: position.priceIncludesVat,
     vatCategory: position.vatCategory,
     interval: position.interval,
     amount: position.amount,
-    includedMinutes: included === null ? '' : formatDurationShort(included.minutes),
+    inclusive,
+    includedMinutes: included === null || inclusive ? '' : formatDurationShort(included.minutes),
     includedProductId: included === null ? null : included.productId,
     includedServiceName: included === null ? '' : included.productName,
     includedServiceTerm:
@@ -721,7 +860,10 @@ function samePosition(left: PositionForm, right: PositionForm): boolean {
     left.title === right.title &&
     left.productNumber === right.productNumber &&
     left.description === right.description &&
-    parseDecimal(left.quantity) === parseDecimal(right.quantity) &&
+    left.inclusive === right.inclusive &&
+    (left.inclusive && left.includedProductId !== null
+      ? positionMinutes(left) === positionMinutes(right)
+      : parseDecimal(left.quantity) === parseDecimal(right.quantity)) &&
     parseDecimal(left.unitPrice) === parseDecimal(right.unitPrice) &&
     left.currency === right.currency &&
     left.priceIncludesVat === right.priceIncludesVat &&
@@ -738,7 +880,34 @@ function minutesOf(input: string): number | null {
   return reading.state === 'read' ? reading.minutes : null
 }
 
-/** What the field «Enthält je Periode» says: nothing, a number of minutes, or why it is none. */
+/**
+ * The minutes each period of a position includes: the quantity of an inclusive one with a
+ * service, the time beside the price of one agreed before. `null` for none.
+ */
+function positionMinutes(position: PositionForm): number | null {
+  if (!position.inclusive) return minutesOf(position.includedMinutes)
+  return position.includedProductId === null ? null : minutesOf(position.quantity)
+}
+
+/** A stored duration the way it is typed most often: «6», «0.5», and «0:20» where that is shorter. */
+function hoursInput(minutes: number): string {
+  return minutes % 15 === 0 ? String(minutes / 60) : formatDurationShort(minutes)
+}
+
+/**
+ * The quantity of a position, for the list of positions.
+ *
+ * @param position the position as the form holds it
+ * @returns «6:00 Std.» for an inclusive position of time, the bare quantity for any other
+ */
+export function positionQuantityText(position: PositionForm): string {
+  const minutes = position.inclusive ? positionMinutes(position) : null
+  return minutes === null
+    ? formatQuantity(parseDecimal(position.quantity))
+    : `${formatDurationShort(minutes)} Std.`
+}
+
+/** What a field for included time says: nothing, a number of minutes, or why it is none. */
 export type IncludedMinutesReading =
   | { state: 'empty' }
   | { state: 'read'; minutes: number }
@@ -810,7 +979,7 @@ export function includedTimeText(
  *          whose time cannot be read
  */
 export function positionIncludedText(position: PositionForm): string | null {
-  const minutes = minutesOf(position.includedMinutes)
+  const minutes = positionMinutes(position)
   if (minutes === null || position.includedProductId === null || position.interval === '') {
     return null
   }
@@ -886,7 +1055,10 @@ function positionsComplaint(positions: readonly PositionForm[]): string | null {
   if (positions.length > CONTRACT_MAX_POSITIONS) {
     return `Ein Vertrag hat höchstens ${CONTRACT_MAX_POSITIONS} Positionen.`
   }
-  const currencies = new Set(positions.map((position) => position.currency))
+  // An inclusive position has no currency of its own; it goes out in the one of the others.
+  const currencies = new Set(
+    positions.filter((position) => !position.inclusive).map((position) => position.currency),
+  )
   if (currencies.size > 1) {
     return 'Alle Positionen eines Vertrags lauten auf dieselbe Währung.'
   }
@@ -912,38 +1084,40 @@ export function positionComplaints(position: PositionForm): FieldErrors {
   if (position.description.trim().length > POSITION_DESCRIPTION_MAX_LENGTH) {
     errors.description = `Höchstens ${POSITION_DESCRIPTION_MAX_LENGTH} Zeichen.`
   }
-  const quantity = decimalComplaint(position.quantity, 'Die Menge')
+  const quantity = quantityComplaint(position)
   if (quantity !== null) errors.quantity = quantity
-  else if ((parseDecimal(position.quantity) ?? 0) <= 0) {
-    errors.quantity = 'Die Menge muss grösser als null sein.'
-  }
-  const price = decimalComplaint(position.unitPrice, 'Der Einzelpreis')
-  if (price !== null) errors.unitPrice = price
-  else if ((parseDecimal(position.unitPrice) ?? 0) < 0) {
-    errors.unitPrice = 'Ein Rabatt wird als tieferer Preis vereinbart, nicht negativ.'
+  if (!position.inclusive) {
+    const price = decimalComplaint(position.unitPrice, 'Der Einzelpreis')
+    if (price !== null) errors.unitPrice = price
+    else if ((parseDecimal(position.unitPrice) ?? 0) < 0) {
+      errors.unitPrice = 'Ein Rabatt wird als tieferer Preis vereinbart, nicht negativ.'
+    }
   }
   if (!/^[A-Z]{3}$/.test(position.currency)) errors.currency = 'Eine Währung wählen.'
   if (position.vatCategory === '') errors.vatCategory = 'Eine MwSt-Kategorie wählen.'
   if (position.interval === '') errors.interval = 'Ein Intervall wählen.'
-  Object.assign(errors, includedComplaints(position))
+  if (
+    position.inclusive &&
+    position.includedProductId === null &&
+    position.includedServiceTerm.trim() !== ''
+  ) {
+    errors.includedProductId = 'Eine Leistung aus der Liste wählen, oder das Feld leeren.'
+  }
   return errors
 }
 
-/** The time a position includes: both or neither, and minutes that can be read. */
-function includedComplaints(position: PositionForm): FieldErrors {
-  const reading = readIncludedMinutes(position.includedMinutes)
-  if (reading.state === 'refused') return { includedMinutes: reading.message }
-  const chosen = position.includedProductId !== null
-  if (reading.state === 'empty' && chosen) {
-    return { includedMinutes: 'Zur Leistung fehlt die Dauer je Periode.' }
+/** A quantity above zero; a duration of at least a minute where it is the time a period includes. */
+function quantityComplaint(position: PositionForm): string | null {
+  if (position.inclusive && position.includedProductId !== null) {
+    const reading = readIncludedMinutes(position.quantity)
+    if (reading.state === 'empty') return 'Die Dauer fehlt.'
+    return reading.state === 'refused' ? reading.message : null
   }
-  if (reading.state === 'read' && !chosen) {
-    return { includedProductId: 'Zur Dauer fehlt die Leistung.' }
-  }
-  if (reading.state === 'empty' && position.includedServiceTerm.trim() !== '') {
-    return { includedProductId: 'Eine Leistung aus der Liste wählen, oder das Feld leeren.' }
-  }
-  return {}
+  const complaint = decimalComplaint(position.quantity, 'Die Menge')
+  if (complaint !== null) return complaint
+  return (parseDecimal(position.quantity) ?? 0) <= 0
+    ? 'Die Menge muss grösser als null sein.'
+    : null
 }
 
 /** Whether a typed number can be read and fits the decimals given. */
@@ -1055,26 +1229,31 @@ export function toContractRequest(
     noticePeriodAmount: amount === '' ? null : Number(amount),
     noticePeriodUnit: form.noticePeriodUnit === '' ? null : form.noticePeriodUnit,
     note: note === '' ? null : note,
-    positions: form.positions.map(toPositionRequest),
+    positions: form.positions.map((position) =>
+      toPositionRequest(position, contractCurrency(form.positions)),
+    ),
     slaValues: form.slaValues.map(toSlaValueRequest),
     lockVersion,
     validFrom: form.validFrom === '' ? null : form.validFrom,
   }
 }
 
-function toPositionRequest(position: PositionForm): ContractPositionRequest {
+/** @param currency the currency of the contract, which an inclusive position follows */
+function toPositionRequest(position: PositionForm, currency: string): ContractPositionRequest {
   const productNumber = position.productNumber.trim()
   const description = position.description.trim()
-  const included = minutesOf(position.includedMinutes)
+  const included = positionMinutes(position)
+  const { inclusive } = position
   return {
     positionKey: position.positionKey === '' ? null : position.positionKey,
     title: position.title.trim(),
     productNumber: productNumber === '' ? null : productNumber,
     description: description === '' ? null : description,
-    quantity: parseDecimal(position.quantity) ?? 0,
-    unitPrice: parseDecimal(position.unitPrice) ?? 0,
-    currency: position.currency,
-    priceIncludesVat: position.priceIncludesVat,
+    quantity:
+      inclusive && included !== null ? hoursOf(included) : (parseDecimal(position.quantity) ?? 0),
+    unitPrice: inclusive ? 0 : (parseDecimal(position.unitPrice) ?? 0),
+    currency: inclusive ? currency : position.currency,
+    priceIncludesVat: !inclusive && position.priceIncludesVat,
     vatCategory: position.vatCategory,
     // Already free of complaints, so the interval is one of the three.
     interval: position.interval === '' ? 'MONTHLY' : position.interval,
@@ -1082,7 +1261,13 @@ function toPositionRequest(position: PositionForm): ContractPositionRequest {
     ...(included === null || position.includedProductId === null
       ? {}
       : { includedTime: { minutes: included, productId: position.includedProductId } }),
+    ...(inclusive ? { inclusive: true as const } : {}),
   }
+}
+
+/** Minutes as the hours a quantity holds, four decimals: 20 minutes are 0.3333. */
+function hoursOf(minutes: number): number {
+  return Math.round((minutes / 60) * 10_000) / 10_000
 }
 
 function toSlaValueRequest(value: SlaValueForm): ContractSlaValueRequest {

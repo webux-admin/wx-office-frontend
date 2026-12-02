@@ -207,7 +207,12 @@ export function FreeLineDialog({
           inputMode="decimal"
           numeric
           invalid={shown.unitPrice !== undefined}
-          hint={shown.unitPrice}
+          hint={
+            shown.unitPrice ??
+            (line?.inclusive === true
+              ? 'Inklusivposition: bei 0.00 ohne Preis gedruckt, mit einem Preis verrechnet.'
+              : undefined)
+          }
         />
 
         <div className="grid gap-4 sm:col-span-2 sm:grid-cols-2">

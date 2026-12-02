@@ -15,14 +15,20 @@ import {
   POSITION_DESCRIPTION_MAX_LENGTH,
   POSITION_PRODUCT_NUMBER_MAX_LENGTH,
   POSITION_TITLE_MAX_LENGTH,
-  contractServiceLabel,
   contractServicesUrl,
   contractsKey,
   emptyPositionForm,
+  includableService,
   isBillingInterval,
   positionComplaints,
+  positionIncludedText,
+  positionTerms,
   resolvedPriceUrl,
+  withInclusive,
+  withIncludedService,
+  withoutIncludedTime,
   type PositionForm,
+  type PositionTerms,
 } from '../../lib/contract'
 import { parseDecimal } from '../../lib/format'
 import type { ContractService, Product, ResolvedPrice } from '../../lib/types'
@@ -36,9 +42,13 @@ import { useVatText } from '../document/productInfo'
  *
  * <p>Nothing is sent from here: the position goes into the form of the contract and is saved
  * with it. A product taken from the catalogue only fills the fields — what is stored are the
- * values, and every one of them stays free to change (backend ADR-0144). «Enthält je Periode»
- * is the one exception: a duration and a service in hours, the service named by id, and the
- * time tracking bills only what goes beyond it (backend ADR-0176).
+ * values, and every one of them stays free to change (backend ADR-0144).
+ *
+ * <p>An «Inklusivposition» has no price: the invoice lists it, the other positions pay for it.
+ * The one exception to values only is its service in hours, named by id: the quantity is then the
+ * time each period includes, and the time tracking bills only what goes beyond it. A service taken
+ * from the catalogue is that service without choosing it a second time (backend ADR-0176,
+ * ADR-0180). Time beside a price was agreed before; it is shown and can only be taken off.
  */
 export function PositionDialog({
   tenantId,
@@ -67,6 +77,11 @@ export function PositionDialog({
   mayReadProducts: boolean
 }) {
   const [form, setForm] = useState(() => position ?? emptyPositionForm(currency))
+  // The service of the product taken from the catalogue, for when the position turns inclusive.
+  const [takenService, setTakenService] = useState<ContractService | null>(null)
+  // What the position said before «Inklusivposition» was switched, so a slip of the box loses
+  // nothing. Of one product only: another one brings terms of its own.
+  const [aside, setAside] = useState<PositionTerms | null>(null)
   const [wasOpen, setWasOpen] = useState(open)
   const { errors, check, reset } = useFieldErrors(() => positionComplaints(form), null)
 
@@ -75,6 +90,8 @@ export function PositionDialog({
     setWasOpen(open)
     if (open) {
       setForm(position ?? emptyPositionForm(currency))
+      setTakenService(null)
+      setAside(null)
       reset()
     }
   }
@@ -85,6 +102,25 @@ export function PositionDialog({
   const submit = () => {
     if (check()) onSubmit(form)
   }
+
+  const takeProduct = (product: Product) => {
+    const service = includableService(product)
+    setTakenService(service)
+    setAside(null)
+    setForm((current) => {
+      const taken = {
+        ...current,
+        title: product.name,
+        productNumber: product.productNumber ?? '',
+        vatCategory: product.vatCategory ?? 'STANDARD',
+      }
+      if (!current.inclusive) return taken
+      return service === null ? withoutIncludedTime(taken) : withIncludedService(taken, service)
+    })
+  }
+
+  const countsTime = form.inclusive && form.includedProductId !== null
+  const timeBesideThePrice = form.inclusive ? null : positionIncludedText(form)
 
   return (
     <Dialog
@@ -109,9 +145,21 @@ export function PositionDialog({
             partnerId={partnerId}
             dateOfSupply={dateOfSupply}
             quantity={parseDecimal(form.quantity) ?? 1}
-            onTake={(taken) => setForm((current) => ({ ...current, ...taken }))}
+            priced={!form.inclusive}
+            onTake={takeProduct}
+            onPrice={(price) => setForm((current) => ({ ...current, ...price }))}
           />
         )}
+
+        <CheckboxField
+          label="Inklusivposition"
+          hint="Ohne eigenen Preis: die Rechnung führt sie ohne Preis auf, bezahlt ist sie mit den anderen Positionen."
+          checked={form.inclusive}
+          onChange={(event) => {
+            setAside(positionTerms(form))
+            setForm(withInclusive(form, event.target.checked, aside, takenService))
+          }}
+        />
 
         <TextField
           label="Bezeichnung"
@@ -157,35 +205,62 @@ export function PositionDialog({
         />
         <div className="grid gap-4 sm:grid-cols-3">
           <TextField
-            label="Menge"
+            label={countsTime ? 'Dauer' : 'Menge'}
             value={form.quantity}
             onChange={(event) => set('quantity', event.target.value)}
             inputMode="decimal"
             numeric
             required
             error={errors.quantity}
-            tooltip="Je Intervall."
+            tooltip={countsTime ? 'Stunden je Intervall: 6, 1.5 oder 0:30.' : 'Je Intervall.'}
           />
-          <TextField
-            label="Einzelpreis"
-            value={form.unitPrice}
-            onChange={(event) => set('unitPrice', event.target.value)}
-            inputMode="decimal"
-            numeric
-            required
-            error={errors.unitPrice}
-            tooltip="0.00 ist eine Gratisleistung. Ein Rabatt ist ein tieferer Preis, kein negativer."
-          />
-          <MasterDataSelect
-            label="Währung"
-            tenantId={tenantId}
-            list="currencies"
-            value={form.currency}
-            onChange={(code) => set('currency', code)}
-            required
-            error={errors.currency}
-            tooltip="Alle Positionen eines Vertrags lauten auf dieselbe Währung. Ein Preis aus dem Katalog lautet auf die Währung des Mandanten."
-          />
+          {form.inclusive && (
+            <div className="sm:col-span-2">
+              <IncludedServiceField
+                tenantId={tenantId}
+                term={form.includedServiceTerm}
+                chosen={form.includedProductId !== null}
+                onTerm={(term) =>
+                  setForm((current) => ({
+                    ...current,
+                    includedServiceTerm: term,
+                    includedProductId: null,
+                    includedServiceName: '',
+                  }))
+                }
+                onChoose={(service) =>
+                  setForm((current) => withIncludedService(current, service))
+                }
+                error={errors.includedProductId}
+              />
+            </div>
+          )}
+          {!form.inclusive && (
+            <TextField
+              label="Einzelpreis"
+              value={form.unitPrice}
+              onChange={(event) => set('unitPrice', event.target.value)}
+              inputMode="decimal"
+              numeric
+              required
+              error={errors.unitPrice}
+              tooltip="0.00 ist eine Gratisleistung. Ein Rabatt ist ein tieferer Preis, kein negativer."
+            />
+          )}
+          {/* Stays mounted on an inclusive position: it picks the currency of the tenant, and the
+              position goes out in the one of the contract. */}
+          <div className={form.inclusive && errors.currency === undefined ? 'hidden' : undefined}>
+            <MasterDataSelect
+              label="Währung"
+              tenantId={tenantId}
+              list="currencies"
+              value={form.currency}
+              onChange={(code) => set('currency', code)}
+              required
+              error={errors.currency}
+              tooltip="Alle Positionen eines Vertrags lauten auf dieselbe Währung. Ein Preis aus dem Katalog lautet auf die Währung des Mandanten."
+            />
+          </div>
         </div>
         <div className="grid items-end gap-4 sm:grid-cols-2">
           <CatalogueSelect
@@ -198,56 +273,34 @@ export function PositionDialog({
             error={errors.vatCategory}
             tooltip="Den Satz bestimmt die Rechnung, nach dem Leistungsdatum."
           />
-          <CheckboxField
-            label="Preis inkl. MWST"
-            checked={form.priceIncludesVat}
-            onChange={(event) => set('priceIncludesVat', event.target.checked)}
-          />
-        </div>
-        <div className="grid gap-4 sm:grid-cols-3">
-          <TextField
-            label="Enthält je Periode"
-            value={form.includedMinutes}
-            onChange={(event) => set('includedMinutes', event.target.value)}
-            inputMode="decimal"
-            numeric
-            placeholder="0:30"
-            error={errors.includedMinutes}
-            tooltip="Zeit einer Leistung, die der Preis jeder Periode enthält, zum Beispiel 0:30 Support im Monat. Was die Zeiterfassung darüber hinaus erfasst, wird verrechnet; was übrig bleibt, verfällt."
-          />
-          <div className="sm:col-span-2">
-            <IncludedServiceField
-              tenantId={tenantId}
-              term={form.includedServiceTerm}
-              chosen={form.includedProductId !== null}
-              onTerm={(term) =>
-                setForm((current) => ({
-                  ...current,
-                  includedServiceTerm: term,
-                  includedProductId: null,
-                  includedServiceName: '',
-                }))
-              }
-              onChoose={(service) =>
-                setForm((current) => ({
-                  ...current,
-                  includedServiceTerm: contractServiceLabel(service),
-                  includedProductId: service.productId,
-                  includedServiceName: service.name,
-                }))
-              }
-              error={errors.includedProductId}
+          {!form.inclusive && (
+            <CheckboxField
+              label="Preis inkl. MWST"
+              checked={form.priceIncludesVat}
+              onChange={(event) => set('priceIncludesVat', event.target.checked)}
             />
-          </div>
+          )}
         </div>
+        {timeBesideThePrice !== null && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line-subtle px-4 py-3">
+            <p className="text-small text-text-secondary">
+              Diese Position {timeBesideThePrice}. Neu ist enthaltene Zeit eine eigene
+              Inklusivposition; diese hier bleibt, bis sie entfernt wird.
+            </p>
+            <Button variant="secondary" onClick={() => setForm(withoutIncludedTime)}>
+              Enthaltene Zeit entfernen
+            </Button>
+          </div>
+        )}
       </div>
     </Dialog>
   )
 }
 
 /**
- * The service the included time is for: a search over the active services in hours, from the
- * lookup of the contract module, so no product right is needed (backend ADR-0176).
+ * The service an inclusive position includes time of: a search over the active services in hours,
+ * from the lookup of the contract module, so no product right is needed (backend ADR-0176).
+ * Empty, the position is only listed.
  */
 function IncludedServiceField({
   tenantId,
@@ -287,7 +340,7 @@ function IncludedServiceField({
       listLabel="Leistungen"
       emptyText="Es gibt keine aktive Leistung in Stunden. Enthalten sein kann nur Zeit einer Leistung in Stunden."
       failureText="Die Leistungen konnten nicht gelesen werden."
-      tooltip="Nur Leistungen in Stunden: die Zeit über das Enthaltene hinaus wird zum Preis der Leistung verrechnet."
+      tooltip="Erfasste Zeit dieser Leistung ist bis zur Dauer je Intervall inklusive; was darüber hinausgeht, wird zum Preis der Leistung verrechnet, was übrig bleibt, verfällt. Leer: die Position wird nur aufgeführt."
       error={error}
     />
   )
@@ -295,7 +348,7 @@ function IncludedServiceField({
 
 /**
  * The catalogue as a source of suggestions: taking a product fills name, number, VAT category
- * and the price this customer pays, and nothing else.
+ * and the price this customer pays, and nothing else. A position without a price asks for none.
  *
  * <p>The price is the one the product module resolves for the customer — customer price,
  * price group, base price — on the first day of the contract. Without a customer there is no
@@ -306,13 +359,18 @@ function CatalogueChoice({
   partnerId,
   dateOfSupply,
   quantity,
+  priced,
   onTake,
+  onPrice,
 }: {
   tenantId: number
   partnerId: string
   dateOfSupply: string
   quantity: number
-  onTake: (taken: Partial<PositionForm>) => void
+  /** Whether the position has a price, so the one of the customer is asked for. */
+  priced: boolean
+  onTake: (product: Product) => void
+  onPrice: (price: Pick<PositionForm, 'unitPrice' | 'priceIncludesVat'>) => void
 }) {
   const location = useLocation()
   const [term, setTerm] = useState('')
@@ -336,16 +394,13 @@ function CatalogueChoice({
     setTerm(product.productNumber ? `${product.productNumber} · ${product.name}` : product.name)
     setTaken(true)
     setPriceMissing(false)
-    onTake({
-      title: product.name,
-      productNumber: product.productNumber ?? '',
-      vatCategory: product.vatCategory ?? 'STANDARD',
-    })
+    onTake(product)
+    if (!priced) return
     try {
       const price = await api.get<ResolvedPrice>(
         resolvedPriceUrl(tenantId, Number(partnerId), product.id, quantity, dateOfSupply),
       )
-      onTake({ unitPrice: String(price.price), priceIncludesVat: price.includesVat })
+      onPrice({ unitPrice: String(price.price), priceIncludesVat: price.includesVat })
     } catch {
       setPriceMissing(true)
     }
@@ -365,7 +420,7 @@ function CatalogueChoice({
         vatOf={vatOf}
         back={{ origin: { from: location.pathname, label: 'Vertrag' } }}
       />
-      {priceMissing && (
+      {priced && priceMissing && (
         <p role="status" className="text-small text-warning">
           Für diesen Kunden ist kein Preis hinterlegt. Den Einzelpreis bitte selbst eintragen.
         </p>

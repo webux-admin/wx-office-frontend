@@ -1767,6 +1767,11 @@ export type DocumentLine = {
    * the backend from the same place the paper takes them from. Empty on any other line.
    */
   sectionPrint?: SectionPrintRow[]
+  /**
+   * Whether the position is printed without price, VAT rate and amount, because another one pays
+   * for it (backend ADR-0180).
+   */
+  inclusive?: boolean
 }
 
 /**
@@ -5402,6 +5407,11 @@ export type ContractPosition = {
   amount: number
   /** The time each period includes; absent for none. */
   includedTime?: ContractIncludedTime | null
+  /**
+   * Whether the position has no price of its own because another one pays for it; with a service
+   * its quantity in hours is the time each period includes (backend ADR-0180).
+   */
+  inclusive?: boolean
 }
 
 /**
@@ -5515,6 +5525,8 @@ export type ContractPositionRequest = {
   interval: BillingInterval
   /** The time each period includes; left out for none. */
   includedTime?: ContractIncludedTimeRequest
+  /** Sent only for a position without a price of its own (backend ADR-0180). */
+  inclusive?: true
 }
 
 /** What the contract form sends, for a `POST` as well as for a `PUT` (`ContractRequest`). */
@@ -5595,6 +5607,8 @@ export type SubscriptionSkipReason =
   | 'SPLIT_NOT_POSSIBLE'
   /** Collecting, no collecting draft in the currency of the contract, and no rate to write one. */
   | 'NEEDS_EXCHANGE_RATE'
+  /** Only positions without a price are due: no invoice over 0.00 is written (backend ADR-0180). */
+  | 'ONLY_INCLUSIVE'
 
 /**
  * One line of the draft a position becomes (`PlannedPartDto`): the whole period when the rate
@@ -5631,6 +5645,10 @@ export type SubscriptionPlannedLine = {
   amount: number
   /** The lines it becomes on the draft, in order: more than one when the rate changes. */
   parts: SubscriptionPlannedPart[]
+  /** Whether the draft lists it without a price, because another position pays for it. */
+  inclusive?: boolean
+  /** The unit the quantity counts in, `HOUR` for inclusive time; absent for the default unit. */
+  unitCode?: string | null
 }
 
 /** A period the run leaves unbilled, with the sentence saying why (`SkippedPeriodDto`). */

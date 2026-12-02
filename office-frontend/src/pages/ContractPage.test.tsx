@@ -187,6 +187,8 @@ let root: Root
 let written: { url: string; method: string; body: Record<string, unknown> }[]
 /** Every read the mask sent, by address. */
 let read: string[]
+/** What the catalogue offers; Hosting Basic unless a test says otherwise. */
+let product: Product
 /** What the next write answers, a stored contract unless a test says otherwise. */
 let answer: () => Promise<Response>
 
@@ -201,6 +203,7 @@ function json(body: unknown, status = 200) {
 
 function stubFetch() {
   stored = STORED
+  product = HOSTING
   written = []
   read = []
   answer = () => json({ ...STORED, id: 6, contractNumber: 'V-00006' }, 201)
@@ -236,7 +239,7 @@ function stubFetch() {
       return json({ productId: 7, partnerId: 11, price: 89.5, origin: 'PARTNER', includesVat: true })
     }
     if (url.includes('/products?')) {
-      return json({ content: [HOSTING], totalElements: 1, totalPages: 1, number: 0, size: 20 })
+      return json({ content: [product], totalElements: 1, totalPages: 1, number: 0, size: 20 })
     }
     if (url.includes('/vat-rates')) return json({ STANDARD: 8.1, REDUCED: 2.6 })
     return json([])
@@ -373,6 +376,22 @@ async function pick(label: string, term: string, name: string, scope: ParentNode
   await settle()
 }
 
+/** Switches a checkbox by its label. */
+async function tick(label: string, scope: ParentNode = container) {
+  const box = control(label, scope)
+  await act(async () => {
+    box.click()
+  })
+  await settle()
+}
+
+/** What the fields in this part of the page are called. */
+function labels(scope: ParentNode): string[] {
+  return [...scope.querySelectorAll('label')].map(
+    (entry) => entry.textContent?.replace('*', '').trim() ?? '',
+  )
+}
+
 async function fillHead() {
   await type('Bezeichnung', 'Hosting und Support')
   await pick('Kunde', 'huber', 'Bäckerei Huber AG')
@@ -431,19 +450,22 @@ describe('ContractPage', () => {
     expect(text()).toContain('Liste')
   })
 
-  /** «Enthält je Periode»: a duration and a service in hours, sent as minutes and id (backend ADR-0176). */
-  it('contractPageAddsIncludedTimeToAPositionTest', async () => {
+  /** Six hours of Support without a price: the service fills the fields, the hours are sent as minutes. */
+  it('contractPageAddsAnInclusivePositionTest', async () => {
     answer = () => json(STORED)
     await render('/vertraege/5')
 
     await press('Position hinzufügen')
-    await type('Bezeichnung', 'SLA Basic', dialog())
-    await type('Einzelpreis', '150.00', dialog())
-    await type('Enthält je Periode', '0:30', dialog())
+    await tick('Inklusivposition', dialog())
     await pick('Leistung', 'sup', 'Support', dialog())
+    await type('Dauer', '6', dialog())
+    expect(labels(dialog())).not.toContain('Einzelpreis')
+    expect(labels(dialog())).not.toContain('Preis inkl. MWST')
     await press('Hinzufügen')
 
-    expect(text()).toContain('enthält je Monat 0:30 Support')
+    expect(text()).toContain('6:00 Std.')
+    expect(text()).toContain('inklusive')
+    expect(text()).toContain('enthält je Monat 6:00 Support')
     expect(read.some((url) => url.startsWith('/api/tenants/1/contracts/services'))).toBe(true)
 
     await press('Speichern')
@@ -452,32 +474,168 @@ describe('ContractPage', () => {
     expect((written[0].body.positions as unknown[]).slice(3)).toEqual([
       {
         positionKey: null,
-        title: 'SLA Basic',
-        productNumber: null,
+        title: 'Support',
+        productNumber: 'L-03',
         description: null,
-        quantity: 1,
-        unitPrice: 150,
+        quantity: 6,
+        unitPrice: 0,
         currency: 'CHF',
         priceIncludesVat: false,
         vatCategory: 'STANDARD',
         interval: 'MONTHLY',
-        includedTime: { minutes: 30, productId: 71 },
+        includedTime: { minutes: 360, productId: 71 },
+        inclusive: true,
       },
     ])
   })
 
-  /** A duration without a service is not taken into the list. */
-  it('contractPageRefusesIncludedTimeWithoutAServiceTest', async () => {
+  /** Without a service the position is only listed: a quantity, no included time. */
+  it('contractPageAddsAnInclusivePositionWithoutAServiceTest', async () => {
+    answer = () => json(STORED)
     await render('/vertraege/5')
 
     await press('Position hinzufügen')
-    await type('Bezeichnung', 'SLA Basic', dialog())
-    await type('Einzelpreis', '150.00', dialog())
-    await type('Enthält je Periode', '0:30', dialog())
+    await tick('Inklusivposition', dialog())
+    await type('Bezeichnung', 'Domain', dialog())
     await press('Hinzufügen')
+    await press('Speichern')
 
-    expect(text()).toContain('Zur Dauer fehlt die Leistung.')
+    const [added] = (written[0].body.positions as Record<string, unknown>[]).slice(3)
+    expect(added).toMatchObject({ title: 'Domain', quantity: 1, unitPrice: 0, inclusive: true })
+    expect('includedTime' in added).toBe(false)
+  })
+
+  /** A service that was only typed and a duration that cannot be read keep the dialog open. */
+  it('contractPageRefusesABrokenInclusivePositionTest', async () => {
+    await render('/vertraege/5')
+
+    await press('Position hinzufügen')
+    await tick('Inklusivposition', dialog())
+    await type('Bezeichnung', 'Support', dialog())
+    await type('Leistung', 'xyz', dialog())
+    await press('Hinzufügen')
+    expect(text()).toContain('Eine Leistung aus der Liste wählen, oder das Feld leeren.')
+
+    await pick('Leistung', 'sup', 'Support', dialog())
+    await type('Dauer', 'viel', dialog())
+    await press('Hinzufügen')
+    expect(text()).toContain('Keine Dauer erkannt.')
     expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+  })
+
+  /** A service in hours taken from the catalogue is the service: nothing is chosen twice. */
+  it('contractPageTakesTheServiceOfAnInclusivePositionFromTheCatalogueTest', async () => {
+    product = { ...HOSTING, id: 71, productNumber: 'L-03', name: 'Support', unit: 'HOUR', active: true }
+    await render('/vertraege/neu', ['CONTRACT_READ', 'CONTRACT_WRITE', 'PRODUCT_READ'])
+
+    await fillHead()
+    await press('Position hinzufügen')
+    await tick('Inklusivposition', dialog())
+    await pick('Produkt', 'sup', 'Support', dialog())
+
+    expect((control('Leistung', dialog()) as HTMLInputElement).value).toBe('L-03 · Support')
+    expect((control('Bezeichnung', dialog()) as HTMLInputElement).value).toBe('Support')
+    expect(read.some((url) => url.includes('/price'))).toBe(false)
+
+    await type('Dauer', '1.5', dialog())
+    await press('Hinzufügen')
+    await press('Speichern')
+
+    expect((written[0].body.positions as unknown[])[0]).toMatchObject({
+      quantity: 1.5,
+      currency: 'CHF',
+      inclusive: true,
+      includedTime: { minutes: 90, productId: 71 },
+    })
+  })
+
+  /** Ticked after the product was taken, the box still knows its service; unticked, the price is back. */
+  it('contractPageTurnsATakenProductInclusiveTest', async () => {
+    product = { ...HOSTING, unit: 'HOUR', active: true }
+    await render('/vertraege/neu', ['CONTRACT_READ', 'CONTRACT_WRITE', 'PRODUCT_READ'])
+
+    await fillHead()
+    await press('Position hinzufügen')
+    await pick('Produkt', 'hosting', 'Hosting Basic', dialog())
+    await tick('Inklusivposition', dialog())
+    expect((control('Leistung', dialog()) as HTMLInputElement).value).toBe('P-100 · Hosting Basic')
+
+    await tick('Inklusivposition', dialog())
+    expect((control('Einzelpreis', dialog()) as HTMLInputElement).value).toBe('89.5')
+  })
+
+  /** Unticked and ticked again, a stored inclusive position still counts its hours. */
+  it('contractPageKeepsTheHoursThroughASlipOfTheBoxTest', async () => {
+    answer = () => json(STORED)
+    stored = {
+      ...STORED,
+      positions: [
+        STORED.positions[0],
+        {
+          ...STORED.positions[1],
+          quantity: 6,
+          unitPrice: 0,
+          amount: 0,
+          inclusive: true,
+          includedTime: { minutes: 360, productId: 71, productNumber: 'L-03', productName: 'Support' },
+        },
+      ],
+    }
+    await render('/vertraege/5')
+
+    await pressIcon('Support bearbeiten')
+    await tick('Inklusivposition', dialog())
+    expect((control('Einzelpreis', dialog()) as HTMLInputElement).value).toBe('')
+    await tick('Inklusivposition', dialog())
+    expect((control('Dauer', dialog()) as HTMLInputElement).value).toBe('6')
+    await type('Dauer', '8', dialog())
+    await press('Übernehmen')
+    await press('Speichern')
+
+    expect((written[0].body.positions as unknown[])[1]).toMatchObject({
+      quantity: 8,
+      inclusive: true,
+      includedTime: { minutes: 480, productId: 71 },
+    })
+  })
+
+  /** Another product taken meanwhile brings no price of the first one back. */
+  it('contractPageForgetsThePriceOfAnotherProductTest', async () => {
+    await render('/vertraege/neu', ['CONTRACT_READ', 'CONTRACT_WRITE', 'PRODUCT_READ'])
+
+    await fillHead()
+    await press('Position hinzufügen')
+    await pick('Produkt', 'hosting', 'Hosting Basic', dialog())
+    await tick('Inklusivposition', dialog())
+    product = { ...HOSTING, id: 8, name: 'Domain' }
+    await pick('Produkt', 'domain', 'Domain', dialog())
+    await tick('Inklusivposition', dialog())
+
+    expect((control('Einzelpreis', dialog()) as HTMLInputElement).value).toBe('')
+  })
+
+  /** Time agreed beside a price stays as it is, and can only be taken off. */
+  it('contractPageTakesTimeBesideAPriceOffTest', async () => {
+    answer = () => json(STORED)
+    stored = {
+      ...STORED,
+      positions: [
+        {
+          ...STORED.positions[0],
+          includedTime: { minutes: 30, productId: 71, productNumber: 'L-03', productName: 'Support' },
+        },
+      ],
+    }
+    await render('/vertraege/5')
+
+    await pressIcon('Hosting bearbeiten')
+    expect(text()).toContain('Diese Position enthält je Monat 0:30 Support.')
+    await press('Enthaltene Zeit entfernen')
+    expect(text()).not.toContain('Diese Position enthält')
+    await press('Übernehmen')
+    await press('Speichern')
+
+    expect('includedTime' in (written[0].body.positions as object[])[0]).toBe(false)
   })
 
   /** An active contract with included time shows where its running period stands, as text. */

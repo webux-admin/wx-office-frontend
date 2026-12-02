@@ -428,12 +428,13 @@ export function mergePreviews(previews: MonthlyPreviews): MonthlyCustomer[] {
   }
 
   for (const contract of previews.subscription?.contracts ?? []) {
-    if (contract.lines.length === 0 && contract.skipped.length === 0 && contract.notices.length === 0) {
+    const skipped = worthReading(contract.skipped)
+    if (contract.lines.length === 0 && skipped.length === 0 && contract.notices.length === 0) {
       continue
     }
     const share = subscriptionShareOf(customerOf(contract.partnerId, contract.customerName))
     if (contract.lines.length > 0) share.contracts.push(contract)
-    share.skipped.push(...contract.skipped)
+    share.skipped.push(...skipped)
     share.notices.push(...contract.notices.map((notice) => `${contract.contractNumber}: ${notice}`))
   }
   for (const draft of previews.subscription?.drafts ?? []) {
@@ -463,6 +464,18 @@ export function mergePreviews(previews: MonthlyPreviews): MonthlyCustomer[] {
       customerName: customer.customerName || `Kunde ${customer.partnerId}`,
     }))
     .sort((left, right) => left.customerName.localeCompare(right.customerName, 'de-CH'))
+}
+
+/**
+ * The skipped periods somebody should know about. A month with only inclusive positions leaves
+ * nothing unbilled, and the hours count all the same: a customer with a yearly price would stand
+ * on the list eleven months a year for no reason (backend ADR-0180). The subscription run names
+ * them on its own screen.
+ */
+function worthReading(
+  skipped: readonly SubscriptionSkippedPeriod[],
+): SubscriptionSkippedPeriod[] {
+  return skipped.filter((period) => period.reason !== 'ONLY_INCLUSIVE')
 }
 
 function subscriptionShareOf(customer: MonthlyCustomer): SubscriptionShare {
@@ -1248,7 +1261,7 @@ export function subscriptionOutcomes(
       newDraft: created.newDraft,
     })
   }
-  for (const period of result.skipped) {
+  for (const period of worthReading(result.skipped)) {
     const owner = ownerOf(period.contractId, period.contractNumber)
     const part = partFor(outcomes, owner.partnerId, owner.name)
     part.skipped.push({

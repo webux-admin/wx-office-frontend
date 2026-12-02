@@ -371,7 +371,8 @@ function LineTable({ preview }: { preview: TimeBillingPreview }) {
       width: 'w-column-md',
       render: (line) => (
         <span className="grid justify-items-end gap-1">
-          <span>{formatAmount(line.unitPrice)}</span>
+          {/* Time a contract includes stands on the draft without price, rate and amount. */}
+          {line.includedIn == null && <span>{formatAmount(line.unitPrice)}</span>}
           <Badge tone="neutral">{rateOriginText(line)}</Badge>
         </span>
       ),
@@ -386,14 +387,15 @@ function LineTable({ preview }: { preview: TimeBillingPreview }) {
             align: 'right',
             hideBelow: 'sm',
             width: 'w-column-xs',
-            render: (line: TimeBillingLine) => (
-              <span className="grid justify-items-end">
-                <span>{formatPercent(line.vatRate)}</span>
-                {line.priceIncludesVat && (
-                  <span className="text-small text-text-tertiary">inkl.</span>
-                )}
-              </span>
-            ),
+            render: (line: TimeBillingLine) =>
+              line.includedIn == null ? (
+                <span className="grid justify-items-end">
+                  <span>{formatPercent(line.vatRate)}</span>
+                  {line.priceIncludesVat && (
+                    <span className="text-small text-text-tertiary">inkl.</span>
+                  )}
+                </span>
+              ) : null,
           } satisfies Column<TimeBillingLine>,
         ]
       : []),
@@ -402,7 +404,12 @@ function LineTable({ preview }: { preview: TimeBillingPreview }) {
       header: `Betrag ${preview.currency}`,
       align: 'right',
       width: 'w-column-md',
-      render: (line) => <span className="font-medium">{formatAmount(line.amount)}</span>,
+      render: (line) =>
+        line.includedIn == null ? (
+          <span className="font-medium">{formatAmount(line.amount)}</span>
+        ) : (
+          <span className="text-text-tertiary">inklusive</span>
+        ),
     },
   ]
 

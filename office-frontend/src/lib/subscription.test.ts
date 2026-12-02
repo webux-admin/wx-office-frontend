@@ -9,6 +9,7 @@ import {
   currentMonth,
   draftCountText,
   draftLineCount,
+  inclusiveQuantityText,
   isCompleteMonth,
   isSplitLine,
   missingRunText,
@@ -19,6 +20,7 @@ import {
   subscriptionRunsUrl,
   totalsText,
 } from './subscription'
+import { formatQuantity } from './format'
 import type {
   SubscriptionContractPlan,
   SubscriptionPlannedLine,
@@ -171,12 +173,21 @@ describe('subscription', () => {
 
   /** A rate change no longer skips a period; it splits it (backend ADR-0150). */
   it('skipReasonLabelsCoverTheCatalogueTest', () => {
-    // The eight of the subscription run and, collecting, a contract waiting for a rate
+    // The nine of the subscription run and, collecting, a contract waiting for a rate
     // (backend ADR-0178).
-    expect(Object.keys(SKIP_REASON_LABELS)).toHaveLength(9)
+    expect(Object.keys(SKIP_REASON_LABELS)).toHaveLength(10)
+    expect(SKIP_REASON_LABELS.ONLY_INCLUSIVE).toBe('Nur Inklusives fällig')
     expect(SKIP_REASON_LABELS.NEEDS_EXCHANGE_RATE).toBe('Kurs fehlt')
     expect(SKIP_REASON_LABELS.SPLIT_NOT_POSSIBLE).toBe('Teilung nicht möglich')
     expect(Object.keys(SKIP_REASON_LABELS)).not.toContain('VAT_RATE_CHANGES')
+  })
+
+  it('inclusiveQuantityTextTest', () => {
+    const line = { quantity: 6, unitCode: 'HOUR', inclusive: true } as SubscriptionPlannedLine
+
+    expect(inclusiveQuantityText(line)).toBe('6:00 Std.')
+    expect(inclusiveQuantityText({ ...line, quantity: 0.3333 })).toBe('0:20 Std.')
+    expect(inclusiveQuantityText({ ...line, unitCode: null })).toBe(formatQuantity(6))
   })
 
   it('isSplitLineTest', () => {

@@ -545,6 +545,43 @@ describe('SubscriptionRunPage', () => {
     expect(parts?.textContent).toContain('898.36')
   })
 
+  /** A position without a price of its own: quantity and «inklusive», no price and no VAT. */
+  it('subscriptionRunPageShowsAnInclusivePositionTest', async () => {
+    const [plan] = preview.contracts
+    preview = {
+      ...preview,
+      contracts: [
+        {
+          ...plan,
+          lines: [
+            {
+              ...plan.lines[0],
+              title: 'Support',
+              quantity: 6,
+              unitPrice: 0,
+              amount: 0,
+              inclusive: true,
+              unitCode: 'HOUR',
+              parts: [{ ...plan.lines[0].parts[0], amount: 0 }],
+            },
+          ],
+        },
+        ...preview.contracts.slice(1),
+      ],
+    }
+    await render()
+    await click(container.querySelector('[aria-label="Zeile aufklappen"]') ?? undefined)
+
+    const entry = [...container.querySelectorAll('li')].find((item) =>
+      item.textContent?.includes('Support'),
+    )
+    expect(entry?.textContent).toContain('6:00 Std.')
+    expect(entry?.textContent).toContain('inklusive')
+    expect(entry?.textContent).not.toContain('×')
+    expect(entry?.textContent).not.toContain('0.00')
+    expect(entry?.textContent).not.toContain('MWST')
+  })
+
   /** An unsplit line names its one rate; no list of parts stands under it. */
   it('subscriptionRunPageShowsTheRateOfAnUnsplitLineTest', async () => {
     await render()

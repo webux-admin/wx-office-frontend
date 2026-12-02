@@ -541,6 +541,50 @@ describe('LinesTable', () => {
     expect(lastColumnOf(foot.rows[0])).toBe(6)
   })
 
+  /** As on the paper: «inklusive» over price, rate and amount, and no 0.00 (backend ADR-0180). */
+  it('linesTableShowsAnInclusivePositionWithoutAPriceTest', async () => {
+    const hours = line({
+      lineNumber: 2,
+      description: 'Support',
+      quantity: 6,
+      unit: 'PIECE',
+      unitPrice: 0,
+      vatRate: 8.1,
+      inclusive: true,
+    })
+
+    await draw(order([LINES[0], hours]))
+
+    const row = [...container.querySelectorAll('tr')].find((entry) =>
+      entry.textContent?.includes('Support'),
+    )
+    expect(row?.textContent).toContain('inklusive')
+    expect(row?.textContent).not.toContain('0.00')
+    expect(row?.textContent).not.toContain('8.1')
+    expect(row?.querySelector('td[colspan="3"]')?.textContent).toBe('inklusive')
+  })
+
+  /** A free position that is not inclusive still says its 0.00. */
+  it('linesTableShowsTheZeroOfAFreePositionTest', async () => {
+    await draw(
+      order([line({ lineNumber: 1, description: 'Muster', quantity: 1, unit: 'PIECE', unitPrice: 0, vatRate: 8.1 })]),
+    )
+
+    expect(text()).toContain('0.00')
+    expect(text()).not.toContain('inklusive')
+  })
+
+  it('linesTableKeepsTheColumnsOfAnInclusivePositionWithADiscountTest', async () => {
+    await draw(
+      order([
+        { ...LINES[0], discountPercent: 5 },
+        line({ lineNumber: 2, description: 'Support', quantity: 6, unit: 'PIECE', unitPrice: 0, vatRate: 8.1, inclusive: true }),
+      ]),
+    )
+
+    expect(container.querySelector('td[colspan="4"]')?.textContent).toBe('inklusive')
+  })
+
   /** The point of it: an empty column is a question the reader has to answer themselves. */
   it('linesTableHidesTheDiscountColumnWithoutADiscountTest', async () => {
     await draw(order(LINES))

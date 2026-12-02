@@ -642,16 +642,29 @@ function LineCells({
           )}
         </td>
       )}
-      <td className={NUMBER_CELL}>{formatAmount(line.unitPrice)}</td>
-      {showsDiscount && (
-        <td className={NUMBER_CELL}>
-          <Discount line={line} currency={currency} />
+      {line.inclusive === true ? (
+        // As the paper has it: no price, rate and amount, because another position pays for it
+        // (backend ADR-0180). One cell over the columns, so no empty cell reads as a fault.
+        <td
+          className={`${NUMBER_CELL} text-text-tertiary`}
+          colSpan={showsDiscount ? 4 : 3}
+        >
+          inklusive
         </td>
+      ) : (
+        <>
+          <td className={NUMBER_CELL}>{formatAmount(line.unitPrice)}</td>
+          {showsDiscount && (
+            <td className={NUMBER_CELL}>
+              <Discount line={line} currency={currency} />
+            </td>
+          )}
+          <td className={NUMBER_CELL}>
+            {line.vatRate === undefined ? '-' : formatPercent(line.vatRate)}
+          </td>
+          <td className={NUMBER_CELL}>{formatAmount(line.lineNet)}</td>
+        </>
       )}
-      <td className={NUMBER_CELL}>
-        {line.vatRate === undefined ? '-' : formatPercent(line.vatRate)}
-      </td>
-      <td className={NUMBER_CELL}>{formatAmount(line.lineNet)}</td>
     </>
   )
 }

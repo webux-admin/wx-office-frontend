@@ -1,5 +1,6 @@
 import { api } from './api'
-import { formatAmount, formatDate } from './format'
+import { formatDurationShort } from './duration'
+import { formatAmount, formatDate, formatQuantity } from './format'
 import type {
   SubscriptionAcknowledgementBody,
   SubscriptionAcknowledgementReason,
@@ -48,6 +49,7 @@ export const SKIP_REASON_LABELS: Record<SubscriptionSkipReason, string> = {
   NO_VAT_RATE: 'Kein MwSt-Satz',
   SPLIT_NOT_POSSIBLE: 'Teilung nicht möglich',
   NEEDS_EXCHANGE_RATE: 'Kurs fehlt',
+  ONLY_INCLUSIVE: 'Nur Inklusives fällig',
 }
 
 /**
@@ -56,6 +58,18 @@ export const SKIP_REASON_LABELS: Record<SubscriptionSkipReason, string> = {
  */
 export function isSplitLine(line: SubscriptionPlannedLine): boolean {
   return line.parts.length > 1
+}
+
+/**
+ * The quantity of an inclusive position, as the draft will list it.
+ *
+ * @param line a position due for one period
+ * @returns «6:00 Std.» for time, the bare quantity for anything else
+ */
+export function inclusiveQuantityText(line: SubscriptionPlannedLine): string {
+  return line.unitCode === 'HOUR'
+    ? `${formatDurationShort(Math.round(line.quantity * 60))} Std.`
+    : formatQuantity(line.quantity)
 }
 
 /**

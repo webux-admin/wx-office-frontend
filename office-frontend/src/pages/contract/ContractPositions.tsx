@@ -8,12 +8,14 @@ import { RowOrderButtons } from '../../components/RowOrderButtons'
 import {
   BILLING_INTERVAL_LABELS,
   BILLING_INTERVAL_PER,
+  contractCurrency,
   movePosition,
   positionIncludedText,
+  positionQuantityText,
   withPosition,
   type PositionForm,
 } from '../../lib/contract'
-import { formatAmount, formatQuantity, parseDecimal } from '../../lib/format'
+import { formatAmount, parseDecimal } from '../../lib/format'
 import type { ContractTotal } from '../../lib/types'
 import { PositionDialog } from './PositionDialog'
 
@@ -49,7 +51,7 @@ export function ContractPositions({
 }) {
   // The position of the one being changed, or 'new' while one is added.
   const [editing, setEditing] = useState<number | 'new' | null>(null)
-  const currency = positions[0]?.currency ?? ''
+  const currency = contractCurrency(positions)
 
   const store = (position: PositionForm) => {
     onChange(withPosition(positions, editing === 'new' ? null : editing, position))
@@ -120,17 +122,21 @@ export function ContractPositions({
                       </span>
                     )}
                   </td>
-                  <td className="px-3 py-2 text-right font-mono tabular-nums">
-                    {formatQuantity(parseDecimal(position.quantity))}
+                  <td className="px-3 py-2 text-right font-mono whitespace-nowrap tabular-nums">
+                    {positionQuantityText(position)}
                   </td>
                   <td className="px-3 py-2 text-right font-mono tabular-nums">
-                    {formatAmount(parseDecimal(position.unitPrice))}
+                    {position.inclusive ? (
+                      <span className="font-sans text-text-tertiary">inklusive</span>
+                    ) : (
+                      formatAmount(parseDecimal(position.unitPrice))
+                    )}
                   </td>
                   <td className="hidden px-3 py-2 text-text-secondary sm:table-cell">
                     {position.interval === '' ? '-' : BILLING_INTERVAL_LABELS[position.interval]}
                   </td>
                   <td className="px-3 py-2 text-right font-mono tabular-nums">
-                    {position.amount === null ? (
+                    {position.inclusive ? null : position.amount === null ? (
                       <span
                         className="text-text-tertiary"
                         title="Wird beim Speichern berechnet."
@@ -176,7 +182,7 @@ export function ContractPositions({
         </div>
       )}
 
-      {positions.length > 0 && (
+      {positions.length > 0 && totals?.length !== 0 && (
         <div className="border-t border-line-subtle px-5 py-3 text-small text-text-secondary">
           {totals === null ? (
             'Die Summen stehen nach dem Speichern.'

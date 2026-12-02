@@ -36,6 +36,7 @@ import {
   fetchMissingRunMonths,
   fetchOpenBilledChangeNotices,
   fetchSubscriptionPreview,
+  inclusiveQuantityText,
   isCompleteMonth,
   isSplitLine,
   missingRunText,
@@ -460,15 +461,24 @@ function PlannedLines({
                 <span className="tabular-nums">
                   {formatDate(line.periodStart)} – {formatDate(line.periodEnd)}
                 </span>
-                <span className="tabular-nums">
-                  {formatQuantity(line.quantity)} × {formatAmount(line.unitPrice)}
-                </span>
-                {vatLiable && <span>{line.priceIncludesVat ? 'inkl. MWST' : 'zzgl. MWST'}</span>}
-                {vatLiable && !split && rate != null && (
-                  <span className="tabular-nums">{formatPercent(rate)}</span>
+                {line.inclusive === true ? (
+                  <>
+                    <span className="tabular-nums">{inclusiveQuantityText(line)}</span>
+                    <Badge tone="neutral">inklusive</Badge>
+                  </>
+                ) : (
+                  <>
+                    <span className="tabular-nums">
+                      {formatQuantity(line.quantity)} × {formatAmount(line.unitPrice)}
+                    </span>
+                    {vatLiable && <span>{line.priceIncludesVat ? 'inkl. MWST' : 'zzgl. MWST'}</span>}
+                    {vatLiable && !split && rate != null && (
+                      <span className="tabular-nums">{formatPercent(rate)}</span>
+                    )}
+                    {split && <Badge tone="muted">Geteilt nach Satz</Badge>}
+                    <span className="ml-auto tabular-nums">{formatAmount(line.amount)}</span>
+                  </>
                 )}
-                {split && <Badge tone="muted">Geteilt nach Satz</Badge>}
-                <span className="ml-auto tabular-nums">{formatAmount(line.amount)}</span>
               </span>
               {split && <PlannedParts parts={line.parts} vatLiable={vatLiable} />}
             </li>

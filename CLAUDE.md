@@ -70,10 +70,16 @@ Stand der Module (in dieser Reihenfolge gebaut):
   im eigenen Panel «Service-Level» mit Dialog: Kennzahl aus dem festen Katalog, nur die Einheiten,
   die sie erlaubt, Zielwert im Bereich der Einheit und ein Text; überall nur als Satz, keine Ampel,
   in der Liste die ersten zwei als Text; eine Änderung am aktiven Vertrag fragt nach «Änderung gilt
-  ab» (ADR-0074, Backend ADR-0146). Eine Position kann **Zeit enthalten**: im Dialog «Enthält je
-  Periode» mit einer Dauer (`readIncludedMinutes`, auch über 24 Stunden) und «Leistung» als Suche über
-  `/contracts/services` (nur aktive Leistungen in Stunden, unter `CONTRACT_READ`); die Liste sagt
-  «enthält je Monat 0:30 Support». Ein abgeschlossener Vertrag zeigt bei eingeschalteter
+  ab» (ADR-0074, Backend ADR-0146). Eine Position kann **inklusive** sein: das
+  Häkchen «Inklusivposition» im Dialog nimmt Preis, «inkl. MWST» und Währung weg (die Währung folgt den
+  Positionen mit Preis, `contractCurrency`) und zeigt «Leistung» als Suche über `/contracts/services`
+  (nur aktive Leistungen in Stunden, unter `CONTRACT_READ`). Mit einer Leistung ist die Menge die
+  «Dauer», die jede Periode enthält (`readIncludedMinutes`: 6, 1.5, 0:30, auch über 24 Stunden); eine
+  Leistung in Stunden aus dem Katalog **ist** diese Leistung (`includableService`), ohne Leistung ist die
+  Position nur aufgeführt. Die Liste sagt «6:00 Std.», «inklusive» und «enthält je Monat 6:00 Support».
+  Zeit **am Preis** von früher zeigt der Dialog als Satz mit «Enthaltene Zeit entfernen». Die
+  Belegtabelle zeigt eine Inklusivposition wie das Papier, «inklusive» statt Preis, Satz und Betrag, und
+  «Monatsrechnungen» führt `ONLY_INCLUSIVE` nicht auf (Backend ADR-0180). Ein abgeschlossener Vertrag zeigt bei eingeschalteter
   Zeiterfassung das Panel «Enthaltene Zeit» mit der laufenden Periode als Satz, wie
   `/time-tracking/included-time` sie liefert — verbraucht und noch nicht abgerechnet, ohne Ampel;
   die offene Zeit schickt das Backend nur mit `TIME_READ` oder `TIME_WRITE`, ohne sie endet der Satz

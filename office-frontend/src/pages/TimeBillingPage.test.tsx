@@ -446,6 +446,10 @@ describe('TimeBillingPage', () => {
     expect(lineRows()[0]).toContain('Im Vertrag V-00007 enthalten')
     expect(lineRows()[0]).toContain('0.50 Std.')
     expect(lineRows()[0]).toContain('Im Vertrag V-00007')
+    // As on the draft: no price, rate and amount (backend ADR-0180).
+    expect(lineRows()[0]).toContain('inklusive')
+    expect(lineRows()[0]).not.toContain('0.00')
+    expect(lineRows()[0]).not.toContain('8.1')
   })
 
   /** Without a contract the preview says nothing about included time. */
