@@ -2972,17 +2972,27 @@ export type WriteOffRunResult = {
 /** Whether a customer gets one reminder per invoice or one letter for all of them. */
 export type DunningGrouping = 'PER_INVOICE' | 'PER_PARTNER'
 
-/** How a dunning fee reaches the books. Stored now, evaluated from issue 8/9. */
-export type FeeBooking = 'SEPARATE_INVOICE' | 'ON_DUNNING_ONLY'
-
 /**
  * How a dunning fee is treated for VAT.
  *
- * <p>The application does not decide the question, it carries the answer: whether a fee is
- * taxable consideration or damages under MWSTG Art. 18 Abs. 2 is disputed, and the tenant
- * follows its Treuhänder (backend ADR-0093).
+ * <p>`FOLLOWS_INVOICE` is the default and the practice of the ESTV: the fee is part of the
+ * consideration and taxed at the rates of the chased invoice (MWST-Info 04, Ziff. 3.8.2.3).
+ * `NON_CONSIDERATION` writes the fee invoice without VAT, for a tenant whose Treuhänder
+ * confirmed it in writing (backend ADR-0183).
  */
-export type FeeVatMode = 'FOLLOWS_INVOICE' | 'FIXED_RATE' | 'NON_CONSIDERATION'
+export type FeeVatMode = 'FOLLOWS_INVOICE' | 'NON_CONSIDERATION'
+
+/**
+ * A kind of document the fee invoice may be written on: every kind for invoices but the
+ * default one, which would mix the fees into the ordinary revenue.
+ */
+export type FeeDocumentType = {
+  id: number
+  code: string
+  name: string
+  /** A switched-off kind is listed only so a choice stored before still reads with its name. */
+  active: boolean
+}
 
 /** How a tenant runs its dunning. */
 export type DunningSettings = {
@@ -2991,9 +3001,7 @@ export type DunningSettings = {
   minimumOpenAmount: number
   showPaymentPart: boolean
   grouping: DunningGrouping
-  feeBooking: FeeBooking
   feeVatMode: FeeVatMode
-  feeVatCategory?: string
   /**
    * Revenue account of the fee, as a number out of the chart of accounts.
    *
@@ -3001,7 +3009,10 @@ export type DunningSettings = {
    * with a format check without ever reading the chart (backend ADR-0127).
    */
   feeRevenueAccountNo?: string
+  /** The kind the fee invoice is written on. Created as «Mahngebühr» (MG) on first use. */
   feeDocumentTypeId?: number
+  /** What the kind may be changed to. */
+  feeDocumentTypes: FeeDocumentType[]
   /** Hangs the PDFs of the chased invoices onto a mailed reminder. Off by default. */
   attachInvoiceCopies: boolean
   /** Blind copy of every sent reminder. Empty means none. */
@@ -3010,6 +3021,12 @@ export type DunningSettings = {
   activeLevelCount: number
   /** Whether the settings say enough for a fee to be charged at all. */
   feeBookable: boolean
+  /**
+   * Whether the bookkeeping would refuse the fee because its chart lacks the account — and
+   * with the fee invoice the whole reminder. Only ever true while the tenant keeps its books
+   * here.
+   */
+  feeAccountMissing: boolean
   /** Whether reminders of this tenant could go out by mail at all. */
   mailReady: boolean
   /** Why not, absent while mail works. A greyed control without a sentence is a riddle. */
@@ -3249,7 +3266,13 @@ export type DunningNotice = {
   levelName?: string
   /** The printed title, frozen as it went out. */
   levelTitle: string
+  /** The fee of the level, in the accounting currency; 0 without one. */
   feeAmount: number
+  /** The invoice the fee was charged on, issued with the reminder. Absent without a fee. */
+  feeInvoiceDocumentId?: number
+  feeInvoiceNumber?: string
+  /** Currency of the fee invoice: the accounting currency of the tenant. */
+  feeCurrency?: string
   totalOpenAmount: number
   channel: DunningChannel
   /** Set once it was taken back. A withdrawn reminder is never deleted. */

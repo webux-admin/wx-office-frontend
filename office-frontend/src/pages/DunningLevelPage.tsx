@@ -5,7 +5,7 @@ import { Badge } from '../components/Badge'
 import { Button } from '../components/Button'
 import { DataTable, type Column } from '../components/DataTable'
 import { Dialog } from '../components/Dialog'
-import { EmptyState, ErrorNotice } from '../components/Notice'
+import { EmptyState, ErrorNotice, WarningNotice } from '../components/Notice'
 import { PageHeader } from '../components/PageHeader'
 import { Panel } from '../components/Panel'
 import { TextField } from '../components/TextField'
@@ -13,12 +13,15 @@ import { useAuth } from '../auth/useAuth'
 import { RequireTenant } from '../layout/RequireTenant'
 import {
   DUNNING_RIGHTS,
+  FEE_AGREEMENT_NOTE,
+  FEE_HIGH_HINT,
   activeLevelCount,
   addDunningLevel,
   deleteDunningLevel,
   dunningLevelsKey,
   dunningSettingsKey,
   escalationProblem,
+  feeLooksHigh,
   fetchDunningLevels,
   isHighestLevel,
   setDunningLevelActive,
@@ -119,6 +122,8 @@ function Levels({ tenantId }: { tenantId: number }) {
 
   const rows = levels.data ?? []
   const problem = escalationProblem(rows)
+  // The fee as typed, read once for both sentences under the field.
+  const fee = Number(form.feeAmount.replace(',', '.'))
 
   const openNew = () => {
     save.reset()
@@ -365,21 +370,16 @@ function Levels({ tenantId }: { tenantId: number }) {
           </div>
 
           <TextField
-            label="Mahngebühr"
+            label="Mahngebühr, Betrag inkl. MWST"
             value={form.feeAmount}
             onChange={(event) => setForm({ ...form, feeAmount: event.target.value })}
             inputMode="decimal"
             numeric
+            tooltip="In Buchführungswährung. Mit der Mahnung entsteht eine eigene Gebührenrechnung über diesen Betrag; hat die gemahnte Rechnung mehrere Steuersätze, wird er anteilig aufgeteilt."
           />
 
-          {Number(form.feeAmount.replace(',', '.')) > 0 && (
-            <p className="text-small text-text-secondary">
-              Eine Mahngebühr ist nur geschuldet, wenn sie vertraglich vereinbart ist — im
-              Vertrag, in der Offerte oder in einbezogenen AGB. Ob sie mehrwertsteuerpflichtig
-              ist, klärt Ihr Treuhänder. Sie wirkt erst, wenn die Gebührenlogik ausgeliefert
-              ist.
-            </p>
-          )}
+          {fee > 0 && <p className="text-small text-text-secondary">{FEE_AGREEMENT_NOTE}</p>}
+          {feeLooksHigh(fee) && <WarningNotice>{FEE_HIGH_HINT}</WarningNotice>}
 
           {save.error !== null && <ErrorNotice error={save.error} />}
         </div>

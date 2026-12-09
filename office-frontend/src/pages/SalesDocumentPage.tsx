@@ -6,7 +6,7 @@ import { Badge } from '../components/Badge'
 import { Button } from '../components/Button'
 import { SplitButton } from '../components/SplitButton'
 import { Dialog } from '../components/Dialog'
-import { ErrorNotice, LoadingBlock } from '../components/Notice'
+import { ErrorNotice, LoadingBlock, WarningNotice } from '../components/Notice'
 import { FormMask } from '../components/FormMask'
 import { Tabs } from '../components/Tabs'
 import { TextField } from '../components/TextField'
@@ -23,7 +23,13 @@ import {
   stockIssueNotice,
   stockReversalLabel,
 } from '../lib/inventory'
-import { dunningLevelLabel, fetchDunningStates } from '../lib/dunning'
+import {
+  dunningLevelLabel,
+  dunningNoticesKey,
+  feeInvoicesToCheck,
+  fetchDunningNotices,
+  fetchDunningStates,
+} from '../lib/dunning'
 import { OPEN_ITEM_RIGHTS } from '../lib/openItem'
 import { openByLineId, openByLineNumber } from '../lib/openQuantity'
 import { runsModule } from '../lib/modules'
@@ -490,6 +496,16 @@ function DocumentMask({
     queryFn: () => api.get<StockReversalLine[]>(`${base}/stock-reversal`),
     enabled: reopening && booksStock(document.stockEffect),
   })
+
+  // The reminders over this invoice, read only while the reversal dialog is open. A fee
+  // invoice one of them charged stays standing after the reversal, and nothing decides for the
+  // user whether the fee is still owed (backend ADR-0183).
+  const dunned = useQuery({
+    queryKey: dunningNoticesKey(tenantId, document.id),
+    queryFn: () => fetchDunningNotices(tenantId, document.id),
+    enabled: cancelling && kind.receivable && can('DUNNING_READ'),
+  })
+  const feesToCheck = cancelling ? feeInvoicesToCheck(dunned.data ?? []) : []
 
   // Takes the document back to a draft. It keeps its number and is issued under the same one
   // again, so nothing is lost and no gap is torn (ADR-0046).
@@ -1266,6 +1282,18 @@ function DocumentMask({
           <p className="mb-4 text-body text-text-secondary">
             {reservationReturnNotice(document.stockEffect)}
           </p>
+        )}
+        {feesToCheck.length > 0 && (
+          <div className="mb-4">
+            <WarningNotice>
+              <strong>Gebührenrechnung prüfen.</strong> Der Storno lässt{' '}
+              {feesToCheck
+                .map((notice) => `${notice.feeInvoiceNumber} (Mahnung ${notice.noticeNumber})`)
+                .join(', ')}{' '}
+              stehen. Ob die Gebühr geschuldet bleibt, entscheiden Sie: wer die Mahnung
+              zurückzieht, storniert die Gebührenrechnung mit.
+            </WarningNotice>
+          </div>
         )}
         <TextField
           label="Grund"

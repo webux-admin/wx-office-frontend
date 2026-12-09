@@ -18,6 +18,7 @@ import {
 import { showFile } from '../lib/files'
 import { formatAmount, formatDate } from '../lib/format'
 import type { DunningNotice } from '../lib/types'
+import { DunningFeeInvoiceLink } from './dunning/DunningFeeInvoiceLink'
 import { DunningRunDialog } from './dunning/DunningRunDialog'
 
 /**
@@ -107,6 +108,7 @@ function Notices({ tenantId }: { tenantId: number }) {
                     <th className="py-2 pr-4 font-medium">Zahlbar bis</th>
                     <th className="py-2 pr-4 text-right font-medium">Rg.</th>
                     <th className="py-2 pr-4 text-right font-medium">Gemahnt</th>
+                    <th className="py-2 pr-4 font-medium">Gebühr</th>
                     <th className="py-2 pr-4" />
                   </tr>
                 </thead>
@@ -135,6 +137,9 @@ function Notices({ tenantId }: { tenantId: number }) {
                       <td className="py-2 pr-4 text-right font-medium tabular-nums">
                         {formatAmount(notice.totalOpenAmount)}{' '}
                         <span className="text-text-tertiary">{notice.currency}</span>
+                      </td>
+                      <td className="py-2 pr-4">
+                        <DunningFeeInvoiceLink notice={notice} />
                       </td>
                       <td className="py-2 pr-4 text-right whitespace-nowrap">
                         {isWithdrawn(notice) && (

@@ -76,16 +76,23 @@ const STORED: DunningSettings = {
   minimumOpenAmount: 0,
   showPaymentPart: true,
   grouping: 'PER_INVOICE',
-  feeBooking: 'SEPARATE_INVOICE',
   feeVatMode: 'FOLLOWS_INVOICE',
   feeRevenueAccountNo: '3200',
+  feeDocumentTypeId: 41,
+  feeDocumentTypes: [
+    { id: 44, code: 'GB', name: 'Gebühren', active: false },
+    { id: 41, code: 'MG', name: 'Mahngebühr', active: true },
+  ],
   attachInvoiceCopies: false,
   activeLevelCount: 4,
-  feeBookable: false,
+  feeBookable: true,
+  feeAccountMissing: false,
   mailReady: true,
 }
 
 const ACCOUNT = 'Ertragskonto der Gebühr'
+const KIND = 'Belegart der Gebührenrechnung'
+const VAT = 'MwSt-Behandlung'
 
 let container: HTMLDivElement
 let root: Root
@@ -214,6 +221,21 @@ async function search(label: string, term: string) {
   })
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 260))
+  })
+  await settle()
+}
+
+/** Picks an option of a native select the way a person would, so React sees the change. */
+async function select(label: string, value: string) {
+  const field = control(label)
+  expect(field?.tagName).toBe('SELECT')
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(
+      window.HTMLSelectElement.prototype,
+      'value',
+    )?.set
+    setter?.call(field, value)
+    field?.dispatchEvent(new Event('change', { bubbles: true }))
   })
   await settle()
 }
@@ -350,5 +372,125 @@ describe('DunningSettingsPage', () => {
     await save()
 
     expect(written[0].body.feeRevenueAccountNo).toBe('3000.10')
+  })
+
+  /**
+   * The kind travels with every save. The server keeps the stored one for a body without it,
+   * but the mask says what it shows; and «Verbuchung» is gone with the fee invoice that every
+   * fee now gets (backend ADR-0183).
+   */
+  it('saveDunningSettingsSendsTheStoredKindTest', async () => {
+    await render()
+    await openRegister('Gebühr')
+
+    await save()
+
+    expect(written[0].body.feeDocumentTypeId).toBe(41)
+    expect(written[0].body).not.toHaveProperty('feeBooking')
+    expect(written[0].body).not.toHaveProperty('feeVatCategory')
+    expect(control('Verbuchung')).toBeUndefined()
+  })
+
+  /** The kinds come from the settings answer: the dunning clerk needs no right on the kinds. */
+  it('dunningSettingsOffersTheKindsTest', async () => {
+    await render()
+    await openRegister('Gebühr')
+
+    const field = control(KIND) as HTMLSelectElement
+    expect([...field.options].map((option) => option.textContent)).toEqual([
+      'Gebühren (GB) — deaktiviert',
+      'Mahngebühr (MG)',
+    ])
+    expect(field.value).toBe('41')
+    expect(read.some((url) => url.includes('/document-types'))).toBe(false)
+  })
+
+  it('saveDunningSettingsSendsTheChosenKindTest', async () => {
+    await render()
+    await openRegister('Gebühr')
+
+    await select(KIND, '44')
+    await save()
+
+    expect(written[0].body.feeDocumentTypeId).toBe(44)
+  })
+
+  /** A tenant without a kind sends none, and the server keeps whatever it has. */
+  it('saveDunningSettingsWithoutAKindTest', async () => {
+    settings = { ...STORED, feeDocumentTypeId: undefined, feeDocumentTypes: [] }
+    await render()
+    await openRegister('Gebühr')
+
+    await save()
+
+    expect(written[0].body.feeDocumentTypeId).toBeNull()
+    expect(container.textContent).toContain('– keine Belegart –')
+  })
+
+  /** A switched-off kind refuses every fee invoice, and with it every reminder with a fee. */
+  it('dunningSettingsWarnsOfASwitchedOffKindTest', async () => {
+    settings = { ...STORED, feeDocumentTypeId: 44 }
+    await render()
+    await openRegister('Gebühr')
+
+    expect(container.textContent).toContain('Die Belegart Gebühren ist deaktiviert')
+  })
+
+  it('dunningSettingsWithAnActiveKindTest', async () => {
+    await render()
+    await openRegister('Gebühr')
+
+    expect(container.textContent).not.toContain('ist deaktiviert')
+  })
+
+  /** «Nicht-Entgelt» is not the practice of the ESTV, and the software fills no Ziffer 910. */
+  it('dunningSettingsWarnsOfNonConsiderationTest', async () => {
+    await render()
+    await openRegister('Gebühr')
+    expect(container.textContent).not.toContain('Ziffer 910')
+
+    await select(VAT, 'NON_CONSIDERATION')
+
+    expect(container.textContent).toContain('MWST-Info 04, Ziff. 3.8.2.3')
+    expect(container.textContent).toContain('Ziffer 910')
+  })
+
+  /** Only two answers: «fester Satz» declared too little on an invoice at another rate. */
+  it('dunningSettingsOffersTwoVatModesTest', async () => {
+    await render()
+    await openRegister('Gebühr')
+
+    const field = control(VAT) as HTMLSelectElement
+    expect([...field.options].map((option) => option.value)).toEqual([
+      'FOLLOWS_INVOICE',
+      'NON_CONSIDERATION',
+    ])
+  })
+
+  /** The bookkeeping would refuse the fee invoice, and with it the reminder. */
+  it('dunningSettingsWarnsOfAMissingAccountTest', async () => {
+    settings = { ...STORED, feeAccountMissing: true }
+    await render(WITHOUT_CHART)
+    await openRegister('Gebühr')
+
+    expect(container.textContent).toContain('Das Konto 3200 fehlt im Kontenplan')
+  })
+
+  /** Once another account is typed, the warning would speak of the wrong one. */
+  it('dunningSettingsWarnsOfAMissingAccountUntilAnotherIsTypedTest', async () => {
+    settings = { ...STORED, feeAccountMissing: true }
+    await render(WITHOUT_CHART)
+    await openRegister('Gebühr')
+
+    await type(ACCOUNT, '3600')
+
+    expect(container.textContent).not.toContain('fehlt im Kontenplan')
+  })
+
+  it('dunningSettingsWithTheAccountInTheChartTest', async () => {
+    await render()
+    await openRegister('Gebühr')
+
+    expect(container.textContent).not.toContain('fehlt im Kontenplan')
   })
 })

@@ -8,6 +8,7 @@ import { AuthContext, type AuthState } from '../auth/authContext'
 import { INVOICE_KIND, OFFER_KIND, ORDER_KIND } from '../lib/salesDocument'
 import type {
   DocumentChainEntry,
+  DunningNotice,
   OfferOutcome,
   OfferTracking,
   OutboxSummary,
@@ -143,6 +144,9 @@ function invoiceDraft(): SalesDocument {
 /** The invoice draft the endpoint answers with; a test about its lines sets its own. */
 let invoiceState: SalesDocument | null = null
 
+/** The reminders over the document; a test about a fee invoice sets its own. */
+let dunningNoticesState: DunningNotice[] = []
+
 /** What the worklist of the time billing answers for the customer of the draft. */
 let worklistState: TimeWorklistLine[] = []
 
@@ -211,6 +215,7 @@ function stubFetch() {
   chainState = [SELF_ENTRY]
   orderState = null
   invoiceState = null
+  dunningNoticesState = []
   reversalState = []
   stockCheckState = { shortfalls: [] }
   stockCheckStatus = 200
@@ -261,6 +266,7 @@ function stubFetch() {
     if (url.includes('/orders/42')) return json(orderState ?? issued('ORDER'))
     if (url.includes('/invoices/42')) return json(invoiceState ?? invoiceDraft())
     if (url.includes('/time-tracking/billing/worklist')) return json(worklistState)
+    if (url.includes('/dunning/notices')) return json(dunningNoticesState)
     return json([])
   })
 }
@@ -1126,5 +1132,82 @@ describe('SalesDocumentPage', () => {
     await render('/auftraege/42')
 
     expect(sent.some((entry) => entry.url.includes('/time-tracking/'))).toBe(false)
+  })
+
+  // --- the fee invoice a reversal leaves standing (backend ADR-0183) ---------------
+
+  /** An issued invoice of Muster AG, which the reversal dialog is opened on. */
+  function issuedInvoice(): SalesDocument {
+    return { ...issued('ORDER'), category: 'INVOICE', documentNumber: 'RE-2026-0001' }
+  }
+
+  /** A reminder over invoice 42 that charged a fee invoice. */
+  const FEE_NOTICE: DunningNotice = {
+    id: 5,
+    noticeNumber: 'MA-2026-0001',
+    fiscalYear: 2026,
+    issuedAt: '2026-09-01T08:00:00Z',
+    issuedOn: '2026-09-01',
+    payableUntil: '2026-09-11',
+    partnerId: 3,
+    recipientName: 'Muster AG',
+    languageCode: 'de',
+    currency: 'CHF',
+    levelNo: 2,
+    levelName: '1. Mahnung',
+    levelTitle: '1. Mahnung',
+    feeAmount: 20,
+    feeInvoiceDocumentId: 88,
+    feeInvoiceNumber: 'MG-2026-00007',
+    feeCurrency: 'CHF',
+    totalOpenAmount: 1081,
+    channel: 'PRINT',
+    lines: [],
+  }
+
+  /**
+   * The reversal leaves the fee invoice standing, and nothing decides for the user whether the
+   * fee is still owed: the dialog names it before anything is reversed.
+   */
+  it('salesDocumentPageNamesTheFeeInvoiceWhenCancellingTest', async () => {
+    sessionState = sessionWith(['INVOICE_READ', 'INVOICE_CANCEL', 'DUNNING_READ'])
+    invoiceState = issuedInvoice()
+    dunningNoticesState = [FEE_NOTICE]
+
+    await render('/rechnungen/42')
+    await press('Stornieren')
+
+    expect(
+      sent.some(
+        (entry) => entry.url === `/api/tenants/${TENANT}/dunning/notices?documentId=42`,
+      ),
+    ).toBe(true)
+    expect(text()).toContain('Gebührenrechnung prüfen.')
+    expect(text()).toContain('MG-2026-00007 (Mahnung MA-2026-0001)')
+  })
+
+  /** A withdrawn reminder took its fee invoice with it: there is nothing left to check. */
+  it('salesDocumentPageSkipsAWithdrawnReminderWhenCancellingTest', async () => {
+    sessionState = sessionWith(['INVOICE_READ', 'INVOICE_CANCEL', 'DUNNING_READ'])
+    invoiceState = issuedInvoice()
+    dunningNoticesState = [{ ...FEE_NOTICE, withdrawnAt: '2026-09-05T09:00:00Z' }]
+
+    await render('/rechnungen/42')
+    await press('Stornieren')
+
+    expect(text()).not.toContain('Gebührenrechnung prüfen')
+  })
+
+  /** Without the right to read reminders none are asked for, and no warning stands. */
+  it('salesDocumentPageAsksNoRemindersWithoutTheRightTest', async () => {
+    sessionState = sessionWith(['INVOICE_READ', 'INVOICE_CANCEL'])
+    invoiceState = issuedInvoice()
+    dunningNoticesState = [FEE_NOTICE]
+
+    await render('/rechnungen/42')
+    await press('Stornieren')
+
+    expect(sent.some((entry) => entry.url.includes('/dunning/notices'))).toBe(false)
+    expect(text()).not.toContain('Gebührenrechnung prüfen')
   })
 })

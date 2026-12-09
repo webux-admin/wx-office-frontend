@@ -7,6 +7,7 @@ import { Dialog } from '../../components/Dialog'
 import { EmptyState, ErrorNotice } from '../../components/Notice'
 import { Panel } from '../../components/Panel'
 import { DunningBlockDialog } from '../dunning/DunningBlockDialog'
+import { DunningFeeInvoiceLink } from '../dunning/DunningFeeInvoiceLink'
 import { TextField } from '../../components/TextField'
 import {
   blockLabel,
@@ -271,6 +272,7 @@ export function DocumentDunningPanel({
                   <th className="py-2 pr-4 font-medium">Ausgestellt</th>
                   <th className="py-2 pr-4 font-medium">Zahlbar bis</th>
                   <th className="py-2 pr-4 text-right font-medium">Gemahnt</th>
+                  <th className="py-2 pr-4 font-medium">Gebühr</th>
                   <th className="py-2 pr-4 font-medium">Weg</th>
                   <th className="py-2 pr-4 font-medium">Brief</th>
                   <th className="py-2 pr-4" />
@@ -294,6 +296,9 @@ export function DocumentDunningPanel({
                     <td className="py-2 pr-4 text-right tabular-nums">
                       {formatAmount(lineOf(notice, documentId)?.openAmount)}{' '}
                       <span className="text-text-tertiary">{notice.currency}</span>
+                    </td>
+                    <td className="py-2 pr-4">
+                      <DunningFeeInvoiceLink notice={notice} />
                     </td>
                     <td className="py-2 pr-4 text-text-secondary">
                       {noticeDispatchLabel(notice.channel, messagesOf(notice))}
@@ -377,6 +382,15 @@ export function DocumentDunningPanel({
               Der Brief bleibt bestehen, samt PDF — er liegt beim Kunden. Zurückgenommen wird
               die Wirkung: die Rechnung steht danach wieder eine Mahnstufe tiefer.
             </p>
+            {/* The fee goes with the reminder that charged it: the server reverses the fee
+                invoice in the same step, unless a credit note on it still stands
+                (backend ADR-0183). */}
+            {withdrawing.feeInvoiceNumber !== undefined && (
+              <p className="text-body text-text-secondary">
+                Die Gebührenrechnung {withdrawing.feeInvoiceNumber} wird dabei storniert. Steht
+                auf ihr eine Gutschrift, ist zuerst die Gutschrift zu stornieren.
+              </p>
+            )}
             <TextField
               label="Grund"
               value={reason}

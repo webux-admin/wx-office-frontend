@@ -1,5 +1,6 @@
 import { api } from './api'
 import { formatDate, isCompleteIsoDate, toIsoDate } from './format'
+import { INVOICE_KIND } from './salesDocument'
 import type { ApiFile } from './api'
 import type {
   DunningBlock,
@@ -17,7 +18,7 @@ import type {
   DunningState,
   DunningText,
   DunningTextPreview,
-  FeeBooking,
+  FeeDocumentType,
   FeeVatMode,
   PartnerDunningGrouping,
 } from './types'
@@ -67,17 +68,70 @@ export const DUNNING_GROUPING_HINTS: Record<DunningGrouping, string> = {
   PER_PARTNER: 'Ein Brief über alle überfälligen Rechnungen desselben Kunden.',
 }
 
-/** How a fee reaches the books. */
-export const FEE_BOOKINGS: Record<FeeBooking, string> = {
-  SEPARATE_INVOICE: 'Eigene Gebührenrechnung',
-  ON_DUNNING_ONLY: 'Nur auf der Mahnung gedruckt',
-}
-
-/** How a fee is treated for VAT. */
+/** How a fee is treated for VAT. The first one is the default and the practice of the ESTV. */
 export const FEE_VAT_MODES: Record<FeeVatMode, string> = {
   FOLLOWS_INVOICE: 'Steuerbar, Satz der gemahnten Rechnung',
-  FIXED_RATE: 'Steuerbar, fester Satz',
-  NON_CONSIDERATION: 'Nicht-Entgelt (MWSTG Art. 18 Abs. 2)',
+  NON_CONSIDERATION: 'Nicht-Entgelt, ohne MWST',
+}
+
+/**
+ * Said wherever a fee is set. A fee is owed only where it was agreed, and the ESTV taxes it
+ * with the invoice it chases (backend ADR-0183).
+ */
+export const FEE_AGREEMENT_NOTE =
+  'Eine Mahngebühr ist nur geschuldet, wenn sie vertraglich vereinbart ist. Nach der Praxis der ESTV ist sie Teil des Entgelts und wird zum Satz der gemahnten Rechnung versteuert.'
+
+/**
+ * Said beside «Nicht-Entgelt». The software writes such a fee without VAT but fills no box of
+ * the VAT return for it.
+ */
+export const NON_CONSIDERATION_WARNING =
+  'Entspricht nicht der Praxis der ESTV (MWST-Info 04, Ziff. 3.8.2.3). Nur nach schriftlicher Bestätigung Ihres Treuhänders wählen. Die Gebühr gehört dann in Ziffer 910 der Abrechnung, und diese Ziffer füllt die Software nicht aus.'
+
+/**
+ * Above this fee per level the mask points to OR Art. 163 Abs. 3.
+ *
+ * <p>A product decision, not a limit any court has set: nothing refuses a higher fee, the
+ * mask only says that a judge may lower it (backend ADR-0183).
+ */
+export const FEE_HINT_THRESHOLD = 50
+
+/** What the mask says about a fee above {@link FEE_HINT_THRESHOLD}. */
+export const FEE_HIGH_HINT =
+  'Eine hohe Gebühr kann ein Gericht herabsetzen, wie eine übermässige Konventionalstrafe (OR Art. 163 Abs. 3, analog). Eine feste Grenze gibt es nicht; die Gebühr soll den Aufwand für den Brief decken.'
+
+/**
+ * @param amount the fee of one level, as typed; not a number is no fee
+ * @returns whether the mask should point to the reduction of excessive penalties
+ */
+export function feeLooksHigh(amount: number): boolean {
+  return Number.isFinite(amount) && amount > FEE_HINT_THRESHOLD
+}
+
+/** How a kind of document reads in the choice of the fee invoice, «Mahngebühr (MG)». */
+export function feeKindLabel(kind: FeeDocumentType): string {
+  const label = `${kind.name} (${kind.code})`
+  return kind.active ? label : `${label} — deaktiviert`
+}
+
+/**
+ * @param notice an issued reminder
+ * @returns the address of its fee invoice, or `null` where it charged none
+ */
+export function feeInvoicePathOf(notice: DunningNotice): string | null {
+  return notice.feeInvoiceDocumentId === undefined
+    ? null
+    : `${INVOICE_KIND.path}/${notice.feeInvoiceDocumentId}`
+}
+
+/**
+ * The standing reminders that charged a fee — what somebody cancelling the chased invoice
+ * should look at. Nothing reverses such a fee by itself (backend ADR-0183).
+ */
+export function feeInvoicesToCheck(notices: DunningNotice[]): DunningNotice[] {
+  return notices.filter(
+    (notice) => !isWithdrawn(notice) && notice.feeInvoiceNumber !== undefined,
+  )
 }
 
 /** Where the settings of one tenant are cached. */
@@ -104,11 +158,10 @@ export type DunningSettingsBody = {
   minimumOpenAmount: number
   showPaymentPart: boolean
   grouping: DunningGrouping
-  feeBooking: FeeBooking
   feeVatMode: FeeVatMode
-  feeVatCategory?: string | null
   /** The fee account as a chart number, `null` to take it off. */
   feeRevenueAccountNo?: string | null
+  /** The kind of the fee invoice. Left out or `null`, the stored one stays. */
   feeDocumentTypeId?: number | null
   attachInvoiceCopies: boolean
   noticeBcc?: string | null

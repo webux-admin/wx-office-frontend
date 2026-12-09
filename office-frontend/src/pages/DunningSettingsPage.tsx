@@ -5,7 +5,7 @@ import { Button } from '../components/Button'
 import { CheckboxField } from '../components/CheckboxField'
 import { FactList, type Fact } from '../components/FactList'
 import { FormMask } from '../components/FormMask'
-import { ErrorNotice, LoadingBlock } from '../components/Notice'
+import { ErrorNotice, LoadingBlock, WarningNotice } from '../components/Notice'
 import { Panel } from '../components/Panel'
 import { SelectField } from '../components/SelectField'
 import { TextField } from '../components/TextField'
@@ -17,13 +17,14 @@ import {
   DUNNING_GROUPINGS,
   DUNNING_GROUPING_HINTS,
   DUNNING_RIGHTS,
-  FEE_BOOKINGS,
   FEE_VAT_MODES,
+  NON_CONSIDERATION_WARNING,
   dunningSettingsKey,
+  feeKindLabel,
   fetchDunningSettings,
   saveDunningSettings,
 } from '../lib/dunning'
-import type { DunningGrouping, DunningSettings, FeeBooking, FeeVatMode } from '../lib/types'
+import type { DunningGrouping, DunningSettings, FeeVatMode } from '../lib/types'
 import { AccountField } from './accounting/AccountField'
 
 /** Where the mask goes back to: the list of the Belege, which is where the dunning starts too. */
@@ -47,7 +48,8 @@ type SettingsForm = {
   minimumOpenAmount: string
   showPaymentPart: boolean
   grouping: DunningGrouping
-  feeBooking: FeeBooking
+  /** The kind of the fee invoice as the select holds it, an id or empty. */
+  feeDocumentTypeId: string
   feeVatMode: FeeVatMode
   feeRevenueAccountNo: string
   attachInvoiceCopies: boolean
@@ -60,7 +62,8 @@ function formOf(settings: DunningSettings): SettingsForm {
     minimumOpenAmount: settings.minimumOpenAmount.toFixed(2),
     showPaymentPart: settings.showPaymentPart,
     grouping: settings.grouping,
-    feeBooking: settings.feeBooking,
+    feeDocumentTypeId:
+      settings.feeDocumentTypeId === undefined ? '' : String(settings.feeDocumentTypeId),
     feeVatMode: settings.feeVatMode,
     feeRevenueAccountNo: settings.feeRevenueAccountNo ?? '',
     attachInvoiceCopies: settings.attachInvoiceCopies,
@@ -136,7 +139,10 @@ function SettingsMask({ tenantId, stored }: { tenantId: number; stored: DunningS
         minimumOpenAmount: Number(body.minimumOpenAmount.replace(',', '.')),
         showPaymentPart: body.showPaymentPart,
         grouping: body.grouping,
-        feeBooking: body.feeBooking,
+        // Always sent: the server keeps the stored kind for a body without one, and checks
+        // only a kind that changes (backend ADR-0183).
+        feeDocumentTypeId:
+          body.feeDocumentTypeId === '' ? null : Number(body.feeDocumentTypeId),
         feeVatMode: body.feeVatMode,
         feeRevenueAccountNo:
           body.feeRevenueAccountNo.trim() === '' ? null : body.feeRevenueAccountNo.trim(),
@@ -149,6 +155,15 @@ function SettingsMask({ tenantId, stored }: { tenantId: number; stored: DunningS
   })
 
   const change = (patch: Partial<SettingsForm>) => setForm((current) => ({ ...current, ...patch }))
+
+  const chosenKind = stored.feeDocumentTypes.find(
+    (kind) => String(kind.id) === form.feeDocumentTypeId,
+  )
+  // The warning speaks of what is stored. Once somebody types another account it would speak
+  // of the wrong one, so it waits for the save that answers again.
+  const accountMissing =
+    stored.feeAccountMissing
+    && form.feeRevenueAccountNo.trim() === (stored.feeRevenueAccountNo ?? '')
   const dirty = JSON.stringify(form) !== JSON.stringify(start)
   const canSave = mayConfigure && !save.isPending && accountComplaint === null
 
@@ -239,18 +254,20 @@ function SettingsMask({ tenantId, stored }: { tenantId: number; stored: DunningS
         {tab === 'gebuehr' && (
           <Panel
             title="Mahngebühr"
-            description="Die Höhe steht auf jeder Mahnstufe. Hier wird nur geregelt, wie eine Gebühr gebucht wird. Ab Werk ist keine Gebühr gesetzt."
+            description="Die Höhe steht auf jeder Mahnstufe. Verlangt eine Stufe eine Gebühr, entsteht mit der Mahnung eine eigene, ausgestellte Gebührenrechnung. Ab Werk ist keine Gebühr gesetzt."
           >
             <div className="grid gap-4 sm:grid-cols-2">
               <SelectField
-                label="Verbuchung"
-                value={form.feeBooking}
-                onChange={(event) => change({ feeBooking: event.target.value as FeeBooking })}
+                label="Belegart der Gebührenrechnung"
+                value={form.feeDocumentTypeId}
+                onChange={(event) => change({ feeDocumentTypeId: event.target.value })}
                 disabled={!mayConfigure}
+                tooltip="Eine eigene Belegart mit eigenem Nummernkreis und Layout, damit die Gebühren vom übrigen Umsatz getrennt bleiben. Die Belegart der gewöhnlichen Rechnungen steht darum nicht zur Wahl."
               >
-                {(Object.keys(FEE_BOOKINGS) as FeeBooking[]).map((code) => (
-                  <option key={code} value={code}>
-                    {FEE_BOOKINGS[code]}
+                {form.feeDocumentTypeId === '' && <option value="">– keine Belegart –</option>}
+                {stored.feeDocumentTypes.map((kind) => (
+                  <option key={kind.id} value={String(kind.id)}>
+                    {feeKindLabel(kind)}
                   </option>
                 ))}
               </SelectField>
@@ -260,7 +277,7 @@ function SettingsMask({ tenantId, stored }: { tenantId: number; stored: DunningS
                 value={form.feeVatMode}
                 onChange={(event) => change({ feeVatMode: event.target.value as FeeVatMode })}
                 disabled={!mayConfigure}
-                tooltip="Ob die Gebühr mehrwertsteuerpflichtig ist, klärt Ihr Treuhänder."
+                tooltip="Nach der Praxis der ESTV ist die Mahngebühr Teil des Entgelts und wird zum Satz der gemahnten Rechnung versteuert, bei mehreren Sätzen anteilig."
               >
                 {(Object.keys(FEE_VAT_MODES) as FeeVatMode[]).map((code) => (
                   <option key={code} value={code}>
@@ -276,22 +293,41 @@ function SettingsMask({ tenantId, stored }: { tenantId: number; stored: DunningS
                     tenantId={tenantId}
                     value={form.feeRevenueAccountNo}
                     onChange={(code) => change({ feeRevenueAccountNo: code })}
-                    disabled={!mayConfigure || form.feeBooking === 'ON_DUNNING_ONLY'}
+                    disabled={!mayConfigure}
                     emptyLabel="– kein Konto –"
-                    tooltip="Aus dem Kontenplan. Nötig, sobald eine Stufe eine Gebühr verlangt."
+                    tooltip="Aus dem Kontenplan, zum Beispiel 3600 «Übrige Erlöse aus L+L». Nötig, sobald eine Stufe eine Gebühr verlangt."
                   />
                 ) : (
                   <TextField
                     label="Ertragskonto der Gebühr"
                     value={form.feeRevenueAccountNo}
                     onChange={(event) => change({ feeRevenueAccountNo: event.target.value })}
-                    disabled={!mayConfigure || form.feeBooking === 'ON_DUNNING_ONLY'}
-                    placeholder="3200"
+                    disabled={!mayConfigure}
+                    placeholder="3600"
                     error={accountComplaint ?? undefined}
-                    tooltip={`Die Kontonummer aus dem Kontenplan, zum Beispiel 3200. Auswählen lässt sie sich mit dem Recht ${ACCOUNTING_RIGHTS.read}.`}
+                    tooltip={`Die Kontonummer aus dem Kontenplan, zum Beispiel 3600 «Übrige Erlöse aus L+L». Auswählen lässt sie sich mit dem Recht ${ACCOUNTING_RIGHTS.read}.`}
                   />
                 )}
               </div>
+            </div>
+
+            <div className="mt-4 grid gap-3 empty:hidden">
+              {form.feeVatMode === 'NON_CONSIDERATION' && (
+                <WarningNotice>{NON_CONSIDERATION_WARNING}</WarningNotice>
+              )}
+              {chosenKind !== undefined && !chosenKind.active && (
+                <WarningNotice>
+                  Die Belegart {chosenKind.name} ist deaktiviert. Solange sie es bleibt, scheitert
+                  jede Mahnung mit Gebühr; ohne Gebühr wird weiter gemahnt.
+                </WarningNotice>
+              )}
+              {accountMissing && (
+                <WarningNotice>
+                  Das Konto {stored.feeRevenueAccountNo} fehlt im Kontenplan. Die Buchhaltung
+                  weist eine Gebührenrechnung darauf ab, und mit ihr die Mahnung. Legen Sie das
+                  Konto an oder wählen Sie ein anderes.
+                </WarningNotice>
+              )}
             </div>
 
             {!stored.feeBookable && (

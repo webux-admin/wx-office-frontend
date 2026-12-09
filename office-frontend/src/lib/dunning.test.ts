@@ -5,7 +5,7 @@ import {
   DUNNING_GROUPINGS,
   DUNNING_GROUPING_HINTS,
   DUNNING_RIGHTS,
-  FEE_BOOKINGS,
+  FEE_HINT_THRESHOLD,
   FEE_VAT_MODES,
   DUNNING_CHANNELS,
   DUNNING_CHANNEL_HINTS,
@@ -19,6 +19,10 @@ import {
   configurationProblems,
   dunningLevelLabel,
   escalationProblem,
+  feeInvoicePathOf,
+  feeInvoicesToCheck,
+  feeKindLabel,
+  feeLooksHigh,
   insertPlaceholder,
   isHighestLevel,
   isWithdrawn,
@@ -187,9 +191,9 @@ describe('the catalogues', () => {
     }
   })
 
+  /** Two answers since ADR-0183: «fester Satz» and «nur auf der Mahnung» are gone. */
   it('everyFeeCatalogueIsCompleteTest', () => {
-    expect(Object.keys(FEE_BOOKINGS)).toHaveLength(2)
-    expect(Object.keys(FEE_VAT_MODES)).toHaveLength(3)
+    expect(Object.keys(FEE_VAT_MODES)).toEqual(['FOLLOWS_INVOICE', 'NON_CONSIDERATION'])
   })
 
   /** Five rights: issuing and withdrawing are deliberately not the same one. */
@@ -497,6 +501,83 @@ describe('runSummary', () => {
 
   it('runSummaryOfNothingTest', () => {
     expect(runSummary([])).toBe('0 Mahnungen über 0 Rechnungen')
+  })
+})
+
+describe('feeLooksHigh', () => {
+  it('feeLooksHighTest', () => {
+    expect(feeLooksHigh(60)).toBe(true)
+  })
+
+  /** The suggestion 20 / 40 / 60 shows the hint on its last level only. */
+  it('feeLooksHighOfAnOrdinaryFeeTest', () => {
+    expect(feeLooksHigh(20)).toBe(false)
+    expect(feeLooksHigh(40)).toBe(false)
+  })
+
+  it('feeLooksHighAtTheThresholdTest', () => {
+    expect(feeLooksHigh(FEE_HINT_THRESHOLD)).toBe(false)
+    expect(feeLooksHigh(50.05)).toBe(true)
+  })
+
+  it('feeLooksHighWithoutAFeeTest', () => {
+    expect(feeLooksHigh(0)).toBe(false)
+    expect(feeLooksHigh(-5)).toBe(false)
+  })
+
+  /** A half-typed amount parses to NaN, and NaN is no reason to warn. */
+  it('feeLooksHighOfSomethingNotANumberTest', () => {
+    expect(feeLooksHigh(Number('2x'))).toBe(false)
+    expect(feeLooksHigh(Number.POSITIVE_INFINITY)).toBe(false)
+  })
+})
+
+describe('feeKindLabel', () => {
+  it('feeKindLabelTest', () => {
+    expect(feeKindLabel({ id: 9, code: 'MG', name: 'Mahngebühr', active: true })).toBe(
+      'Mahngebühr (MG)',
+    )
+  })
+
+  it('feeKindLabelOfASwitchedOffKindTest', () => {
+    expect(feeKindLabel({ id: 9, code: 'MG', name: 'Mahngebühr', active: false })).toBe(
+      'Mahngebühr (MG) — deaktiviert',
+    )
+  })
+})
+
+describe('feeInvoicePathOf', () => {
+  it('feeInvoicePathOfTest', () => {
+    expect(
+      feeInvoicePathOf(notice({ feeInvoiceDocumentId: 88, feeInvoiceNumber: 'MG-2026-0001' })),
+    ).toBe('/rechnungen/88')
+  })
+
+  it('feeInvoicePathOfAReminderWithoutAFeeTest', () => {
+    expect(feeInvoicePathOf(notice())).toBeNull()
+  })
+})
+
+describe('feeInvoicesToCheck', () => {
+  it('feeInvoicesToCheckTest', () => {
+    const charged = notice({ id: 4, feeInvoiceDocumentId: 88, feeInvoiceNumber: 'MG-2026-0001' })
+
+    expect(feeInvoicesToCheck([notice(), charged])).toEqual([charged])
+  })
+
+  /** Withdrawing the reminder reversed its fee invoice already: nothing is left to check. */
+  it('feeInvoicesToCheckOfAWithdrawnReminderTest', () => {
+    const withdrawn = notice({
+      feeInvoiceDocumentId: 88,
+      feeInvoiceNumber: 'MG-2026-0001',
+      withdrawnAt: '2026-09-01T07:00:00Z',
+    })
+
+    expect(feeInvoicesToCheck([withdrawn])).toEqual([])
+  })
+
+  it('feeInvoicesToCheckWithoutRemindersTest', () => {
+    expect(feeInvoicesToCheck([])).toEqual([])
   })
 })
 

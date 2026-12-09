@@ -220,4 +220,32 @@ describe('DunningNoticePage', () => {
     expect(where()).toBe('/mahnungen')
     expect(text()).toContain('MA-2026-0001')
   })
+
+  /**
+   * The fee invoice a reminder charged stands in its own column, with the amount in the
+   * accounting currency and a way to the invoice itself (backend ADR-0183).
+   */
+  it('dunningNoticePageLinksTheFeeInvoiceTest', async () => {
+    notices = [
+      {
+        ...NOTICE,
+        feeAmount: 20,
+        feeInvoiceDocumentId: 88,
+        feeInvoiceNumber: 'MG-2026-00007',
+        feeCurrency: 'CHF',
+      },
+    ]
+
+    await render(session(['DUNNING']))
+
+    const link = container.querySelector('a[href="/rechnungen/88"]')
+    expect(link?.textContent).toBe('MG-2026-00007')
+    expect(text()).toContain('20.00')
+  })
+
+  it('dunningNoticePageShowsNoFeeInvoiceWithoutOneTest', async () => {
+    await render(session(['DUNNING']))
+
+    expect(container.querySelector('a[href^="/rechnungen/"]')).toBeNull()
+  })
 })
