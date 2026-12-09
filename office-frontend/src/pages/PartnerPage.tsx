@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Badge } from '../components/Badge'
 import { Button } from '../components/Button'
 import { ConfirmDialog } from '../components/ConfirmDialog'
@@ -31,6 +31,12 @@ import { TIMETRACKING_MODULE, TIMETRACKING_RIGHTS } from '../lib/timetracking'
 import { RequireTenant } from '../layout/RequireTenant'
 import { api } from '../lib/api'
 import { originOf } from '../lib/origin'
+import {
+  CONTACTS_REGISTER,
+  contactIdOf,
+  PARTNER_CONTACT_PARAM,
+  PARTNER_REGISTER_PARAM,
+} from '../lib/partnerContacts'
 import type { Partner, PartnerContact, PartnerType } from '../lib/types'
 import { MasterDataSelect } from '../masterdata/MasterDataSelect'
 import { useCatalogue, useMasterDataEntries } from '../masterdata/useMasterData'
@@ -497,7 +503,25 @@ function PartnerEditMask({
   const { changed, track } = useChangeTracker()
 
   const [form, setForm] = useState<PartnerForm>(() => toForm(partner))
-  const [tab, setTab] = useState<Tab>('stammdaten')
+  // A search hit opens the mask on the contact persons with the one it found marked
+  // (backend ADR-0182). Read once on arrival: the registers do not live in the address.
+  const location = useLocation()
+  const [params, setParams] = useSearchParams()
+  const [tab, setTab] = useState<Tab>(() =>
+    params.get(PARTNER_REGISTER_PARAM) === CONTACTS_REGISTER ? 'kontakte' : 'stammdaten',
+  )
+  const pointedContact = contactIdOf(params.get(PARTNER_CONTACT_PARAM))
+  const openTab = (next: Tab) => {
+    setTab(next)
+    if (!params.has(PARTNER_REGISTER_PARAM) && !params.has(PARTNER_CONTACT_PARAM)) return
+    const updated = new URLSearchParams(params)
+    updated.delete(PARTNER_REGISTER_PARAM)
+    updated.delete(PARTNER_CONTACT_PARAM)
+    // Replace, and with the state the mask came with: once somebody moves on, the address must
+    // not claim a register that is no longer open, and the way back still leads to the list
+    // that was searched.
+    setParams(updated, { replace: true, state: location.state })
+  }
   const [confirming, setConfirming] = useState<'deactivate' | 'reactivate' | null>(null)
 
   const mayWrite = can('PARTNER_WRITE')
@@ -539,7 +563,7 @@ function PartnerEditMask({
       return
     }
     // The message stands at a field of the record; that register has to be open to show it.
-    setTab('stammdaten')
+    openTab('stammdaten')
   }
 
   const openConfirm = (step: 'deactivate' | 'reactivate') => {
@@ -618,7 +642,7 @@ function PartnerEditMask({
           </>
         }
         summary={<PartnerSummary tenantId={tenantId} partner={partner} wording={wording} />}
-        tabs={{ items: tabs, active: tab, onChange: setTab }}
+        tabs={{ items: tabs, active: tab, onChange: openTab }}
       >
         {tab === 'stammdaten' && (
           <>
@@ -653,6 +677,7 @@ function PartnerEditMask({
             partnerId={partner.id}
             contacts={partner.contacts ?? []}
             mayWrite={mayWrite}
+            current={pointedContact}
           />
         )}
 

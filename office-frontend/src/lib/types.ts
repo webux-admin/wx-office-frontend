@@ -495,6 +495,29 @@ export type PartnerContact = {
   isPrimary?: boolean
 }
 
+/**
+ * A contact person the search across all partners found, with the partner it belongs to.
+ *
+ * <p>No address: a contact person hangs on the partner, not on one of its addresses (backend
+ * ADR-0182).
+ */
+export type ContactHit = {
+  contactId: number
+  firstName?: string | null
+  lastName: string
+  jobTitle?: string | null
+  email?: string | null
+  phone?: string | null
+  mobile?: string | null
+  isPrimary: boolean
+  partnerId: number
+  partnerNumber?: string | null
+  partnerName: string
+  isCustomer: boolean
+  isSupplier: boolean
+  partnerActive: boolean
+}
+
 // --- product -----------------------------------------------------------------
 
 export type ProductType = 'GOODS' | 'SERVICE'

@@ -172,6 +172,46 @@ describe('DataTable', () => {
   })
 })
 
+describe('DataTable current row', () => {
+  /** The row a link pointed at, for example the contact person a search hit opened. */
+  it('dataTableMarksTheCurrentRowTest', async () => {
+    await render({ current: 12 })
+
+    const marked = [...container.querySelectorAll('tbody tr[aria-current="true"]')]
+    expect(marked.map((row) => row.textContent)).toEqual(['RE-2026-0012'])
+  })
+
+  it('dataTableWithoutACurrentRowTest', async () => {
+    await render()
+
+    expect(container.querySelector('tr[aria-current]')).toBeNull()
+  })
+
+  /** A key that is not on this page marks nothing, and nothing breaks. */
+  it('dataTableWithACurrentRowOffThePageTest', async () => {
+    await render({ current: 99 })
+
+    expect(container.querySelector('tr[aria-current]')).toBeNull()
+  })
+
+  /** Brought into view once, not on every redraw: that would take the page from the reader. */
+  it('dataTableScrollsTheCurrentRowIntoViewOnceTest', async () => {
+    const scrolled: Element[] = []
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this)
+    }
+    try {
+      await render({ current: 12 })
+      await render({ current: 12, footer: <p>neu gezeichnet</p> })
+
+      expect(scrolled.map((row) => row.textContent)).toEqual(['RE-2026-0012'])
+    } finally {
+      Element.prototype.scrollIntoView = original
+    }
+  })
+})
+
 describe('DataTable sections', () => {
   /**
    * A rule wherever the answer changes, and none where it stays — the chart of accounts reads

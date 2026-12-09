@@ -6,7 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react'
-import { Fragment, type MouseEvent, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, type MouseEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { CheckboxField } from './CheckboxField'
 import { formatCount } from '../lib/format'
@@ -88,6 +88,11 @@ type DataTableProps<T> = {
    * <p>Left out, the table draws no rules, which is what every other list wants.
    */
   sectionTitle?: (row: T) => string | undefined
+  /**
+   * Key of the row a link pointed at, for example the contact person a search hit opened. The
+   * row is marked and scrolled into view once; nothing is selected or opened by it.
+   */
+  current?: string | number
   /**
    * The page the rows came from; shows the pager and the count below the table.
    *
@@ -185,8 +190,17 @@ export function DataTable<T>({
   expanded,
   onExpandedChange,
   sectionTitle,
+  current,
 }: DataTableProps<T>) {
   const navigate = useNavigate()
+  const currentRow = useRef<HTMLTableRowElement | null>(null)
+
+  // Once per row pointed at, not on every render: a table that scrolls back to the marked row
+  // whenever it redraws would take the page away from somebody reading further down. Optional
+  // call, because jsdom draws no layout and has no scrollIntoView.
+  useEffect(() => {
+    currentRow.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [current])
 
   /**
    * Opens a record from a click anywhere on its row.
@@ -353,6 +367,7 @@ export function DataTable<T>({
               const opensSection =
                 section !== undefined
                 && (index === 0 || sectionTitle?.(rows[index - 1]) !== section)
+              const isCurrent = current !== undefined && keyOf(row) === current
               return (
                 <Fragment key={keyOf(row)}>
                 {opensSection && (
@@ -367,8 +382,10 @@ export function DataTable<T>({
                   </tr>
                 )}
                 <tr
+                  ref={isCurrent ? currentRow : undefined}
+                  aria-current={isCurrent ? 'true' : undefined}
                   onClick={opens ? (event) => openRow(row, event) : undefined}
-                  className={`transition-colors ${
+                  className={`transition-colors ${isCurrent ? 'bg-highlight' : ''} ${
                     opens ? 'cursor-pointer hover:bg-sunken' : 'hover:bg-sunken/60'
                   }`}
                 >

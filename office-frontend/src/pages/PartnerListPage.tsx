@@ -17,15 +17,18 @@ import { api } from '../lib/api'
 import { formatCount } from '../lib/format'
 import { originState } from '../lib/origin'
 import { emptyPage, listQuery, PAGE_SIZE } from '../lib/paging'
-import type { Page, Partner } from '../lib/types'
+import { contactHitsQuery } from '../lib/partnerContacts'
+import type { ContactHit, Page, Partner } from '../lib/types'
 import { useCatalogueLabel } from '../masterdata/useMasterData'
+import { PartnerContactHits } from './partner/PartnerContactHits'
 import { holdsRole, wordingFor, type PartnerRole } from './partner/role'
 
 /**
  * Customers or suppliers, depending on which mask was opened.
  *
  * <p>One screen serves both, because the records are the same and only their name on screen
- * differs. A record holding both roles appears in both lists.
+ * differs. A record holding both roles appears in both lists. The quick search also finds the
+ * contact persons of the list, in a table of their own under it (backend ADR-0182).
  */
 export function PartnerListPage({ role }: { role: PartnerRole }) {
   return (
@@ -42,6 +45,7 @@ function PartnerList({ tenantId, role }: { tenantId: number; role: PartnerRole }
   const search = useQuickSearch()
   const [activeOnly, setActiveOnly] = useState(true)
   const [page, setPage] = useState(0)
+  const [contactPage, setContactPage] = useState(0)
   const [sort, setSort] = useState('name,asc')
   // Which of the two lists the mask returns to, so a supplier saved here does not land
   // among the customers.
@@ -55,6 +59,21 @@ function PartnerList({ tenantId, role }: { tenantId: number; role: PartnerRole }
     // table being replaced by its loading state on every term.
     placeholderData: keepPreviousData,
   })
+
+  // Asked only while a term is typed: without one, every person of every record would come
+  // back, and that is not a search but the address book.
+  const contactQuery = contactHitsQuery(role, search.term, activeOnly, contactPage)
+  const contacts = useQuery({
+    queryKey: ['partners', tenantId, 'contacts', contactQuery],
+    queryFn: () =>
+      api.get<Page<ContactHit>>(`/api/tenants/${tenantId}/partners/contacts?${contactQuery}`),
+    enabled: search.term !== '',
+    placeholderData: keepPreviousData,
+  })
+  const contactHits = contacts.data ?? emptyPage<ContactHit>()
+  const showsContacts =
+    search.term !== '' && (contactHits.totalElements > 0 || contacts.error != null)
+  const contactsFound = search.term !== '' && contactHits.totalElements > 0
 
   // Filtering, sorting and counting all happen in the database now. This screen holds one
   // page and cannot know what is on the others, so it must not sift through the rows itself.
@@ -150,6 +169,7 @@ function PartnerList({ tenantId, role }: { tenantId: number; role: PartnerRole }
               onChange={(next) => {
                 search.setValue(next)
                 setPage(0)
+                setContactPage(0)
               }}
               placeholder={wording.searchPlaceholder}
               maxLength={70}
@@ -160,6 +180,7 @@ function PartnerList({ tenantId, role }: { tenantId: number; role: PartnerRole }
               onChange={(event) => {
                 setActiveOnly(event.target.checked)
                 setPage(0)
+                setContactPage(0)
               }}
               className="h-10 items-center"
             />
@@ -182,11 +203,19 @@ function PartnerList({ tenantId, role }: { tenantId: number; role: PartnerRole }
             error={partners.error}
             empty={
               <EmptyState
-                title={search.term ? 'Nichts gefunden' : wording.emptyTitle}
+                title={
+                  contactsFound
+                    ? 'Nur Kontaktpersonen gefunden'
+                    : search.term
+                      ? 'Nichts gefunden'
+                      : wording.emptyTitle
+                }
                 description={
-                  search.term
-                    ? `Für «${search.term}» gibt es keinen Treffer. Ein anderer Begriff hilft vielleicht.`
-                    : wording.emptyBody
+                  contactsFound
+                    ? `Auf «${search.term}» passt kein Name und keine Nummer, aber die Kontaktpersonen darunter.`
+                    : search.term
+                      ? `Für «${search.term}» gibt es keinen Treffer. Ein anderer Begriff hilft vielleicht.`
+                      : wording.emptyBody
                 }
               >
                 {!search.term && can('PARTNER_WRITE') && (
@@ -199,6 +228,18 @@ function PartnerList({ tenantId, role }: { tenantId: number; role: PartnerRole }
             }
           />
         </Panel>
+
+        {showsContacts && (
+          <PartnerContactHits
+            hits={contactHits}
+            loading={contacts.isPending}
+            error={contacts.error}
+            term={search.term}
+            wording={wording}
+            origin={origin}
+            onPageChange={setContactPage}
+          />
+        )}
       </div>
     </>
   )

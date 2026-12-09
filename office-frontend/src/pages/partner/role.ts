@@ -24,6 +24,8 @@ export type RoleWording = {
   listTitle: string
   /** Counted noun under the heading, as in "8 Kunden". */
   countedNoun: string
+  /** One record of this list, as the heading of a column naming it: "Kunde". */
+  noun: string
   /** Label of the number field, which the backend hands out when it is left empty. */
   numberLabel: string
   /** Label of the way back from the mask to the list. */
@@ -61,6 +63,7 @@ const CUSTOMER: RoleWording = {
   listQuery: 'role=customer',
   listTitle: 'Kunden',
   countedNoun: 'Kunden',
+  noun: 'Kunde',
   numberLabel: 'Kundennummer',
   backLabel: 'Kunden',
   newTitle: 'Neuer Kunde',
@@ -68,7 +71,7 @@ const CUSTOMER: RoleWording = {
   createAction: 'Kunde erfassen',
   firstAction: 'Ersten Kunden erfassen',
   loadingLabel: 'Kunde wird geladen',
-  searchPlaceholder: 'Name oder Kundennummer',
+  searchPlaceholder: 'Name, Kundennummer oder Kontaktperson',
   emptyTitle: 'Noch keine Kunden',
   emptyBody: 'Ohne Kunden gibt es niemanden, an den ein Auftrag gehen könnte.',
   deactivateTitle: 'Kunde deaktivieren',
@@ -91,6 +94,7 @@ const SUPPLIER: RoleWording = {
   listQuery: 'role=supplier',
   listTitle: 'Lieferanten',
   countedNoun: 'Lieferanten',
+  noun: 'Lieferant',
   numberLabel: 'Lieferantennummer',
   backLabel: 'Lieferanten',
   newTitle: 'Neuer Lieferant',
@@ -98,7 +102,7 @@ const SUPPLIER: RoleWording = {
   createAction: 'Lieferant erfassen',
   firstAction: 'Ersten Lieferanten erfassen',
   loadingLabel: 'Lieferant wird geladen',
-  searchPlaceholder: 'Name oder Lieferantennummer',
+  searchPlaceholder: 'Name, Lieferantennummer oder Kontaktperson',
   emptyTitle: 'Noch keine Lieferanten',
   emptyBody: 'Hier stehen die Firmen, bei denen eingekauft wird.',
   deactivateTitle: 'Lieferant deaktivieren',

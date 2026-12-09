@@ -22,7 +22,12 @@ Stand der Module (in dieser Reihenfolge gebaut):
   Faktenzeile über den Registern, Reaktivieren steht im Kopf (ADR-0050). Ein Kunde wählt in
   «Konditionen» die **Monatsrechnung**: «Vorgabe des Mandanten (detailliert)», «detailliert» oder
   «zusammengefasst»; die Vorgabe nennt `GET /partners/defaults`, und die leere Wahl geht nicht
-  mit. In den Beleg-Vorgaben des Mandanten steht dieselbe Wahl ohne die leere (Backend ADR-0177)
+  mit. In den Beleg-Vorgaben des Mandanten steht dieselbe Wahl ohne die leere (Backend ADR-0177).
+  Die Schnellsuche der Kunden- und Lieferantenliste findet auch **Kontaktpersonen**: sie stehen in
+  einer eigenen Tabelle unter den Treffern, nur solange ein Begriff steht und eine Person passt,
+  und ein Treffer öffnet den Partner auf dem Register «Kontaktpersonen» mit der Person markiert
+  (`?register=kontakte&kontakt=<id>`, nur Ids in der Adresse; die Maske liest das einmal beim
+  Öffnen und nimmt es beim nächsten Register wieder weg, Backend ADR-0182)
 - **product** — Produkte, Preisgruppen, Kundenpreise
 - **document** — Offerte, Auftrag, Lieferschein, Rechnung: eine Liste und eine Maske je
   Belegart, aus `lib/salesDocument.ts` erzeugt. Die **Gutschrift** hat eine Maske unter

@@ -31,11 +31,14 @@ export function PartnerContacts({
   partnerId,
   contacts,
   mayWrite,
+  current,
 }: {
   tenantId: number
   partnerId: number
   contacts: PartnerContact[]
   mayWrite: boolean
+  /** The person a search hit pointed at, marked in the table (backend ADR-0182). */
+  current?: number
 }) {
   const queryClient = useQueryClient()
   // Holds the contact being changed, or an empty object while a new one is entered.
@@ -137,6 +140,7 @@ export function PartnerContacts({
           columns={columns}
           rows={contacts}
           keyOf={(contact) => contact.id ?? contact.lastName}
+          current={current}
           onRowOpen={mayWrite ? (contact) => openEditor(contact) : undefined}
           empty={
             <EmptyState

@@ -558,6 +558,38 @@ describe('PartnerPage', () => {
     expect(tabLabels()).not.toContain('Zeiten')
   })
 
+  /** A search hit opens the contact persons with the person it found marked (backend ADR-0182). */
+  it('partnerPageOpensTheContactOfASearchHitTest', async () => {
+    await render('/kunden/7?register=kontakte&kontakt=3')
+
+    expect(selectedTab()).toContain('Kontaktpersonen')
+    const marked = [...container.querySelectorAll('tr[aria-current="true"]')]
+    expect(marked.map((row) => row.textContent)).toEqual([expect.stringContaining('Eva Huber')])
+  })
+
+  /** Once somebody moves on, the address no longer names the register, and nothing is marked. */
+  it('partnerPageForgetsTheSearchHitOnTheNextRegisterTest', async () => {
+    await render('/kunden/7?register=kontakte&kontakt=3')
+
+    await openTab('Stammdaten')
+    await openTab('Kontaktpersonen')
+
+    expect(container.querySelector('tr[aria-current]')).toBeNull()
+  })
+
+  it('partnerPageOpensTheBaseDataForAnyOtherRegisterTest', async () => {
+    await render('/kunden/7?register=preise&kontakt=3')
+
+    expect(selectedTab()).toContain('Stammdaten')
+  })
+
+  it('partnerPageMarksNoContactForAnInvalidIdTest', async () => {
+    await render('/kunden/7?register=kontakte&kontakt=eva')
+
+    expect(selectedTab()).toContain('Kontaktpersonen')
+    expect(container.querySelector('tr[aria-current]')).toBeNull()
+  })
+
   /** A supplier is no customer of ours: no time is recorded for it. */
   it('partnerPageHidesTheTimesForASupplierTest', async () => {
     const supplier: Partner = { ...STORED, isCustomer: false, isSupplier: true }
@@ -569,4 +601,19 @@ describe('PartnerPage', () => {
 
 function tabLabels(): string[] {
   return [...container.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent ?? '')
+}
+
+/** What the open register reads, its count included. */
+function selectedTab(): string {
+  return container.querySelector('[role="tab"][aria-selected="true"]')?.textContent ?? ''
+}
+
+/** Opens a register by what it reads; a count behind the label does not matter. */
+async function openTab(label: string) {
+  const tab = [...container.querySelectorAll('[role="tab"]')].find((candidate) =>
+    candidate.textContent?.startsWith(label),
+  ) as HTMLButtonElement | undefined
+  if (!tab) throw new Error(`Kein Register "${label}"`)
+  await act(async () => tab.click())
+  await settle()
 }
