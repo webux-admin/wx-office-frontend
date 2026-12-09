@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react'
+import { act, useState, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -67,6 +67,52 @@ function stubViewport(wide: boolean) {
   }))
 }
 
+/**
+ * A viewport whose width the test can change, telling every listener of the width query the way a
+ * browser does when the window is resized or a tablet turns.
+ *
+ * @returns a function that moves the viewport to wide or narrow
+ */
+function resizableViewport(wide: boolean): (next: boolean) => void {
+  let matches = wide
+  const listeners = new Set<(event: MediaQueryListEvent) => void>()
+  vi.stubGlobal('matchMedia', (query: string) => {
+    const width = query.includes('min-width')
+    return {
+      get matches() {
+        return width ? matches : false
+      },
+      media: query,
+      onchange: null,
+      addEventListener: (_: string, listener: (event: MediaQueryListEvent) => void) => {
+        if (width) listeners.add(listener)
+      },
+      removeEventListener: (_: string, listener: (event: MediaQueryListEvent) => void) => {
+        listeners.delete(listener)
+      },
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => false,
+    }
+  })
+  return (next: boolean) => {
+    matches = next
+    act(() => {
+      listeners.forEach((listener) => listener({ matches: next } as MediaQueryListEvent))
+    })
+  }
+}
+
+/** A page that keeps something of its own, as a form with unsaved entries does. */
+function CountingPage() {
+  const [count, setCount] = useState(0)
+  return (
+    <button type="button" onClick={() => setCount((before) => before + 1)}>
+      {`Gezählt ${count}`}
+    </button>
+  )
+}
+
 /** A session that tracks time: the module runs and the user holds `TIME_TRACK`. */
 const TRACKING: AuthState = {
   ...SESSION,
@@ -98,7 +144,7 @@ function stopwatchButtons(): HTMLButtonElement[] {
   )
 }
 
-async function render(session: AuthState = SESSION) {
+async function render(session: AuthState = SESSION, page: ReactNode = <p>Inhalt</p>) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   await act(async () => {
     root.render(
@@ -107,7 +153,7 @@ async function render(session: AuthState = SESSION) {
           <MemoryRouter initialEntries={['/']}>
             <Routes>
               <Route element={<AppShell />}>
-                <Route path="/" element={<p>Inhalt</p>} />
+                <Route path="/" element={page} />
               </Route>
             </Routes>
           </MemoryRouter>
@@ -193,6 +239,45 @@ describe('AppShell', () => {
     })
 
     expect(close).not.toBeNull()
+    expect(sidebar()).toBeNull()
+  })
+
+  /** Turning a tablet or narrowing the window must not build the page anew (frontend issue #1). */
+  it('appShellKeepsThePageStateAcrossTheWidthTest', async () => {
+    const resize = resizableViewport(true)
+    await render(SESSION, <CountingPage />)
+    const counter = () =>
+      [...container.querySelectorAll('button')].find((entry) =>
+        entry.textContent?.startsWith('Gezählt'),
+      )
+    await act(async () => {
+      counter()?.click()
+      counter()?.click()
+    })
+
+    resize(false)
+    const narrowText = counter()?.textContent
+    const narrowSidebar = sidebar()
+    resize(true)
+
+    expect(narrowText).toBe('Gezählt 2')
+    expect(narrowSidebar).toBeNull()
+    expect(sidebar()).not.toBeNull()
+    expect(counter()?.textContent).toBe('Gezählt 2')
+  })
+
+  /** A drawer left open does not hang open again the next time the window narrows. */
+  it('appShellClosesTheDrawerWhenTheWidthChangesTest', async () => {
+    const resize = resizableViewport(false)
+    await render()
+    await act(async () => {
+      menuButton()?.click()
+    })
+
+    resize(true)
+    resize(false)
+
+    expect(menuButton()?.getAttribute('aria-expanded')).toBe('false')
     expect(sidebar()).toBeNull()
   })
 

@@ -43,10 +43,23 @@ const FOLD = { duration: 0.26, ease: [0.16, 1, 0.3, 1] } as const
  *
  * <p>Navigation entries are filtered by permission. That only tidies the sidebar. The
  * backend refuses the request either way.
+ *
+ * <p><b>The page has one fixed place in the tree.</b> Only the frame around it changes with the
+ * width: the sidebar beside it, or a bar with a drawer above it. Were the two layouts two trees,
+ * React would build the page anew whenever the window crosses 768 pixels or a tablet turns, and
+ * every unsaved entry and every result on it would be gone (frontend issue #1).
  */
 export function AppShell() {
   const { collapsed, narrow, toggle } = useSidebarCollapsed()
   const [drawerOpen, setDrawerOpen] = useState(false)
+  const [narrowBefore, setNarrowBefore] = useState(narrow)
+
+  // A drawer left open on a phone must not hang open again when the window narrows later.
+  // Adjusted during render rather than in an effect, so it never paints open for a frame.
+  if (narrow !== narrowBefore) {
+    setNarrowBefore(narrow)
+    setDrawerOpen(false)
+  }
 
   // Escape closes the drawer, as it closes every other layer above the content.
   useEffect(() => {
@@ -59,53 +72,64 @@ export function AppShell() {
   }, [drawerOpen])
 
   // Narrow screens: no sidebar beside the content. A bar opens it as a drawer over the page,
-  // and a click on a link or on the backdrop closes it again.
-  if (narrow) {
-    return (
-      <div className="flex min-h-screen flex-col bg-canvas">
-        <div className="sticky top-0 z-30 flex items-center gap-3 border-b border-line-subtle bg-canvas px-4 py-3">
-          <button
-            type="button"
-            onClick={() => setDrawerOpen(true)}
-            aria-expanded={drawerOpen}
-            className="inline-flex h-control shrink-0 items-center gap-2 rounded-[var(--radius-md)] border border-line px-3 text-body"
-          >
-            <Menu size={16} aria-hidden />
-            Navigation
-          </button>
-          {/* The stopwatch has to be stoppable on the phone without opening the menu first. */}
-          <TimerButton place="bar" />
-        </div>
-        {drawerOpen && (
-          <>
-            <button
-              type="button"
-              aria-label="Navigation schliessen"
-              onClick={() => setDrawerOpen(false)}
-              className="fixed inset-0 z-40 cursor-default bg-black/40"
-            />
-            <Sidebar
-              collapsed={false}
-              onToggle={() => setDrawerOpen(false)}
-              overlay
-              onNavigate={() => setDrawerOpen(false)}
-            />
-          </>
-        )}
-        <div className="flex min-w-0 flex-1 flex-col">
-          <Outlet />
-        </div>
-      </div>
-    )
-  }
-
+  // and a click on a link or on the backdrop closes it again. The keys hold the page in its
+  // place while the frame beside it is swapped.
   return (
-    <div className="flex min-h-screen bg-canvas">
-      <Sidebar collapsed={collapsed} onToggle={toggle} />
-      <div className="flex min-w-0 flex-1 flex-col">
+    <div className={`flex min-h-screen bg-canvas ${narrow ? 'flex-col' : ''}`}>
+      {narrow ? (
+        <NarrowBar
+          key="bar"
+          drawerOpen={drawerOpen}
+          onOpen={() => setDrawerOpen(true)}
+          onClose={() => setDrawerOpen(false)}
+        />
+      ) : (
+        <Sidebar key="sidebar" collapsed={collapsed} onToggle={toggle} />
+      )}
+      <div key="page" className="flex min-w-0 flex-1 flex-col">
         <Outlet />
       </div>
     </div>
+  )
+}
+
+/** The frame of a narrow screen: a bar above the page, and the sidebar as a drawer over it. */
+function NarrowBar({
+  drawerOpen,
+  onOpen,
+  onClose,
+}: {
+  drawerOpen: boolean
+  onOpen: () => void
+  onClose: () => void
+}) {
+  return (
+    <>
+      <div className="sticky top-0 z-30 flex items-center gap-3 border-b border-line-subtle bg-canvas px-4 py-3">
+        <button
+          type="button"
+          onClick={onOpen}
+          aria-expanded={drawerOpen}
+          className="inline-flex h-control shrink-0 items-center gap-2 rounded-[var(--radius-md)] border border-line px-3 text-body"
+        >
+          <Menu size={16} aria-hidden />
+          Navigation
+        </button>
+        {/* The stopwatch has to be stoppable on the phone without opening the menu first. */}
+        <TimerButton place="bar" />
+      </div>
+      {drawerOpen && (
+        <>
+          <button
+            type="button"
+            aria-label="Navigation schliessen"
+            onClick={onClose}
+            className="fixed inset-0 z-40 cursor-default bg-black/40"
+          />
+          <Sidebar collapsed={false} onToggle={onClose} overlay onNavigate={onClose} />
+        </>
+      )}
+    </>
   )
 }
 
