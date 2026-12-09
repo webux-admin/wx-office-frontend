@@ -45,7 +45,10 @@ Stand der Module (in dieser Reihenfolge gebaut):
   Rechnung exakt schliesst; Satz und Leistungsdatum kopiert das Backend. «Gutschrift» ist keine
   Ausgleichsart mehr im Zahlungsdialog. Ein Guthaben aus einer Gutschrift wird mit einer
   negativen Zahlung zurückgezahlt, nicht einbehalten; ein gemischter Überschuss wird geteilt
-  (ADR-0079 bis ADR-0081, Backend ADR-0155 bis ADR-0157). Der **Kommentar** einer freien Position
+  (ADR-0079 bis ADR-0081, Backend ADR-0155 bis ADR-0157). Wer einen Überschuss **einbehält**,
+  bekommt im Ausbuchungsdialog die Valuta der jüngsten Zahlung als Buchungsdatum und eine
+  Warnung, wenn das Datum in einem anderen Kalenderquartal liegt; speichern bleibt möglich
+  (ADR-0104, Backend ADR-0193). Der **Kommentar** einer freien Position
   und die **Kommentarzeile** sind derselbe Editor wie der Text einer Zeit: formatiert statt Zeichen,
   Leiste oben, Enter macht dort eine neue Zeile; die Positionstabelle zeigt beide so, wie sie
   gedruckt werden (`FormattedText`, ADR-0091, Backend ADR-0170). Ein Beleg mit **mehreren

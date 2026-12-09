@@ -1,6 +1,7 @@
-import { formatAmount, isCompleteIsoDate, parseDecimal, toIsoDate } from '../../lib/format'
+import { formatAmount, formatDate, isCompleteIsoDate, parseDecimal, toIsoDate } from '../../lib/format'
 import type { WriteOffBody } from '../../lib/openItem'
-import type { WriteOffReason } from '../../lib/types'
+import { stillCounts } from '../../lib/receivable'
+import type { Payment, WriteOffReason } from '../../lib/types'
 
 /**
  * The write-off dialog as a piece of state, with the checks it can make itself.
@@ -8,7 +9,8 @@ import type { WriteOffReason } from '../../lib/types'
  * <p>Nothing here recalculates what the backend decides. Whether a reason reduces the
  * consideration, what the tax consequence comes to and which period it lands in are its
  * answers — this file only catches what somebody can see at a glance, so the screen says it
- * in German instead of echoing a sentence from the server.
+ * in German instead of echoing a sentence from the server. One of those is a keep booked in
+ * another quarter than the money arrived in.
  */
 
 /** What the dialog edits. */
@@ -33,25 +35,80 @@ export const MAX_TEXT_LENGTH = 500
  * time. <b>Never with a negative amount</b>: an overpayment is a credit the customer is owed,
  * and it is kept with its own reason rather than written off.
  *
+ * <p><b>A keep is booked on the day the money arrived.</b> Its tax arises with the booking
+ * (backend ADR-0193), so the value date of the latest payment is the proposal — never a day
+ * after today, which the backend refuses.
+ *
  * @param open  what is still open, `undefined` while it is not known yet. Negative means
  *              the customer overpaid, and that is what a kept surplus is proposed with
  * @param today the day to book on, as `yyyy-MM-dd`
  * @param reason the reason to start on; the overpayment case pre-fills the other way
+ * @param paidOn the value date of the latest payment, `yyyy-MM-dd`; only a keep uses it
  */
 export function proposedWriteOff(open: number | undefined, today = toIsoDate(),
-                                 reason: WriteOffReason = 'KLEINDIFFERENZ'): WriteOffForm {
+                                 reason: WriteOffReason = 'KLEINDIFFERENZ',
+                                 paidOn?: string): WriteOffForm {
   // The one reason that moves the other way: an overpayment kept is proposed with the
   // surplus, which is what a negative open amount is (backend ADR-0105).
   const proposed = reason === 'UEBERZAHLUNG'
     ? (open !== undefined && open < 0 ? (-open).toFixed(2) : '')
     : (open !== undefined && open > 0 ? open.toFixed(2) : '')
+  const keptOn = reason === 'UEBERZAHLUNG' && paidOn !== undefined && paidOn < today
+    ? paidOn
+    : today
   return {
     reason,
     amount: proposed,
-    bookingDate: today,
+    bookingDate: keptOn,
     evidence: '',
     note: '',
   }
+}
+
+/**
+ * The value date of the latest payment that brought money onto the Rechnung.
+ *
+ * <p>Only lines of the kind `PAYMENT` that still count: a counter line takes money back, and
+ * a line that was taken back brought none in the end. A Gutschrift, a discount or a voucher
+ * moves no money, so none of them dates a keep.
+ *
+ * @param payments the settlement history of the Rechnung
+ * @returns `yyyy-MM-dd`, or `undefined` where no money arrived
+ */
+export function latestPaymentValueDate(payments: readonly Payment[]): string | undefined {
+  let latest: string | undefined
+  for (const payment of payments) {
+    if (payment.kind !== 'PAYMENT' || payment.amount <= 0 || !stillCounts(payment)) continue
+    if (latest === undefined || payment.valueDate > latest) latest = payment.valueDate
+  }
+  return latest
+}
+
+/**
+ * Warns when a keep is booked in another quarter than the money arrived in.
+ *
+ * <p>The tax on a kept surplus lands in the period of its booking date (MWSTG Art. 41 Abs. 1).
+ * The tenant's own period is not on record, so the measure is the calendar quarter, the
+ * ordinary period of the effective method (Art. 35 Abs. 1 Bst. a). A warning, not a refusal:
+ * the keep may be booked later on purpose (backend ADR-0193).
+ *
+ * @param form   what is typed
+ * @param paidOn the value date of the latest payment, `yyyy-MM-dd`
+ * @returns the German warning, or `null` where there is nothing to warn of
+ */
+export function keepPeriodWarning(form: WriteOffForm, paidOn: string | undefined): string | null {
+  if (form.reason !== 'UEBERZAHLUNG' || paidOn === undefined) return null
+  if (!isCompleteIsoDate(form.bookingDate) || !isCompleteIsoDate(paidOn)) return null
+  const paidIn = quarterOf(paidOn)
+  const bookedIn = quarterOf(form.bookingDate)
+  if (paidIn === bookedIn) return null
+  return `Das Geld ist am ${formatDate(paidOn)} eingegangen, im ${paidIn}; gebucht wird im ${bookedIn}. Die Steuer auf den Einbehalt fällt in die MWST-Periode des Buchungsdatums.`
+}
+
+/** The calendar quarter of a day, as it is read out: `4. Quartal 2026`. */
+function quarterOf(isoDate: string): string {
+  const month = Number(isoDate.slice(5, 7))
+  return `${Math.ceil(month / 3)}. Quartal ${isoDate.slice(0, 4)}`
 }
 
 /**

@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import type { Payment } from '../../lib/types'
 import {
+  keepPeriodWarning,
+  latestPaymentValueDate,
   proposedWriteOff,
   toWriteOffPayload,
   writeOffComplaint,
@@ -7,6 +10,26 @@ import {
 } from './writeOffForm'
 
 const TODAY = '2026-08-29'
+
+/** One settlement line on the Rechnung, in francs. */
+function payment(over: Partial<Payment> = {}): Payment {
+  return {
+    id: 1,
+    documentId: 11,
+    kind: 'PAYMENT',
+    amount: 100,
+    currency: 'CHF',
+    valueDate: '2026-08-25',
+    originalAmount: 100,
+    originalCurrency: 'CHF',
+    exchangeRate: 1,
+    exchangeRateUnit: 1,
+    source: 'MANUAL',
+    recordedAt: '2026-08-25T09:00:00Z',
+    recordedBy: 'muster',
+    ...over,
+  }
+}
 
 function form(overrides: Partial<WriteOffForm> = {}): WriteOffForm {
   return {
@@ -166,5 +189,109 @@ describe('writeOffForm', () => {
     const form = { ...proposedWriteOff(-7, TODAY, 'UEBERZAHLUNG') }
 
     expect(writeOffComplaint(form, -7, TODAY)).toBeNull()
+  })
+
+  // --- the day a keep is booked on (backend ADR-0193) ------------------------
+
+  /** The tax on a keep arises with its booking, so it is proposed on the day the money came. */
+  it('proposedWriteOffOfAKeepOnTheValueDateTest', () => {
+    const proposed = proposedWriteOff(-0.4, TODAY, 'UEBERZAHLUNG', '2026-08-25')
+
+    expect(proposed.bookingDate).toBe('2026-08-25')
+    expect(proposed.amount).toBe('0.40')
+  })
+
+  it('proposedWriteOffOfAKeepWithoutAPaymentTest', () => {
+    expect(proposedWriteOff(-0.4, TODAY, 'UEBERZAHLUNG').bookingDate).toBe(TODAY)
+  })
+
+  /** A value date ahead of today would be refused as a future booking date. */
+  it('proposedWriteOffOfAKeepValuedAfterTodayTest', () => {
+    expect(proposedWriteOff(-0.4, TODAY, 'UEBERZAHLUNG', '2026-08-31').bookingDate).toBe(TODAY)
+    expect(proposedWriteOff(-0.4, TODAY, 'UEBERZAHLUNG', TODAY).bookingDate).toBe(TODAY)
+  })
+
+  /** Every other reason corrects in the period it is booked in, which is today by default. */
+  it('proposedWriteOffOfAnotherReasonIgnoresTheValueDateTest', () => {
+    expect(proposedWriteOff(0.2, TODAY, 'KLEINDIFFERENZ', '2026-08-25').bookingDate).toBe(TODAY)
+  })
+
+  // --- latestPaymentValueDate ----------------------------------------------
+
+  it('latestPaymentValueDateTest', () => {
+    const payments = [
+      payment({ id: 1, valueDate: '2026-07-10' }),
+      payment({ id: 2, valueDate: '2026-08-25' }),
+      payment({ id: 3, valueDate: '2026-08-01' }),
+    ]
+
+    expect(latestPaymentValueDate(payments)).toBe('2026-08-25')
+  })
+
+  it('latestPaymentValueDateWithoutPaymentsTest', () => {
+    expect(latestPaymentValueDate([])).toBeUndefined()
+  })
+
+  /** A Gutschrift, a voucher or a discount moves no money, so none of them dates a keep. */
+  it('latestPaymentValueDateOfLinesWithoutMoneyTest', () => {
+    const payments = [
+      payment({ id: 1, valueDate: '2026-07-10' }),
+      payment({ id: 2, kind: 'CREDIT', valueDate: '2026-08-20', creditNoteId: 21 }),
+      payment({ id: 3, kind: 'VOUCHER', valueDate: '2026-08-21', voucherNumber: 'G-7' }),
+      payment({ id: 4, kind: 'DISCOUNT', valueDate: '2026-08-22' }),
+    ]
+
+    expect(latestPaymentValueDate(payments)).toBe('2026-07-10')
+  })
+
+  /** A payment that was taken back brought nothing in the end, and neither did its counter. */
+  it('latestPaymentValueDateOfAReversedPaymentTest', () => {
+    const payments = [
+      payment({ id: 1, valueDate: '2026-07-10' }),
+      payment({ id: 2, valueDate: '2026-08-20', reversedByPaymentId: 3 }),
+      payment({ id: 3, amount: -100, valueDate: '2026-08-20', reversesPaymentId: 2 }),
+    ]
+
+    expect(latestPaymentValueDate(payments)).toBe('2026-07-10')
+    expect(latestPaymentValueDate(payments.slice(1))).toBeUndefined()
+  })
+
+  // --- keepPeriodWarning ---------------------------------------------------
+
+  it('keepPeriodWarningTest', () => {
+    const kept = form({ reason: 'UEBERZAHLUNG', bookingDate: '2026-10-05' })
+
+    expect(keepPeriodWarning(kept, '2026-08-25')).toBe(
+      'Das Geld ist am 25.08.2026 eingegangen, im 3. Quartal 2026; gebucht wird im 4. Quartal 2026. Die Steuer auf den Einbehalt fällt in die MWST-Periode des Buchungsdatums.',
+    )
+  })
+
+  it('keepPeriodWarningInTheSameQuarterTest', () => {
+    const kept = form({ reason: 'UEBERZAHLUNG', bookingDate: '2026-09-30' })
+
+    expect(keepPeriodWarning(kept, '2026-07-01')).toBeNull()
+  })
+
+  /** The last day of a quarter and the first of the next are two periods. */
+  it('keepPeriodWarningAtTheQuarterBoundaryTest', () => {
+    expect(keepPeriodWarning(form({ reason: 'UEBERZAHLUNG', bookingDate: '2026-10-01' }),
+      '2026-09-30')).toContain('3. Quartal 2026')
+    expect(keepPeriodWarning(form({ reason: 'UEBERZAHLUNG', bookingDate: '2027-01-01' }),
+      '2026-12-31')).toContain('gebucht wird im 1. Quartal 2027')
+  })
+
+  /** The same quarter of another year is another period. */
+  it('keepPeriodWarningInTheSameQuarterOfAnotherYearTest', () => {
+    expect(keepPeriodWarning(form({ reason: 'UEBERZAHLUNG', bookingDate: '2027-08-25' }),
+      '2026-08-25')).toContain('3. Quartal 2027')
+  })
+
+  /** Only a keep is dated by the money; nothing to compare without a payment or a date. */
+  it('keepPeriodWarningWithoutAKeepTest', () => {
+    expect(keepPeriodWarning(form({ bookingDate: '2026-10-05' }), '2026-08-25')).toBeNull()
+    expect(keepPeriodWarning(form({ reason: 'UEBERZAHLUNG', bookingDate: '2026-10-05' }),
+      undefined)).toBeNull()
+    expect(keepPeriodWarning(form({ reason: 'UEBERZAHLUNG', bookingDate: '2026-1' }),
+      '2026-08-25')).toBeNull()
   })
 })

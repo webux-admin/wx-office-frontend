@@ -409,6 +409,35 @@ describe('DocumentReceivablePanel', () => {
     expect(field('Betrag in CHF')?.value).toBe('10.00')
   })
 
+  /**
+   * <b>A keep starts on the day the money came.</b> Its tax arises with the booking, so a keep
+   * booked in another quarter than the payment is warned about, not refused (backend
+   * ADR-0193).
+   */
+  it('documentReceivablePanelKeepsOnTheValueDateOfThePaymentTest', async () => {
+    item = openItem({ totalGross: 1000, settled: 1000.4, open: -0.4 })
+    payments = [creditLine({ id: 1, kind: 'PAYMENT', amount: 1000.4, valueDate: '2026-08-25' })]
+
+    await render()
+    await act(async () => {
+      button('Einbehalten')?.click()
+    })
+    await settle()
+
+    expect(field('Buchungsdatum')?.value).toBe('2026-08-25')
+    expect(text()).not.toContain('MWST-Periode des Buchungsdatums')
+
+    await act(async () => {
+      type(field('Buchungsdatum')!, '2026-10-05')
+    })
+
+    expect(text()).toContain('gebucht wird im 4. Quartal 2026')
+    // The panel has an «Ausbuchen» of its own; the one that saves is in the dialog.
+    const save = [...document.querySelectorAll('[role="dialog"] button')]
+      .find((entry) => entry.textContent === 'Ausbuchen') as HTMLButtonElement | undefined
+    expect(save?.disabled).toBe(false)
+  })
+
   it('documentReceivablePanelHidesTheRefundWithoutTheRightTest', async () => {
     item = openItem({ totalGross: 1250, settled: 1375, open: -125 })
     payments = [

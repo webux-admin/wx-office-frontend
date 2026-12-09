@@ -37,6 +37,7 @@ import {
   salesDocumentListKey,
 } from '../../lib/salesDocument'
 import { WriteOffDialog } from '../openitem/WriteOffDialog'
+import { latestPaymentValueDate } from '../openitem/writeOffForm'
 import type { SalesDocumentKind } from '../../lib/salesDocument'
 import type { Payment, PaymentKind } from '../../lib/types'
 
@@ -602,6 +603,7 @@ export function DocumentReceivablePanel({
         keepLimit={advice.data?.keepLimit}
         keepMaximum={advice.data?.keepMaximum}
         initialReason={keepingSurplus ? 'UEBERZAHLUNG' : undefined}
+        paidOn={latestPaymentValueDate(payments.data ?? [])}
         onClose={() => {
           setWritingOff(false)
           setKeepingSurplus(false)

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { Button } from '../../components/Button'
 import { Dialog } from '../../components/Dialog'
-import { ErrorNotice } from '../../components/Notice'
+import { ErrorNotice, WarningNotice } from '../../components/Notice'
 import { SelectField } from '../../components/SelectField'
 import { TextField } from '../../components/TextField'
 import { formatAmount, toIsoDate } from '../../lib/format'
@@ -14,6 +14,7 @@ import {
 } from '../../lib/openItem'
 import type { WriteOffReason } from '../../lib/types'
 import {
+  keepPeriodWarning,
   proposedWriteOff,
   toWriteOffPayload,
   writeOffComplaint,
@@ -31,7 +32,8 @@ import {
  *
  * <p>The rate of the correction comes from the original invoice and the period from the
  * booking date. Both are worked out by the backend; this dialog sends the date and shows what
- * it means.
+ * it means. A keep starts on the value date of the latest payment, and a keep booked in
+ * another quarter than that is warned about, not refused (backend ADR-0193).
  *
  * @param open      what is still open on the Rechnung, for the pre-fill and the ceiling
  * @param onWritten called after a write-off was stored, so the caller can refresh its lists
@@ -46,6 +48,7 @@ export function WriteOffDialog({
   keepLimit,
   keepMaximum,
   initialReason,
+  paidOn,
   onClose,
   onWritten,
 }: {
@@ -61,22 +64,29 @@ export function WriteOffDialog({
   keepMaximum?: number
   /** What the dialog starts on; the overpayment case opens straight on its reason. */
   initialReason?: WriteOffReason
+  /**
+   * The value date of the latest payment of the Rechnung, `yyyy-MM-dd`. A keep is proposed
+   * on it; without it a keep starts on today and nothing is warned about.
+   */
+  paidOn?: string
   onClose: () => void
   onWritten: () => void
 }) {
   const [form, setForm] = useState<WriteOffForm>(
-    () => proposedWriteOff(openAmount, undefined, initialReason))
+    () => proposedWriteOff(openAmount, undefined, initialReason, paidOn))
   const today = toIsoDate()
 
   // Adjusted while rendering rather than in an effect: what the dialog shows follows the
   // Rechnung it was opened on, and that is decided outside. A dialog reopened on another
   // Rechnung must not keep the first one's amount — the pre-fill is the whole point of
   // pre-filling. Same technique as PartnerQuickSearch.
-  const opened = open ? `${documentId}:${openAmount ?? ''}:${initialReason ?? ''}` : null
+  const opened = open
+    ? `${documentId}:${openAmount ?? ''}:${initialReason ?? ''}:${paidOn ?? ''}`
+    : null
   const [shown, setShown] = useState<string | null>(opened)
   if (opened !== shown) {
     setShown(opened)
-    if (opened !== null) setForm(proposedWriteOff(openAmount, undefined, initialReason))
+    if (opened !== null) setForm(proposedWriteOff(openAmount, undefined, initialReason, paidOn))
   }
 
   const write = useMutation({
@@ -88,6 +98,7 @@ export function WriteOffDialog({
   })
 
   const complaint = writeOffComplaint(form, openAmount, today, keepLimit, keepMaximum)
+  const periodWarning = keepPeriodWarning(form, paidOn)
 
   return (
     <Dialog
@@ -166,6 +177,7 @@ export function WriteOffDialog({
           die Korrektur der Umsatzsteuer erfolgt ausserhalb.
         </p>
 
+        {periodWarning !== null && <WarningNotice>{periodWarning}</WarningNotice>}
         {complaint !== null && (
           <p className="text-small text-text-secondary" aria-live="polite">
             {complaint}
