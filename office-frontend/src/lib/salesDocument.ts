@@ -1,3 +1,4 @@
+import type { ListKey } from './listLayout'
 import type { DocumentCategory } from './types'
 
 /**
@@ -105,14 +106,35 @@ function kind(
 }
 
 /**
+ * A kind with a list of its own, and the name under which that list keeps its choice of
+ * columns (backend ADR-0187).
+ */
+export type ListedSalesDocumentKind = SalesDocumentKind & {
+  /** The list as the server names it; a choice of columns belongs to this name. */
+  listKey: ListKey
+}
+
+/**
+ * Gives a kind its list.
+ *
+ * @param entry   the kind
+ * @param listKey the name of its list, as the server spells it
+ */
+function listed(entry: SalesDocumentKind, listKey: ListKey): ListedSalesDocumentKind {
+  return { ...entry, listKey }
+}
+
+/**
  * The Offerte, named on its own for the screens of the follow-up work: the overview list of
  * due reminders, and the offer mask handing an accepted offer over to the Auftrag.
  *
  * <p>Same reasoning as {@link ORDER_KIND}: those screens mean this kind and no other, and a
  * lookup by category would hand them a value that may be missing, for a kind that cannot be.
  */
-export const OFFER_KIND = kind('OFFER', '/offerten', 'offers', 'Offerte', 'Offerten',
-  'feminine', true)
+export const OFFER_KIND = listed(
+  kind('OFFER', '/offerten', 'offers', 'Offerte', 'Offerten', 'feminine', true),
+  'offers',
+)
 
 /**
  * The Auftrag, named on its own because two screens mean this one and no other.
@@ -120,15 +142,19 @@ export const OFFER_KIND = kind('OFFER', '/offerten', 'offers', 'Offerte', 'Offer
  * <p>Picking it out of the table by index would tie them to the order of a list, and looking
  * it up by category would hand them a value that may be missing, for a kind that cannot be.
  */
-export const ORDER_KIND = kind('ORDER', '/auftraege', 'orders', 'Auftrag', 'Aufträge',
-  'masculine')
+export const ORDER_KIND = listed(
+  kind('ORDER', '/auftraege', 'orders', 'Auftrag', 'Aufträge', 'masculine'),
+  'orders',
+)
 
 /**
  * The Rechnung, named on its own for the time billing: it writes Rechnungsentwürfe and no other
  * kind, lists the drafts of a customer and leads to the one it wrote (backend ADR-0163).
  */
-export const INVOICE_KIND = kind('INVOICE', '/rechnungen', 'invoices', 'Rechnung', 'Rechnungen',
-  'feminine', false, true)
+export const INVOICE_KIND = listed(
+  kind('INVOICE', '/rechnungen', 'invoices', 'Rechnung', 'Rechnungen', 'feminine', false, true),
+  'invoices',
+)
 
 /**
  * The kinds of document with a list of their own, in the order a sale runs through them.
@@ -138,11 +164,14 @@ export const INVOICE_KIND = kind('INVOICE', '/rechnungen', 'invoices', 'Rechnung
  * its own. It has a mask, {@link CREDIT_NOTE_KIND}, but no list and no «neu» (backend
  * ADR-0047, ADR-0155).
  */
-export const SALES_DOCUMENT_KINDS: SalesDocumentKind[] = [
+export const SALES_DOCUMENT_KINDS: ListedSalesDocumentKind[] = [
   OFFER_KIND,
   ORDER_KIND,
-  kind('DELIVERY_NOTE', '/lieferscheine', 'delivery-notes', 'Lieferschein', 'Lieferscheine',
-    'masculine'),
+  listed(
+    kind('DELIVERY_NOTE', '/lieferscheine', 'delivery-notes', 'Lieferschein', 'Lieferscheine',
+      'masculine'),
+    'delivery-notes',
+  ),
   INVOICE_KIND,
 ]
 
@@ -152,7 +181,7 @@ export const SALES_DOCUMENT_KINDS: SalesDocumentKind[] = [
  * <p>The same shape as the four, so the parts of the document mask that only ask for a
  * resource and a right — the trail, the chain, the outbox — work for it unchanged. It is not
  * in {@link SALES_DOCUMENT_KINDS}: there is no list behind `/gutschriften`, and a menu entry or
- * a tile for it would lead nowhere.
+ * a tile for it would lead nowhere. Without a list it has no choice of columns either.
  */
 export const CREDIT_NOTE_KIND = kind('CREDIT_NOTE', '/gutschriften', 'credit-notes',
   'Gutschrift', 'Gutschriften', 'feminine')
@@ -163,7 +192,9 @@ export const CREDIT_NOTE_KIND = kind('CREDIT_NOTE', '/gutschriften', 'credit-not
  * @param category the category, as the backend spells it
  * @returns the kind, or `undefined` for a category without a list
  */
-export function salesDocumentFor(category: DocumentCategory): SalesDocumentKind | undefined {
+export function salesDocumentFor(
+  category: DocumentCategory,
+): ListedSalesDocumentKind | undefined {
   return SALES_DOCUMENT_KINDS.find((entry) => entry.category === category)
 }
 

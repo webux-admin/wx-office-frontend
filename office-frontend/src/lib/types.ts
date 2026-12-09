@@ -2020,6 +2020,15 @@ export type DocumentSummary = {
   openAmount?: number
   /** Only where `openAmount` is: whether money is open and the due day has passed. */
   overdue?: boolean
+  /** The customer's reference from the head, for example an order number; absent without one. */
+  reference?: string
+  /** Only on offers that carry one: the last day the offer stands (backend ADR-0051). */
+  validUntil?: string
+  /**
+   * The day payment is due, absent without a payment term. Any kind can carry one, but only
+   * the Rechnungen list shows it: nothing else falls due (backend ADR-0187).
+   */
+  dueDate?: string
 }
 
 /** How an issued offer went: still waiting, turned into business, or turned down. */

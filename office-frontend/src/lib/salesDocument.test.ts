@@ -115,6 +115,21 @@ describe('SALES_DOCUMENT_KINDS', () => {
       expect(entry.tracking).toBe(entry.category === 'OFFER')
     }
   })
+
+  /** Each list keeps its choice of columns under the name the server's `ListKey` gives it. */
+  it('salesDocumentKindsNameTheirListTest', () => {
+    expect(SALES_DOCUMENT_KINDS.map((entry) => entry.listKey)).toEqual([
+      'offers',
+      'orders',
+      'delivery-notes',
+      'invoices',
+    ])
+  })
+
+  /** The Gutschrift has no list, so there is nothing to keep a choice of columns for. */
+  it('salesDocumentKindsLeaveTheCreditNoteWithoutListTest', () => {
+    expect('listKey' in CREDIT_NOTE_KIND).toBe(false)
+  })
 })
 
 describe('salesDocumentFor', () => {

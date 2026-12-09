@@ -1,18 +1,23 @@
 import { useRef, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
 import { Copy, FileInput, Plus } from 'lucide-react'
 import { Badge } from '../components/Badge'
 import { Button } from '../components/Button'
+import { ColumnChooser } from '../components/ColumnChooser'
 import { DataTable, type Column } from '../components/DataTable'
 import { EmptyState } from '../components/Notice'
 import { LinkButton } from '../components/LinkButton'
 import { PageHeader } from '../components/PageHeader'
 import { SplitButton, type SplitButtonAction } from '../components/SplitButton'
 import { Panel } from '../components/Panel'
+import { QuickSearchField } from '../components/QuickSearch'
+import { useListLayout } from '../components/useListLayout'
+import { useQuickSearch } from '../components/useQuickSearch'
 import { useAuth } from '../auth/useAuth'
 import { RequireTenant } from '../layout/RequireTenant'
 import { api } from '../lib/api'
+import { DOCUMENT_LIST_FIXED_COLUMN, documentListDefaultColumns } from '../lib/documentList'
 import { formatAmount, formatCount, formatDate } from '../lib/format'
 import { invoiceLabel, issueOrder, mayIssueMany, maySendMany } from '../lib/invoiceRun'
 import { useRunsModule } from '../lib/modules'
@@ -22,7 +27,7 @@ import {
   INVOICE_KIND,
   indefiniteArticle,
   salesDocumentListKey,
-  type SalesDocumentKind,
+  type ListedSalesDocumentKind,
 } from '../lib/salesDocument'
 import type {
   DocumentStatus,
@@ -115,18 +120,27 @@ const RECEIVABLE_FILTERS: DocumentFilter[] = [
  * <p>Status, order and count come from the server. The rows are heads without lines: what a
  * list shows is the head of a document, and loading the lines cost a query per row.
  *
+ * <p>Which columns the list shows is the user's choice, else the default of the tenant, each
+ * kind on its own; the quick search runs through the number, the recipient and the reference,
+ * as far as they are on screen (backend ADR-0187, ADR-0100).
+ *
  * @param kind which kind of document this list shows, named by the route
  */
-export function SalesDocumentListPage({ kind }: { kind: SalesDocumentKind }) {
+export function SalesDocumentListPage({ kind }: { kind: ListedSalesDocumentKind }) {
   return (
     <RequireTenant permission={kind.rights.read}>
-      {/* Keyed: what is ticked belongs to the tenant it was ticked in. */}
-      {(tenantId) => <DocumentList key={tenantId} tenantId={tenantId} kind={kind} />}
+      {/* Keyed: what is ticked belongs to the tenant it was ticked in, and filter, search and
+          order belong to the kind they were chosen for. The four routes render this same
+          component, so without the kind in the key the Rechnungen would inherit a sorting by
+          «Gültig bis» from the Offerten, which their server refuses (backend ADR-0187). */}
+      {(tenantId) => (
+        <DocumentList key={`${tenantId}:${kind.category}`} tenantId={tenantId} kind={kind} />
+      )}
     </RequireTenant>
   )
 }
 
-function DocumentList({ tenantId, kind }: { tenantId: number; kind: SalesDocumentKind }) {
+function DocumentList({ tenantId, kind }: { tenantId: number; kind: ListedSalesDocumentKind }) {
   const statusLabel = useCatalogueLabel(tenantId, 'document-status')
   const outcomeLabel = useCatalogueLabel(tenantId, 'offer-outcome')
   const { can } = useAuth()
@@ -136,6 +150,7 @@ function DocumentList({ tenantId, kind }: { tenantId: number; kind: SalesDocumen
       ? RECEIVABLE_FILTERS
       : FILTERS
   const [filterId, setFilterId] = useState('alle')
+  const search = useQuickSearch()
   const [page, setPage] = useState(0)
   const [sort, setSort] = useState('documentDate,desc')
 
@@ -143,33 +158,12 @@ function DocumentList({ tenantId, kind }: { tenantId: number; kind: SalesDocumen
   const origin = originState(kind.path, kind.plural)
 
   const filter = filters.find((entry) => entry.id === filterId) ?? filters[0]
-  // The outcome travels in the query string and with it in the cache key, like every other
-  // filter; the server does the narrowing.
-  const query = listQuery({
-    status: filter.status === undefined ? undefined : [filter.status],
-    outcome: filter.outcome,
-    expired: filter.expired,
-    overdue: filter.overdue,
-    page,
-    size: PAGE_SIZE,
-    sort,
-  })
-  // The kind belongs in the key: the four lists read the same shape off four resources, and
-  // without it the Rechnungen would be answered out of the cache with the Aufträge.
-  const documents = useQuery({
-    queryKey: salesDocumentListKey(kind, tenantId, query),
-    queryFn: () =>
-      api.get<Page<DocumentSummary>>(`/api/tenants/${tenantId}/${kind.resource}?${query}`),
-  })
 
-  // The status filter, the order and the count are the server's answer. A list row carries
-  // no lines any more, which is why this is a DocumentSummary and not a SalesDocument.
-  const result = documents.data ?? emptyPage<DocumentSummary>()
-  const rows = result.content
-
+  // Keys of the server's catalogue (backend ADR-0187): the same word picks the column on
+  // screen, sorts it and decides what the search looks into.
   const columns: Column<DocumentSummary>[] = [
     {
-      key: 'number',
+      key: 'documentNumber',
       header: 'Nummer',
       width: 'w-[9.375rem]',
       sortKey: 'documentNumber',
@@ -184,17 +178,27 @@ function DocumentList({ tenantId, kind }: { tenantId: number; kind: SalesDocumen
       ),
     },
     {
-      key: 'date',
+      key: 'documentDate',
       header: 'Datum',
       width: 'w-[6.875rem]',
       sortKey: 'documentDate',
       render: (row) => formatDate(row.documentDate),
     },
     {
-      key: 'partner',
+      key: 'partnerName',
       header: 'Empfänger',
       sortKey: 'partnerName',
       render: (row) => row.partnerName ?? `Kunde ${row.partnerId}`,
+    },
+    {
+      key: 'reference',
+      header: 'Referenz',
+      render: (row) =>
+        row.reference === undefined ? (
+          <Nothing />
+        ) : (
+          <span className="text-text-secondary">{row.reference}</span>
+        ),
     },
     {
       key: 'status',
@@ -215,14 +219,14 @@ function DocumentList({ tenantId, kind }: { tenantId: number; kind: SalesDocumen
         ),
     },
     {
-      key: 'net',
+      key: 'totalNet',
       header: 'Netto',
       align: 'right',
       width: 'w-[7.5rem]',
       render: (row) => formatAmount(row.totalNet),
     },
     {
-      key: 'gross',
+      key: 'totalGross',
       header: 'Brutto',
       align: 'right',
       width: 'w-[8.125rem]',
@@ -236,17 +240,79 @@ function DocumentList({ tenantId, kind }: { tenantId: number; kind: SalesDocumen
     },
   ]
 
-  // Only where money can be owed. The column is absent, not empty, on the other three
-  // kinds — a «Offen» column full of dashes would suggest the question had been asked.
-  if (kind.receivable) {
+  // Only the Offerte stands until a day (backend ADR-0051); the server refuses the column on
+  // every other list.
+  if (kind.tracking) {
     columns.push({
-      key: 'open',
-      header: 'Offen',
-      align: 'right',
-      width: 'w-[8.75rem]',
-      render: (row) => <OpenCell row={row} />,
+      key: 'validUntil',
+      header: 'Gültig bis',
+      width: 'w-[6.875rem]',
+      sortKey: 'validUntil',
+      render: (row) => (row.validUntil === undefined ? <Nothing /> : formatDate(row.validUntil)),
     })
   }
+
+  // Only where money can be owed. The columns are absent, not empty, on the other three
+  // kinds — a «Offen» column full of dashes would suggest the question had been asked. A due
+  // day can stand on an Auftrag too, but nothing there ever falls due.
+  if (kind.receivable) {
+    columns.push(
+      {
+        key: 'dueDate',
+        header: 'Fällig',
+        width: 'w-[6.875rem]',
+        sortKey: 'dueDate',
+        render: (row) => (row.dueDate === undefined ? <Nothing /> : formatDate(row.dueDate)),
+      },
+      {
+        key: 'open',
+        header: 'Offen',
+        align: 'right',
+        width: 'w-[8.75rem]',
+        render: (row) => <OpenCell row={row} />,
+      },
+    )
+  }
+
+  const layout = useListLayout(
+    tenantId,
+    kind.listKey,
+    columns,
+    documentListDefaultColumns(kind),
+    DOCUMENT_LIST_FIXED_COLUMN,
+  )
+
+  // The outcome travels in the query string and with it in the cache key, like every other
+  // filter; the server does the narrowing.
+  const query = listQuery({
+    status: filter.status === undefined ? undefined : [filter.status],
+    outcome: filter.outcome,
+    expired: filter.expired,
+    overdue: filter.overdue,
+    search: search.term,
+    page,
+    size: PAGE_SIZE,
+    sort,
+    columns: layout.keys,
+  })
+  // The kind belongs in the key: the four lists read the same shape off four resources, and
+  // without it the Rechnungen would be answered out of the cache with the Aufträge.
+  const documents = useQuery({
+    queryKey: salesDocumentListKey(kind, tenantId, query),
+    queryFn: () =>
+      api.get<Page<DocumentSummary>>(`/api/tenants/${tenantId}/${kind.resource}?${query}`),
+    // The rows found last stay on screen while the next answer is on its way, instead of the
+    // table being replaced by its loading state on every term.
+    placeholderData: keepPreviousData,
+    // Asked once, with the columns chosen, rather than first with the default ones.
+    enabled: layout.ready,
+  })
+
+  // The status filter, the search, the order and the count are the server's answer. A list
+  // row carries no lines any more, which is why this is a DocumentSummary and not a
+  // SalesDocument.
+  const result = documents.data ?? emptyPage<DocumentSummary>()
+  const rows = result.content
 
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -386,8 +452,23 @@ function DocumentList({ tenantId, kind }: { tenantId: number; kind: SalesDocumen
             ))}
           </div>
 
+          <div className="flex flex-wrap items-end gap-4 border-b border-line-subtle px-5 py-4">
+            <QuickSearchField
+              value={search.value}
+              onChange={(next) => {
+                search.setValue(next)
+                setPage(0)
+                // A search is a filter too: what is ticked may not be among the rows found.
+                setTicked(new Map())
+              }}
+              placeholder="Sichtbare Spalten"
+              maxLength={140}
+            />
+            <ColumnChooser layout={layout} className="ml-auto" />
+          </div>
+
           <DataTable
-            columns={columns}
+            columns={layout.columns}
             rows={rows}
             keyOf={(row) => row.id}
             rowTo={(row) => `${kind.path}/${row.id}`}
@@ -411,15 +492,21 @@ function DocumentList({ tenantId, kind }: { tenantId: number; kind: SalesDocumen
             empty={
               <EmptyState
                 title={
-                  filter.id === 'alle' ? `Noch keine ${kind.plural}` : 'Nichts in diesem Status'
+                  search.term
+                    ? 'Nichts gefunden'
+                    : filter.id === 'alle'
+                      ? `Noch keine ${kind.plural}`
+                      : 'Nichts in diesem Status'
                 }
                 description={
-                  filter.id === 'alle'
-                    ? 'Ein Beleg beginnt als Entwurf und bekommt seine Nummer erst beim Ausstellen.'
-                    : 'Ein anderer Filter zeigt vielleicht mehr.'
+                  search.term
+                    ? `Für «${search.term}» gibt es in den sichtbaren Spalten keinen Treffer. Ein anderer Begriff, eine weitere Spalte oder ein anderer Filter hilft vielleicht.`
+                    : filter.id === 'alle'
+                      ? 'Ein Beleg beginnt als Entwurf und bekommt seine Nummer erst beim Ausstellen.'
+                      : 'Ein anderer Filter zeigt vielleicht mehr.'
                 }
               >
-                {filter.id === 'alle' && can(kind.rights.write) && (
+                {!search.term && filter.id === 'alle' && can(kind.rights.write) && (
                   <LinkButton to={`${kind.path}/neu`} state={origin}>
                     <Plus size={15} aria-hidden />
                     {kind.singular} erfassen
@@ -464,6 +551,11 @@ function DocumentList({ tenantId, kind }: { tenantId: number; kind: SalesDocumen
   )
 }
 
+/** The mark of a cell with nothing to show: a dash, quieter than the text beside it. */
+function Nothing() {
+  return <span className="text-text-tertiary">–</span>
+}
+
 /**
  * What one Rechnung of the list still owes.
  *
@@ -474,7 +566,7 @@ function DocumentList({ tenantId, kind }: { tenantId: number; kind: SalesDocumen
  */
 function OpenCell({ row }: { row: DocumentSummary }) {
   if (row.openAmount === undefined || row.openAmount === null) {
-    return <span className="text-text-tertiary">–</span>
+    return <Nothing />
   }
   if (row.openAmount === 0) {
     return <Badge tone="success">bezahlt</Badge>

@@ -2,11 +2,16 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthState } from '../auth/authContext'
 import { invoiceRunMemoryKey, type InvoiceRunMemory } from '../lib/invoiceRun'
-import { INVOICE_KIND, ORDER_KIND, type SalesDocumentKind } from '../lib/salesDocument'
+import {
+  INVOICE_KIND,
+  OFFER_KIND,
+  ORDER_KIND,
+  type ListedSalesDocumentKind,
+} from '../lib/salesDocument'
 import type {
   DocumentStatus,
   DocumentSummary,
@@ -16,6 +21,7 @@ import type {
   InvoiceFinaliseResult,
   InvoiceMailPreview,
   InvoiceMailResult,
+  ListLayouts,
 } from '../lib/types'
 import { SalesDocumentListPage } from './SalesDocumentListPage'
 
@@ -71,6 +77,20 @@ const ROWS = [
 /** The second page: one more draft, older than the ones on the first. */
 const SECOND_PAGE = [summary(25, 'DRAFT', 'Vogel AG', '2026-09-30')]
 
+/** The columns the Rechnungen list shows where nobody chose, as the server's catalogue names them. */
+const INVOICE_DEFAULT_COLUMNS = [
+  'documentNumber',
+  'documentDate',
+  'partnerName',
+  'status',
+  'totalNet',
+  'totalGross',
+  'open',
+]
+
+/** A term no document carries; the stub answers it with an empty page. */
+const UNKNOWN_TERM = 'xqz'
+
 function line(
   documentId: number,
   recipientName: string,
@@ -103,6 +123,10 @@ let mailResult: InvoiceMailResult
 let runFails: boolean
 /** When set, the sending answers with a fault. */
 let mailFails: boolean
+/** The stored choice of columns the server answers with. */
+let layouts: ListLayouts
+/** What the server answers when the stored choice is read. */
+let layoutStatus: number
 let client: QueryClient
 
 function json(body: unknown, status = 200) {
@@ -115,6 +139,8 @@ beforeEach(() => {
   requests = []
   runFails = false
   mailFails = false
+  layouts = {}
+  layoutStatus = 200
   rowsOfPage = [ROWS, SECOND_PAGE]
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   preview = {
@@ -186,6 +212,9 @@ beforeEach(() => {
     const method = init?.method ?? 'GET'
     const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : null
     requests.push({ method, url, body })
+    if (url.includes('/list-layouts/')) {
+      return layoutStatus === 200 ? json(layouts) : json({ detail: 'Abgewiesen' }, layoutStatus)
+    }
     if (url.endsWith('/invoice-finalise-run/preview')) return json(preview)
     if (url.endsWith('/invoice-finalise-run')) {
       return runFails ? json({ detail: 'Der Server ist nicht erreichbar.' }, 503) : json(result)
@@ -196,10 +225,11 @@ beforeEach(() => {
     if (url.endsWith('/outbox/invoice-batch')) {
       return mailFails ? json({ detail: 'Der Server ist nicht erreichbar.' }, 503) : json(mailResult)
     }
-    if (/\/(invoices|orders)\?/.test(url)) {
+    if (/\/(invoices|orders|offers)\?/.test(url)) {
       const page = Number(/[?&]page=(\d+)/.exec(url)?.[1] ?? '0')
+      const found = searchedFor(url) === UNKNOWN_TERM ? [] : (rowsOfPage[page] ?? [])
       return json({
-        content: rowsOfPage[page] ?? [],
+        content: found,
         page,
         size: 50,
         totalElements: 51,
@@ -229,7 +259,7 @@ async function settle() {
 
 async function render(
   permissions = RIGHTS,
-  kind: SalesDocumentKind = INVOICE_KIND,
+  kind: ListedSalesDocumentKind = INVOICE_KIND,
   modules = ['OUTBOX'],
   tenantId = 1,
 ) {
@@ -283,6 +313,44 @@ const previewsAsked = () =>
 async function clickOn(element: HTMLElement) {
   await act(async () => {
     element.click()
+  })
+  await settle()
+}
+
+/** The term a request searched for, `null` without one. */
+function searchedFor(url: string): string | null {
+  return new URL(url, 'http://localhost').searchParams.get('search')
+}
+
+/** The columns a request asked with, in their order. */
+function columnsOf(url: string): string[] {
+  return new URL(url, 'http://localhost').searchParams.getAll('columns')
+}
+
+/** The requests for a page of documents, in order. */
+const listsAsked = () =>
+  requests.filter((request) => /\/(invoices|orders|offers)\?/.test(request.url))
+
+/** The headings of the columns, without the one holding the box that ticks a whole page. */
+const headings = () =>
+  [...container.querySelectorAll('thead th')]
+    .filter((cell) => cell.querySelector('input') === null)
+    .map((cell) => cell.textContent ?? '')
+
+/** The rows of the column chooser, top to bottom. */
+const chooserRows = () =>
+  [...(dialog()?.querySelectorAll('li label') ?? [])].map((label) => label.textContent ?? '')
+
+/** Types into the quick search and lets its debounce and the answer run out. */
+async function searchFor(term: string) {
+  const field = container.querySelector<HTMLInputElement>('input[placeholder="Sichtbare Spalten"]')
+  if (field === null) throw new Error('no search field')
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(field, term)
+  act(() => {
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 300))
   })
   await settle()
 }
@@ -698,5 +766,185 @@ describe('SalesDocumentListPage', () => {
 
     expect(dialogText()).toContain('RE-2026-0007')
     expect(hasButton('Versenden')).toBe(false)
+  })
+
+  // --- the columns and the search (backend ADR-0187) ---------------------------------------
+
+  /** Asked once, with the columns it shows, and not first with others while the choice was read. */
+  it('salesDocumentListPageAsksWithTheVisibleColumnsTest', async () => {
+    await render()
+
+    expect(listsAsked().map((request) => columnsOf(request.url))).toEqual([
+      INVOICE_DEFAULT_COLUMNS,
+    ])
+    expect(headings()).toEqual(['Nummer', 'Datum', 'Empfänger', 'Status', 'Netto', 'Brutto', 'Offen'])
+  })
+
+  /** The Rechnungen offer «Fällig» and «Offen», but no validity. */
+  it('salesDocumentListPageOffersTheColumnsOfTheInvoicesTest', async () => {
+    await render()
+
+    await clickOn(buttonNamed('Spalten'))
+
+    expect(chooserRows()).toEqual([
+      'Nummer',
+      'Datum',
+      'Empfänger',
+      'Status',
+      'Netto',
+      'Brutto',
+      'Offen',
+      'Referenz',
+      'Fällig',
+    ])
+  })
+
+  /** The Offerten offer «Gültig bis», and nothing that is owed: the server would refuse it. */
+  it('salesDocumentListPageOffersTheColumnsOfTheOffersTest', async () => {
+    await render([...RIGHTS, 'OFFER_READ'], OFFER_KIND)
+
+    await clickOn(buttonNamed('Spalten'))
+
+    expect(chooserRows()).toEqual([
+      'Nummer',
+      'Datum',
+      'Empfänger',
+      'Status',
+      'Netto',
+      'Brutto',
+      'Referenz',
+      'Gültig bis',
+    ])
+    expect(listsAsked().map((request) => columnsOf(request.url))).toEqual([
+      ['documentNumber', 'documentDate', 'partnerName', 'status', 'totalNet', 'totalGross'],
+    ])
+  })
+
+  /** An Auftrag neither stands until a day nor falls due. */
+  it('salesDocumentListPageOffersTheColumnsOfTheOrdersTest', async () => {
+    await render(RIGHTS, ORDER_KIND)
+
+    await clickOn(buttonNamed('Spalten'))
+
+    expect(chooserRows()).toEqual([
+      'Nummer',
+      'Datum',
+      'Empfänger',
+      'Status',
+      'Netto',
+      'Brutto',
+      'Referenz',
+    ])
+  })
+
+  /** The own choice decides the columns, and the list asks with them. */
+  it('salesDocumentListPageShowsTheOwnChoiceTest', async () => {
+    rowsOfPage = [
+      [{ ...ROWS[1], reference: 'Bestellung 4711', dueDate: '2026-12-30' }, ...ROWS.slice(2)],
+    ]
+    layouts = { own: { columns: ['documentNumber', 'reference', 'dueDate', 'open'], lockVersion: 0 } }
+    await render()
+
+    expect(headings()).toEqual(['Nummer', 'Referenz', 'Fällig', 'Offen'])
+    expect(listsAsked().map((request) => columnsOf(request.url))).toEqual([
+      ['documentNumber', 'reference', 'dueDate', 'open'],
+    ])
+    const issued = container.querySelector('tbody tr:first-child')?.textContent ?? ''
+    expect(issued).toContain('Bestellung 4711')
+    expect(issued).toContain('30.12.2026')
+  })
+
+  /** A choice that cannot be read counts as none: the list opens with the columns it always had. */
+  it('salesDocumentListPageWithUnreadableChoiceTest', async () => {
+    layoutStatus = 500
+    await render()
+
+    expect(listsAsked().map((request) => columnsOf(request.url))).toEqual([
+      INVOICE_DEFAULT_COLUMNS,
+    ])
+    expect(boxes()).toHaveLength(3)
+  })
+
+  /** The term goes to the server together with the columns on screen, from the first page. */
+  it('salesDocumentListPageSearchesTheVisibleColumnsTest', async () => {
+    await render()
+    const next = container.querySelector<HTMLButtonElement>('[aria-label="Nächste Seite"]')
+    if (next === null) throw new Error('no next page')
+    await clickOn(next)
+
+    await searchFor('Meier')
+
+    const asked = listsAsked().at(-1)?.url ?? ''
+    expect(searchedFor(asked)).toBe('Meier')
+    expect(columnsOf(asked)).toEqual(INVOICE_DEFAULT_COLUMNS)
+    expect(asked).toContain('page=0')
+  })
+
+  /** A search is a filter too: what is ticked may not be among the rows it finds. */
+  it('salesDocumentListPageForgetsTheTicksOnASearchTest', async () => {
+    await render()
+    await clickOn(boxes()[0])
+    expect(hasButton('Ausstellen (1)')).toBe(true)
+
+    await searchFor('Zürcher')
+
+    expect(buttonNamed('Ausstellen').disabled).toBe(true)
+  })
+
+  /**
+   * The four routes render one component. Sorted by «Gültig bis» among the Offerten, the
+   * Rechnungen start with their own order: their server knows no validity and would answer 400.
+   */
+  it('salesDocumentListPageStartsAfreshOnAnotherKindTest', async () => {
+    // One choice for both lists: the Rechnungen keep only what they offer of it.
+    layouts = { own: { columns: ['documentNumber', 'validUntil'], lockVersion: 0 } }
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={['/offerten']}>
+          <AuthContext.Provider value={session([...RIGHTS, 'OFFER_READ'], ['OUTBOX'])}>
+            <QueryClientProvider client={client}>
+              <Link to="/rechnungen">Zu den Rechnungen</Link>
+              <Routes>
+                <Route path="/offerten" element={<SalesDocumentListPage kind={OFFER_KIND} />} />
+                <Route
+                  path="/rechnungen"
+                  element={<SalesDocumentListPage kind={INVOICE_KIND} />}
+                />
+              </Routes>
+            </QueryClientProvider>
+          </AuthContext.Provider>
+        </MemoryRouter>,
+      )
+    })
+    await settle()
+    await clickOn(buttonNamed('Gültig bis'))
+    expect(listsAsked().at(-1)?.url).toContain('/offers?')
+    expect(listsAsked().at(-1)?.url).toContain('sort=validUntil')
+    await searchFor('Meier')
+
+    const link = container.querySelector<HTMLAnchorElement>('a[href="/rechnungen"]')
+    if (link === null) throw new Error('no link to the Rechnungen')
+    await clickOn(link)
+
+    const asked = listsAsked().at(-1)?.url ?? ''
+    expect(asked).toContain('/invoices?')
+    expect(asked).toContain('sort=documentDate%2Cdesc')
+    expect(searchedFor(asked)).toBeNull()
+  })
+
+  /** Nothing found says what was looked for, and does not offer to write a document. */
+  it('salesDocumentListPageFindsNothingTest', async () => {
+    await render([...RIGHTS, 'INVOICE_WRITE'])
+
+    await searchFor(UNKNOWN_TERM)
+
+    expect(container.textContent).toContain('Nichts gefunden')
+    expect(container.textContent).toContain(
+      `Für «${UNKNOWN_TERM}» gibt es in den sichtbaren Spalten keinen Treffer.`,
+    )
+    // The header still offers a new Rechnung; the empty table does not, a search found nothing.
+    expect(hasButton('Rechnung erfassen')).toBe(true)
+    const links = [...container.querySelectorAll('a')].map((link) => link.textContent ?? '')
+    expect(links.some((text) => text.includes('erfassen'))).toBe(false)
   })
 })

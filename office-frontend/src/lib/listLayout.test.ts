@@ -55,6 +55,13 @@ describe('listLayoutsUrl', () => {
   it('listLayoutsUrlOfTheProductsTest', () => {
     expect(listLayoutsUrl(7, 'products')).toBe('/api/tenants/7/list-layouts/products')
   })
+
+  /** The one list whose name holds a hyphen of its own, spelt as the server's `ListKey`. */
+  it('listLayoutsUrlOfTheDeliveryNotesTest', () => {
+    expect(listLayoutsUrl(7, 'delivery-notes')).toBe(
+      '/api/tenants/7/list-layouts/delivery-notes',
+    )
+  })
 })
 
 describe('listLayoutsKey', () => {

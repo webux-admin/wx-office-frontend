@@ -61,7 +61,12 @@ Stand der Module (in dieser Reihenfolge gebaut):
   Tabelle, getönt, wo `omittedInPrint` es sagt, und für Screenreader «nicht gedruckt»; eine später
   angehängte Position druckt sich selbst und bleibt ungetönt. Jeder Umschalter nennt im Namen den
   Titel seines Teils. Die Maske rechnet keine
-  dieser Zeilen selbst (Backend ADR-0177)
+  dieser Zeilen selbst (Backend ADR-0177). Die vier **Beleglisten** wählen ihre Spalten wie die
+  Partnerliste, jede für sich (`listKey` an der Belegart, `lib/documentList.ts`), und haben eine
+  Schnellsuche über Nummer, Empfänger und Referenz, soweit sie sichtbar sind; «Referenz» ist in
+  jeder Liste wählbar, «Gültig bis» nur bei den Offerten, «Fällig» und «Offen» nur bei den
+  Rechnungen. Wer die Art wechselt, beginnt mit Filter, Suche und Reihenfolge von vorn (ADR-0100,
+  Backend ADR-0187)
 - **project** — Projektliste und Projektmaske unter `/projekte`, hinter dem Modulschalter
   `PROJECT`. Kunde, Kontaktperson und Verantwortlicher kommen aus den Nachschlagewegen des
   Projektmoduls, nicht aus `/partners` und `/users` (Backend ADR-0130). Die Maske bietet nur
