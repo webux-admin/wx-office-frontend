@@ -5525,6 +5525,34 @@ export type ContractService = {
 }
 
 /**
+ * Something a contract lists at 0.00 in another VAT category than the positions that pay for it
+ * (`VatCategoryWarningDto`). A warning only: one rate for all of it holds for an ancillary
+ * service, a whole supply or under the 70/30 rule, which the Treuhänder judges (backend ADR-0192).
+ */
+export type ContractVatCategoryWarning = {
+  /** The position; `null` for one that is not stored yet. */
+  positionKey: string | null
+  title: string
+  /**
+   * `POSITION` for the category of the inclusive position, `SERVICE` for the one of the service
+   * whose time the position includes.
+   */
+  source: 'POSITION' | 'SERVICE'
+  /** The code of the category that differs. */
+  vatCategory: string
+  /** The codes of the categories of the positions that pay, in the order they first appear. */
+  paidCategories: string[]
+  /** The warning in a sentence, as the mask shows it. */
+  message: string
+}
+
+/** The answer of `POST …/contracts/vat-category-check` (`VatCategoryCheckDto`). */
+export type ContractVatCategoryCheck = {
+  /** In the order of the positions; empty where nothing differs. */
+  warnings: ContractVatCategoryWarning[]
+}
+
+/**
  * Where the time a contract position includes stands in the period running today
  * (`IncludedTimeStandingDto`, `GET /time-tracking/included-time`). Text only, no traffic light
  * (backend ADR-0146, ADR-0176).

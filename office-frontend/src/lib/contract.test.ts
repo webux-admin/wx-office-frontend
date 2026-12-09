@@ -21,6 +21,7 @@ import {
   contractVersionsUrl,
   contractTerm,
   contractUrl,
+  contractVatCategoryCheckUrl,
   contractsKey,
   contractsUrl,
   emptyContractForm,
@@ -191,6 +192,11 @@ describe('contract', () => {
     expect(contractsUrl(1)).toBe('/api/tenants/1/contracts')
     expect(contractUrl(1, 5)).toBe('/api/tenants/1/contracts/5')
     expect(contractsKey(1)).toEqual(['contracts', 1])
+  })
+
+  it('contractVatCategoryCheckUrlTest', () => {
+    expect(contractVatCategoryCheckUrl(1)).toBe('/api/tenants/1/contracts/vat-category-check')
+    expect(contractVatCategoryCheckUrl(42)).toBe('/api/tenants/42/contracts/vat-category-check')
   })
 
   it('contractCustomersUrlTest', () => {

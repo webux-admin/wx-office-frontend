@@ -303,6 +303,15 @@ export function contractStepUrl(
 
 /**
  * @param tenantId the tenant
+ * @returns address of the check that names what a contract lists at 0.00 in another VAT
+ *   category than the positions that pay for it (backend ADR-0192)
+ */
+export function contractVatCategoryCheckUrl(tenantId: number): string {
+  return `${contractsUrl(tenantId)}/vat-category-check`
+}
+
+/**
+ * @param tenantId the tenant
  * @param contractId the contract
  * @returns address of its versions, newest first
  */

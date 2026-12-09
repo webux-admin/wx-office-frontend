@@ -89,7 +89,12 @@ Stand der Module (in dieser Reihenfolge gebaut):
   Schritte «Aktivieren» (mit Rückfrage) und «Beenden» (Dialog mit letztem Tag und Grund aus dem
   Katalog), gesperrt solange etwas ungespeichert ist; ein aktiver Vertrag fragt bei einer
   Änderung am Vereinbarten nach «Änderung gilt ab», ein beendeter lässt nur die Notiz ändern;
-  das Register «Versionen» zeigt Verlauf und Versionen nur lesend (ADR-0073, Backend ADR-0145). SLA-Werte
+  das Register «Versionen» zeigt Verlauf und Versionen nur lesend (ADR-0073, Backend ADR-0145).
+  Vor beidem, was vereinbart — Aktivieren und neue Version —, prüft die Maske die
+  **MWST-Kategorien** über `/contracts/vat-category-check`: der Aktivieren-Dialog zeigt die
+  Warnungen und wartet auf sie, eine neue Version fragt nur mit Warnungen «Trotzdem speichern»; die
+  Warnung hält nichts auf, auch eine gescheiterte Prüfung nicht, und ein Entwurf wird nicht geprüft
+  (ADR-0103, Backend ADR-0192). SLA-Werte
   im eigenen Panel «Service-Level» mit Dialog: Kennzahl aus dem festen Katalog, nur die Einheiten,
   die sie erlaubt, Zielwert im Bereich der Einheit und ein Text; überall nur als Satz, keine Ampel,
   in der Liste die ersten zwei als Text; eine Änderung am aktiven Vertrag fragt nach «Änderung gilt

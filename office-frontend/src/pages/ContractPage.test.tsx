@@ -11,6 +11,7 @@ import type {
   ContractIncludedTimeStanding,
   ContractService,
   ContractStatusChange,
+  ContractVatCategoryWarning,
   ContractVersion,
   Product,
 } from '../lib/types'
@@ -175,6 +176,19 @@ const VERSION_TWO: ContractVersion = {
   createdAt: '2027-11-20T09:00:00Z',
 }
 
+/** Support in the reduced rate, paid in the standard rate, as the check names it (backend ADR-0192). */
+const REDUCED_SUPPORT: ContractVatCategoryWarning = {
+  positionKey: 'key-support',
+  title: 'Support',
+  source: 'SERVICE',
+  vatCategory: 'REDUCED',
+  paidCategories: ['STANDARD'],
+  message:
+    '«Support» enthält Zeit von «Support» in der MwSt-Kategorie «Reduzierter Satz», bezahlt wird ' +
+    'mit Positionen in «Normalsatz». Ein Satz für alles gilt nur für eine Nebenleistung, eine ' +
+    'Gesamtleistung oder nach der 70/30-Regel; sonst ist nach Sätzen aufzuteilen.',
+}
+
 const STEPS: ContractStatusChange[] = [
   { fromStatus: 'DRAFT', toStatus: 'ACTIVE', changedAt: '2026-12-01T09:00:00Z', changedBy: 'anna' },
 ]
@@ -191,6 +205,10 @@ let read: string[]
 let product: Product
 /** What the next write answers, a stored contract unless a test says otherwise. */
 let answer: () => Promise<Response>
+/** Every check of the VAT categories the mask asked for, by its body; not among the writes. */
+let checked: Record<string, unknown>[]
+/** What the check of the VAT categories answers, no warning unless a test says otherwise. */
+let checkAnswer: () => Promise<Response>
 
 function json(body: unknown, status = 200) {
   return Promise.resolve(
@@ -207,10 +225,16 @@ function stubFetch() {
   written = []
   read = []
   answer = () => json({ ...STORED, id: 6, contractNumber: 'V-00006' }, 201)
+  checked = []
+  checkAnswer = () => json({ warnings: [] })
   vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET'
     if (method !== 'GET') {
       const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {}
+      if (url.endsWith('/contracts/vat-category-check')) {
+        checked.push(body)
+        return checkAnswer()
+      }
       written.push({ url, method, body })
       return answer()
     }
@@ -854,6 +878,69 @@ describe('ContractPage', () => {
     ])
   })
 
+  it('contractPageWarnsOfAnotherVatCategoryWhenActivatingTest', async () => {
+    checkAnswer = () => json({ warnings: [REDUCED_SUPPORT] })
+    answer = () => json({ ...STORED, status: 'ACTIVE', currentVersionNo: 1 })
+    await render('/vertraege/5')
+
+    await press('Aktivieren')
+
+    expect(checked).toHaveLength(1)
+    expect((checked[0].positions as { title: string }[]).map((position) => position.title)).toEqual([
+      'Hosting',
+      'Support',
+      'Domain',
+    ])
+    expect(dialog().textContent).toContain(
+      '«Support» enthält Zeit von «Support» in der MwSt-Kategorie «Reduzierter Satz»',
+    )
+    // The warning stops nothing: the contract is concluded as it is.
+    await press('Aktivieren')
+    expect(written).toEqual([
+      { url: '/api/tenants/1/contracts/5/activate', method: 'POST', body: {} },
+    ])
+  })
+
+  it('contractPageActivatesWithoutAWarningTest', async () => {
+    answer = () => json({ ...STORED, status: 'ACTIVE', currentVersionNo: 1 })
+    await render('/vertraege/5')
+
+    await press('Aktivieren')
+
+    expect(checked).toHaveLength(1)
+    expect(dialog().textContent).not.toContain('MwSt-Kategorie')
+    expect(dialog().querySelector('[role="status"]')).toBeNull()
+  })
+
+  it('contractPageWaitsForTheCheckBeforeActivatingTest', async () => {
+    checkAnswer = () => new Promise<Response>(() => {})
+    await render('/vertraege/5')
+
+    await press('Aktivieren')
+
+    expect(dialog().textContent).toContain('MwSt-Kategorien werden geprüft')
+    // Busy, the button names its spinner as well, so it is found by how its wording starts.
+    const confirm = [...dialog().querySelectorAll('button')].find((entry) =>
+      entry.textContent?.startsWith('Aktivieren'),
+    )
+    expect(confirm?.disabled).toBe(true)
+    expect(written).toEqual([])
+  })
+
+  it('contractPageActivatesWhenTheCheckFailsTest', async () => {
+    checkAnswer = () => json({ title: 'Fehler', status: 500, detail: 'Nicht erreichbar' }, 500)
+    answer = () => json({ ...STORED, status: 'ACTIVE', currentVersionNo: 1 })
+    await render('/vertraege/5')
+
+    await press('Aktivieren')
+    expect(dialog().textContent).toContain('Die MwSt-Kategorien liessen sich nicht prüfen.')
+    await press('Aktivieren')
+
+    expect(written).toEqual([
+      { url: '/api/tenants/1/contracts/5/activate', method: 'POST', body: {} },
+    ])
+  })
+
   it('contractPageActivatesOnlyWhatIsSavedTest', async () => {
     await render('/vertraege/5')
 
@@ -880,6 +967,90 @@ describe('ContractPage', () => {
     expect(written[0].method).toBe('PUT')
     expect(written[0].body.validFrom).toBe('2028-01-01')
     expect(written[0].body.lockVersion).toBe(3)
+  })
+
+  it('contractPageAsksBeforeSavingANewVersionWithAnotherVatCategoryTest', async () => {
+    stored = { ...STORED, status: 'ACTIVE', currentVersionNo: 2 }
+    answer = () => json({ ...stored, currentVersionNo: 3 })
+    checkAnswer = () => json({ warnings: [REDUCED_SUPPORT] })
+    await render('/vertraege/5')
+
+    await pressIcon('Domain entfernen')
+    await type('Änderung gilt ab', '2028-01-01')
+    await press('Speichern')
+
+    // The positions as they will be agreed, not as they were stored.
+    expect((checked[0].positions as { title: string }[]).map((position) => position.title)).toEqual([
+      'Hosting',
+      'Support',
+    ])
+    expect(written).toEqual([])
+    expect(dialog().textContent).toContain('«Support» enthält Zeit von «Support»')
+
+    await press('Trotzdem speichern')
+
+    expect(written).toHaveLength(1)
+    expect(written[0].method).toBe('PUT')
+    expect(written[0].body.validFrom).toBe('2028-01-01')
+  })
+
+  it('contractPageKeepsANewVersionUnsavedWhenTheWarningIsCancelledTest', async () => {
+    stored = { ...STORED, status: 'ACTIVE', currentVersionNo: 2 }
+    checkAnswer = () => json({ warnings: [REDUCED_SUPPORT] })
+    await render('/vertraege/5')
+
+    await pressIcon('Domain entfernen')
+    await type('Änderung gilt ab', '2028-01-01')
+    await press('Speichern')
+    await press('Abbrechen')
+
+    expect(written).toEqual([])
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    // The change stays in the mask: saving again asks again.
+    await press('Speichern')
+    expect(checked).toHaveLength(2)
+    expect(button('Trotzdem speichern')).toBeDefined()
+  })
+
+  it('contractPageSavesANewVersionWithoutAWarningTest', async () => {
+    stored = { ...STORED, status: 'ACTIVE', currentVersionNo: 2 }
+    answer = () => json({ ...stored, currentVersionNo: 3 })
+    await render('/vertraege/5')
+
+    await pressIcon('Domain entfernen')
+    await type('Änderung gilt ab', '2028-01-01')
+    await press('Speichern')
+
+    expect(checked).toHaveLength(1)
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(written).toHaveLength(1)
+    expect(written[0].method).toBe('PUT')
+  })
+
+  it('contractPageSavesANewVersionWhenTheCheckFailsTest', async () => {
+    stored = { ...STORED, status: 'ACTIVE', currentVersionNo: 2 }
+    answer = () => json({ ...stored, currentVersionNo: 3 })
+    checkAnswer = () => json({ title: 'Fehler', status: 500, detail: 'Nicht erreichbar' }, 500)
+    await render('/vertraege/5')
+
+    await pressIcon('Domain entfernen')
+    await type('Änderung gilt ab', '2028-01-01')
+    await press('Speichern')
+
+    expect(written).toHaveLength(1)
+    expect(written[0].method).toBe('PUT')
+  })
+
+  it('contractPageChecksNoDraftTest', async () => {
+    answer = () => json(stored)
+    await render('/vertraege/5')
+
+    await pressIcon('Domain entfernen')
+    await press('Speichern')
+
+    expect(checked).toEqual([])
+    expect(written).toHaveLength(1)
+    expect(written[0].method).toBe('PUT')
   })
 
   it('contractPageFixesTheStartOfAnActiveContractTest', async () => {

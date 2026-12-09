@@ -31,6 +31,7 @@ import {
   contractCustomersUrl,
   contractStepUrl,
   contractUrl,
+  contractVatCategoryCheckUrl,
   contractsKey,
   contractsUrl,
   emptyContractForm,
@@ -46,12 +47,18 @@ import { formatDate, formatDateTime } from '../lib/format'
 import { runsModule } from '../lib/modules'
 import { originOf } from '../lib/origin'
 import { TIMETRACKING_MODULE } from '../lib/timetracking'
-import type { Contract, ContractCustomer } from '../lib/types'
+import type {
+  Contract,
+  ContractCustomer,
+  ContractVatCategoryCheck,
+  ContractVatCategoryWarning,
+} from '../lib/types'
 import { ContractIncludedTime } from './contract/ContractIncludedTime'
 import { ContractPositions } from './contract/ContractPositions'
 import { ContractSlaValues } from './contract/ContractSlaValues'
 import { ContractVersions } from './contract/ContractVersions'
 import { EndContractDialog } from './contract/EndContractDialog'
+import { VatCategoryWarnings } from './contract/VatCategoryWarnings'
 import { PartnerQuickSearch } from './document/PartnerQuickSearch'
 import { partnerLabel, type CustomerHit, type CustomerSource } from './document/partnerSearch'
 
@@ -124,6 +131,8 @@ function ContractMask({ tenantId, contract }: { tenantId: number; contract: Cont
   const [register, setRegister] = useState<Register>('contract')
   const [activating, setActivating] = useState(false)
   const [ending, setEnding] = useState(false)
+  /** What the check found before a new version, while the mask asks whether to save anyway. */
+  const [vatWarnings, setVatWarnings] = useState<ContractVatCategoryWarning[] | null>(null)
   const mayWrite = can(CONTRACT_RIGHTS.write)
   const status = contract?.status ?? 'DRAFT'
   // An ended contract takes no new version: only its note stays open (backend ADR-0145).
@@ -170,13 +179,35 @@ function ContractMask({ tenantId, contract }: { tenantId: number; contract: Cont
     },
   })
 
+  // Before a contract is concluded or takes a new version, what it lists at 0.00 in another VAT
+  // category than the positions that pay for it is named, and nothing is refused (backend
+  // ADR-0192). A draft and a note alone agree nothing and are not asked.
+  const checkVatCategories = () =>
+    api.post<ContractVatCategoryCheck>(contractVatCategoryCheckUrl(tenantId), {
+      positions: toContractRequest(form).positions,
+    })
+  const activationCheck = useMutation({ mutationFn: checkVatCategories })
+  const versionCheck = useMutation({
+    mutationFn: checkVatCategories,
+    onSuccess: (answer) => {
+      if (answer.warnings.length === 0) save.mutate()
+      else setVatWarnings(answer.warnings)
+    },
+    // The warning stops nothing: where the check cannot run, saving goes on and says for itself
+    // whether it went through.
+    onError: () => save.mutate(),
+  })
+
   const fields = useFieldErrors(() => {
     const errors = { ...contractComplaints(form) }
     const day = takesVersion ? validFromComplaint(form) : null
     return day === null ? errors : { ...errors, validFrom: day }
   }, save.error)
+  const saving = save.isPending || versionCheck.isPending
   const submit = () => {
-    if (fields.check()) save.mutate()
+    if (!fields.check()) return
+    if (takesVersion) versionCheck.mutate()
+    else save.mutate()
   }
 
   const dirty = JSON.stringify(form) !== JSON.stringify(initial)
@@ -212,7 +243,10 @@ function ContractMask({ tenantId, contract }: { tenantId: number; contract: Cont
           {contract && mayWrite && status === 'DRAFT' && (
             <Button
               variant="secondary"
-              onClick={() => setActivating(true)}
+              onClick={() => {
+                setActivating(true)
+                activationCheck.mutate()
+              }}
               // A step takes the contract as stored; what is typed but not saved would be lost.
               disabled={dirty}
             >
@@ -225,14 +259,14 @@ function ContractMask({ tenantId, contract }: { tenantId: number; contract: Cont
             </Button>
           )}
           {mayWrite && (
-            <Button onClick={submit} busy={save.isPending} shortcut>
+            <Button onClick={submit} busy={saving} shortcut>
               Speichern
             </Button>
           )}
         </>
       }
       dirty={dirty}
-      onSubmit={mayWrite && !save.isPending ? submit : undefined}
+      onSubmit={mayWrite && !saving ? submit : undefined}
     >
       <>
         {save.error !== null && !told && (
@@ -293,14 +327,39 @@ function ContractMask({ tenantId, contract }: { tenantId: number; contract: Cont
             onConfirm={() => activate.mutate()}
             onCancel={() => {
               activate.reset()
+              activationCheck.reset()
               setActivating(false)
             }}
-            busy={activate.isPending}
+            // Confirming before the warnings are there would conclude the contract without them.
+            busy={activate.isPending || activationCheck.isPending}
             error={activate.error}
           >
             Der Vertrag gilt damit als abgeschlossen und erhält Version 1, gültig ab Beginn am{' '}
             {formatDate(contract.startDate)}. Danach wird jede Änderung am Vereinbarten eine neue
             Version; gelöscht wird ein Vertrag nie, nur beendet.
+            <VatCategoryWarnings
+              warnings={activationCheck.data?.warnings ?? []}
+              pending={activationCheck.isPending}
+              failed={activationCheck.isError}
+            />
+          </ConfirmDialog>
+        )}
+
+        {contract && status === 'ACTIVE' && (
+          <ConfirmDialog
+            open={vatWarnings !== null}
+            title="Verschiedene MwSt-Kategorien"
+            confirmLabel="Trotzdem speichern"
+            onConfirm={() => {
+              setVatWarnings(null)
+              save.mutate()
+            }}
+            onCancel={() => setVatWarnings(null)}
+          >
+            Etwas, das zu 0.00 auf die Rechnung kommt, steht in einer anderen MwSt-Kategorie als die
+            Positionen, die es bezahlen. Gespeichert wird die neue Version trotzdem, wenn Sie es
+            bestätigen.
+            <VatCategoryWarnings warnings={vatWarnings ?? []} />
           </ConfirmDialog>
         )}
 
