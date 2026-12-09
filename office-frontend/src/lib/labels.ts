@@ -86,10 +86,12 @@ const PERMISSION_VERBS: Record<string, string> = {
  * Codes whose bare verb would not tell them apart from their neighbours in the matrix.
  *
  * <p>`VAT_RATE_WRITE` sits in the PRODUCT module next to `PRODUCT_WRITE`; two rows both
- * saying "Bearbeiten" would be indistinguishable, so this one names its subject.
+ * saying "Bearbeiten" would be indistinguishable, so this one names its subject. So does
+ * `LIST_LAYOUT_DEFAULT_WRITE` beside `TENANT_WRITE` (backend ADR-0185).
  */
 const PERMISSION_LABELS: Record<string, string> = {
   VAT_RATE_WRITE: 'MwSt-Sätze pflegen',
+  LIST_LAYOUT_DEFAULT_WRITE: 'Spalten für alle vorgeben',
 }
 
 /**
@@ -120,6 +122,9 @@ const PERMISSION_HINTS: Record<string, string> = {
   TIME_WRITE:
     'Zeiten anderer erfassen und ändern, Projektbedingungen, Standardleistungen und Abrechnungstakt pflegen.',
   TIME_BILL: 'Zeiten in Rechnungsentwürfe übernehmen, nur zusammen mit «Rechnungen: Bearbeiten».',
+  // Opens no data: what a column shows, the list delivers under its own right.
+  LIST_LAYOUT_DEFAULT_WRITE:
+    'Welche Spalten eine Liste allen zeigt, die keine eigene Wahl getroffen haben.',
 }
 
 /**

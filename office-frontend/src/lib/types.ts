@@ -518,6 +518,29 @@ export type ContactHit = {
   partnerActive: boolean
 }
 
+// --- listview ----------------------------------------------------------------
+
+/**
+ * One stored choice of columns: the keys of the visible columns, in their order (backend
+ * `ListLayoutDto`, ADR-0185).
+ */
+export type ListLayout = {
+  columns: string[]
+  /** The state the choice was read in; a change is saved on it. */
+  lockVersion: number
+}
+
+/**
+ * The stored choices of one list for the user signed in (backend `ListLayoutsDto`).
+ *
+ * <p>Either is missing where nothing is stored: the user chose nothing, or the tenant set no
+ * default.
+ */
+export type ListLayouts = {
+  own?: ListLayout
+  tenantDefault?: ListLayout
+}
+
 // --- product -----------------------------------------------------------------
 
 export type ProductType = 'GOODS' | 'SERVICE'

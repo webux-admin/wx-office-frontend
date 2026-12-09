@@ -103,6 +103,12 @@ describe('permissionAction', () => {
     expect(permissionAction('VAT_RATE_WRITE')).toBe('MwSt-Sätze pflegen')
   })
 
+  /** Beside TENANT_WRITE in the tenant group: a second «Bearbeiten» there would say nothing. */
+  it('permissionActionForListLayoutDefaultTest', () => {
+    expect(permissionAction('LIST_LAYOUT_DEFAULT_WRITE')).toBe('Spalten für alle vorgeben')
+    expect(permissionAction('TENANT_WRITE')).toBe('Bearbeiten')
+  })
+
   /**
    * Posting is not «Bearbeiten»: after it nothing is correctable any more, and a right that
    * reads the same as the draft right gets granted along with it.
@@ -146,6 +152,11 @@ describe('permissionHint', () => {
     }
     expect(permissionHint('TIME_TRACK')).toContain('Eigene Zeiten')
     expect(permissionHint('TIME_WRITE')).toContain('Zeiten anderer')
+  })
+
+  /** Whoever grants it reads that it changes what others see, not what they may see. */
+  it('permissionHintForListLayoutDefaultTest', () => {
+    expect(permissionHint('LIST_LAYOUT_DEFAULT_WRITE')).toContain('keine eigene Wahl')
   })
 
   /** Billing writes an invoice draft: the line names the right it needs beside it. */

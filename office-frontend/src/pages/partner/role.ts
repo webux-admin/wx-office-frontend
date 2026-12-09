@@ -1,3 +1,5 @@
+import type { ListKey } from '../../lib/listLayout'
+
 /**
  * Wording of the two masks that show the same records.
  *
@@ -20,6 +22,8 @@ export type RoleWording = {
   path: string
   /** Value of the `role` parameter that makes the list endpoint answer with this role. */
   listQuery: string
+  /** The list as the server names it for its stored choice of columns (backend ADR-0185). */
+  layoutList: ListKey
   /** Heading of the list. */
   listTitle: string
   /** Counted noun under the heading, as in "8 Kunden". */
@@ -61,6 +65,7 @@ const CUSTOMER: RoleWording = {
   other: 'supplier',
   path: '/kunden',
   listQuery: 'role=customer',
+  layoutList: 'partner-customers',
   listTitle: 'Kunden',
   countedNoun: 'Kunden',
   noun: 'Kunde',
@@ -71,7 +76,7 @@ const CUSTOMER: RoleWording = {
   createAction: 'Kunde erfassen',
   firstAction: 'Ersten Kunden erfassen',
   loadingLabel: 'Kunde wird geladen',
-  searchPlaceholder: 'Name, Kundennummer oder Kontaktperson',
+  searchPlaceholder: 'Sichtbare Spalten und Kontaktpersonen',
   emptyTitle: 'Noch keine Kunden',
   emptyBody: 'Ohne Kunden gibt es niemanden, an den ein Auftrag gehen könnte.',
   deactivateTitle: 'Kunde deaktivieren',
@@ -92,6 +97,7 @@ const SUPPLIER: RoleWording = {
   other: 'customer',
   path: '/lieferanten',
   listQuery: 'role=supplier',
+  layoutList: 'partner-suppliers',
   listTitle: 'Lieferanten',
   countedNoun: 'Lieferanten',
   noun: 'Lieferant',
@@ -102,7 +108,7 @@ const SUPPLIER: RoleWording = {
   createAction: 'Lieferant erfassen',
   firstAction: 'Ersten Lieferanten erfassen',
   loadingLabel: 'Lieferant wird geladen',
-  searchPlaceholder: 'Name, Lieferantennummer oder Kontaktperson',
+  searchPlaceholder: 'Sichtbare Spalten und Kontaktpersonen',
   emptyTitle: 'Noch keine Lieferanten',
   emptyBody: 'Hier stehen die Firmen, bei denen eingekauft wird.',
   deactivateTitle: 'Lieferant deaktivieren',

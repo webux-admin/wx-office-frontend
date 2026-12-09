@@ -9,6 +9,7 @@ import {
   formatPercent,
   formatQuantity,
   formatRelativeTime,
+  formatUid,
   initialsOf,
   isCompleteIsoDate,
   parseDecimal,
@@ -321,5 +322,23 @@ describe('formatByteCount', () => {
     expect(formatByteCount(Number.NaN)).toBe('-')
     // A file cannot have fewer than no bytes, and «-1 Bytes» would be printed as a fact.
     expect(formatByteCount(-1)).toBe('-')
+  })
+})
+
+describe('formatUid', () => {
+  it('formatUidTest', () => {
+    expect(formatUid('CHE116281710')).toBe('CHE-116.281.710')
+  })
+
+  it('formatUidWithoutValueTest', () => {
+    expect(formatUid(undefined)).toBe('-')
+    expect(formatUid(null)).toBe('-')
+    expect(formatUid('')).toBe('-')
+  })
+
+  /** Stored before the server normalised it, or written already: shown as it came. */
+  it('formatUidWithUnexpectedValueTest', () => {
+    expect(formatUid('CHE-116.281.710')).toBe('CHE-116.281.710')
+    expect(formatUid('CHE11628171')).toBe('CHE11628171')
   })
 })

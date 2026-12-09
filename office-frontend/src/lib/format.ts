@@ -248,3 +248,19 @@ export function formatByteCount(value: number | undefined | null): string {
   }
   return `${BYTE_SIZE.format(size)} ${BYTE_UNITS[unit]}`
 }
+
+/**
+ * Writes a Swiss UID the way it is printed: `CHE-116.281.710`.
+ *
+ * <p>The server keeps it as `CHE` and nine digits (backend `SwissUid`), and the partner list
+ * searches both notations, so the screen shows the one people type. Anything else stands as it
+ * came, a hyphen where there is none.
+ *
+ * @param uid the UID as the server holds it
+ * @returns the printed notation
+ */
+export function formatUid(uid: string | undefined | null): string {
+  if (!uid) return '-'
+  const groups = /^CHE(\d{3})(\d{3})(\d{3})$/.exec(uid)
+  return groups ? `CHE-${groups[1]}.${groups[2]}.${groups[3]}` : uid
+}

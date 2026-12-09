@@ -27,7 +27,10 @@ Stand der Module (in dieser Reihenfolge gebaut):
   einer eigenen Tabelle unter den Treffern, nur solange ein Begriff steht und eine Person passt,
   und ein Treffer öffnet den Partner auf dem Register «Kontaktpersonen» mit der Person markiert
   (`?register=kontakte&kontakt=<id>`, nur Ids in der Adresse; die Maske liest das einmal beim
-  Öffnen und nimmt es beim nächsten Register wieder weg, Backend ADR-0182)
+  Öffnen und nimmt es beim nächsten Register wieder weg, Backend ADR-0182). Welche **Spalten** die
+  Liste zeigt, wählt jeder im Dialog «Spalten» neben der Schnellsuche — sonst gilt die Vorgabe des
+  Mandanten, sonst die bisherigen sechs —, und gesucht wird in den sichtbaren Spalten, auch im Ort,
+  in E-Mail, Telefon und UID (ADR-0100, Backend ADR-0185)
 - **product** — Produkte, Preisgruppen, Kundenpreise
 - **document** — Offerte, Auftrag, Lieferschein, Rechnung: eine Liste und eine Maske je
   Belegart, aus `lib/salesDocument.ts` erzeugt. Die **Gutschrift** hat eine Maske unter
@@ -322,6 +325,10 @@ src/
   dem Server: Produkte `ProductQuickSearch`, Kunden `PartnerQuickSearch`, Konten `AccountField`.
   Feste Listen — Konstanten im Code und Kataloge des Backends — bleiben `SelectField` und
   `CatalogueSelect`. Tests wählen mit `chooseOption` aus `components/choiceTesting` (ADR-0097).
+- **Eine lange Liste lässt ihre Spalten wählen, sobald sie einen `ListKey` hat**: `useListLayout`
+  liest die Wahl, der Bildschirm fragt mit `layout.keys` und gibt `layout.columns` der `DataTable`,
+  und `ColumnChooser` steht in der Werkzeugleiste neben der Schnellsuche. Die Spaltenschlüssel sind
+  die des Server-Katalogs, denn sie werden gespeichert (ADR-0100).
 - **Ein Hinweis zu einem Feld ist ein `tooltip`, kein Satz darunter** — und nur, wo er etwas
   sagt, das man dem Feld nicht ansieht. Fehler stehen mit `error` am Feld, Pflichtfelder tragen
   `required` (ADR-0050).

@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthState } from '../auth/authContext'
-import type { ContactHit, Partner } from '../lib/types'
+import type { ContactHit, ListLayouts, Partner } from '../lib/types'
 import { PartnerListPage } from './PartnerListPage'
 
 // React refuses to run act() without this flag; jsdom has no bundler that would set it.
@@ -19,10 +19,13 @@ const MEIER: Partner = {
   partnerType: 'ORGANISATION',
   name: 'Druckerei Meier AG',
   language: 'de',
+  uid: 'CHE116281710',
   isCustomer: true,
   isSupplier: false,
   active: true,
-  addresses: [],
+  addresses: [
+    { id: 3, name: 'Druckerei Meier AG', postalCode: '8001', town: 'Zürich', useAsDefault: true },
+  ],
   contacts: [],
 }
 
@@ -67,6 +70,10 @@ let container: HTMLDivElement
 let root: Root
 /** Every address the page asked for, in order. */
 let asked: string[]
+/** The stored choices of columns the server answers with. */
+let layouts: ListLayouts
+/** What the server answers when the stored choice is read. */
+let layoutStatus: number
 
 function page<T>(content: T[]) {
   return { content, page: 0, size: 50, totalElements: content.length, totalPages: 1, sort: '' }
@@ -82,7 +89,8 @@ function json(body: unknown, status = 200) {
 }
 
 /**
- * Answers like the backend: a partner matches by name, a person by name or mail.
+ * Answers like the backend: a partner matches by name, and by its place while «Ort» is among
+ * the columns asked with; a person matches by name or mail.
  *
  * @param contactStatus what the contact search answers with, for the case it is refused
  */
@@ -90,6 +98,9 @@ function stubFetch(contactStatus = 200) {
   asked = []
   vi.stubGlobal('fetch', (url: string) => {
     asked.push(url)
+    if (url.includes('/list-layouts/')) {
+      return layoutStatus === 200 ? json(layouts) : json({ detail: 'Abgewiesen' }, layoutStatus)
+    }
     if (url.endsWith('/catalogues')) {
       return json({ 'partner-type': [{ code: 'ORGANISATION', name: 'Firma' }] })
     }
@@ -102,7 +113,16 @@ function stubFetch(contactStatus = 200) {
       return json(page(found))
     }
     if (url.includes('/partners?')) {
-      return json(page([MEIER].filter((partner) => partner.name.toLowerCase().includes(term))))
+      const columns = columnsOf(url)
+      return json(
+        page(
+          [MEIER].filter(
+            (partner) =>
+              partner.name.toLowerCase().includes(term)
+              || (columns.includes('place') && '8001 zürich'.includes(term)),
+          ),
+        ),
+      )
     }
     return json([])
   })
@@ -136,7 +156,9 @@ async function settle(ms = 300) {
   })
 }
 
-async function render(contactStatus = 200) {
+async function render(contactStatus = 200, stored: ListLayouts = {}, storedStatus = 200) {
+  layouts = stored
+  layoutStatus = storedStatus
   stubFetch(contactStatus)
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   await act(async () => {
@@ -159,6 +181,19 @@ async function render(contactStatus = 200) {
 const text = () => container.textContent ?? ''
 const searchField = () => container.querySelector('input[type="search"], input') as HTMLInputElement
 const contactRequests = () => asked.filter((url) => url.includes('/partners/contacts?'))
+const partnerRequests = () => asked.filter((url) => url.includes('/partners?'))
+
+/** The columns a request asked with, in their order. */
+function columnsOf(url: string): string[] {
+  return new URL(url, 'http://localhost').searchParams.getAll('columns')
+}
+
+/** The headings of the partner table, the empty one of the badges included. */
+function headings(): string[] {
+  return [...(container.querySelector('table')?.querySelectorAll('thead th') ?? [])].map(
+    (cell) => cell.textContent ?? '',
+  )
+}
 
 /** The panel of contact persons, found by its heading. */
 function contactPanel(): HTMLElement | undefined {
@@ -245,6 +280,59 @@ describe('PartnerListPage', () => {
     expect(container.querySelector('[data-where]')?.getAttribute('data-where')).toBe(
       '/kunden/7?register=kontakte&kontakt=41',
     )
+  })
+
+  /** Nobody chose: the list asks with the columns it always showed. */
+  it('partnerListPageAsksWithTheVisibleColumnsTest', async () => {
+    await render()
+
+    expect(partnerRequests()).toHaveLength(1)
+    expect(columnsOf(partnerRequests()[0])).toEqual([
+      'partnerNumber',
+      'name',
+      'type',
+      'place',
+      'contact',
+      'state',
+    ])
+    expect(headings()).toEqual(['Nummer', 'Name', 'Art', 'Ort', 'Kontakt', ''])
+  })
+
+  /** The own choice decides the table and the request, from the first request on. */
+  it('partnerListPageShowsTheOwnChoiceTest', async () => {
+    await render(200, { own: { columns: ['name', 'place', 'uid'], lockVersion: 0 } })
+
+    expect(headings()).toEqual(['Name', 'Ort', 'UID'])
+    expect(text()).toContain('8001 Zürich')
+    expect(text()).toContain('CHE-116.281.710')
+    expect(partnerRequests().map(columnsOf)).toEqual([['name', 'place', 'uid']])
+  })
+
+  it('partnerListPageFindsByPlaceTest', async () => {
+    await render()
+
+    await type('zürich')
+
+    expect(text()).toContain('Druckerei Meier AG')
+    expect(partnerRequests().at(-1)).toContain('search=z%C3%BCrich')
+  })
+
+  /** «Ort» hidden: the place is not searched, and the empty state says why. */
+  it('partnerListPageWithoutPlaceFindsNothingByPlaceTest', async () => {
+    await render(200, { own: { columns: ['partnerNumber', 'name'], lockVersion: 0 } })
+
+    await type('zürich')
+
+    expect(text()).toContain('Nichts gefunden')
+    expect(text()).toContain('in den sichtbaren Spalten keinen Treffer')
+  })
+
+  /** A choice that cannot be read leaves the list with its own columns, not without a list. */
+  it('partnerListPageWithUnreadableChoiceTest', async () => {
+    await render(200, {}, 500)
+
+    expect(text()).toContain('Druckerei Meier AG')
+    expect(headings()).toEqual(['Nummer', 'Name', 'Art', 'Ort', 'Kontakt', ''])
   })
 
   /** A refused search is shown, not swallowed as «nothing found». */

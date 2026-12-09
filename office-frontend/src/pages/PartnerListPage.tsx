@@ -4,20 +4,27 @@ import { Link } from 'react-router-dom'
 import { Plus } from 'lucide-react'
 import { Badge } from '../components/Badge'
 import { CheckboxField } from '../components/CheckboxField'
+import { ColumnChooser } from '../components/ColumnChooser'
 import { DataTable, type Column } from '../components/DataTable'
 import { EmptyState } from '../components/Notice'
 import { LinkButton } from '../components/LinkButton'
 import { PageHeader } from '../components/PageHeader'
 import { Panel } from '../components/Panel'
 import { QuickSearchField } from '../components/QuickSearch'
+import { useListLayout } from '../components/useListLayout'
 import { useQuickSearch } from '../components/useQuickSearch'
 import { useAuth } from '../auth/useAuth'
 import { RequireTenant } from '../layout/RequireTenant'
 import { api } from '../lib/api'
-import { formatCount } from '../lib/format'
+import { formatCount, formatUid } from '../lib/format'
 import { originState } from '../lib/origin'
 import { emptyPage, listQuery, PAGE_SIZE } from '../lib/paging'
 import { contactHitsQuery } from '../lib/partnerContacts'
+import {
+  PARTNER_LIST_DEFAULT_COLUMNS,
+  PARTNER_LIST_FIXED_COLUMN,
+  partnerPlace,
+} from '../lib/partnerList'
 import type { ContactHit, Page, Partner } from '../lib/types'
 import { useCatalogueLabel } from '../masterdata/useMasterData'
 import { PartnerContactHits } from './partner/PartnerContactHits'
@@ -29,6 +36,9 @@ import { holdsRole, wordingFor, type PartnerRole } from './partner/role'
  * <p>One screen serves both, because the records are the same and only their name on screen
  * differs. A record holding both roles appears in both lists. The quick search also finds the
  * contact persons of the list, in a table of their own under it (backend ADR-0182).
+ *
+ * <p>Which columns the list shows is the user's choice, else the default of the tenant, and the
+ * search runs through the columns on screen (backend ADR-0185, ADR-0100).
  */
 export function PartnerListPage({ role }: { role: PartnerRole }) {
   return (
@@ -51,38 +61,9 @@ function PartnerList({ tenantId, role }: { tenantId: number; role: PartnerRole }
   // among the customers.
   const origin = originState(wording.path, wording.listTitle)
 
-  const query = listQuery({ role, search: search.term, activeOnly, page, size: PAGE_SIZE, sort })
-  const partners = useQuery({
-    queryKey: ['partners', tenantId, query],
-    queryFn: () => api.get<Page<Partner>>(`/api/tenants/${tenantId}/partners?${query}`),
-    // The rows found last stay on screen while the next answer is on its way, instead of the
-    // table being replaced by its loading state on every term.
-    placeholderData: keepPreviousData,
-  })
-
-  // Asked only while a term is typed: without one, every person of every record would come
-  // back, and that is not a search but the address book.
-  const contactQuery = contactHitsQuery(role, search.term, activeOnly, contactPage)
-  const contacts = useQuery({
-    queryKey: ['partners', tenantId, 'contacts', contactQuery],
-    queryFn: () =>
-      api.get<Page<ContactHit>>(`/api/tenants/${tenantId}/partners/contacts?${contactQuery}`),
-    enabled: search.term !== '',
-    placeholderData: keepPreviousData,
-  })
-  const contactHits = contacts.data ?? emptyPage<ContactHit>()
-  const showsContacts =
-    search.term !== '' && (contactHits.totalElements > 0 || contacts.error != null)
-  const contactsFound = search.term !== '' && contactHits.totalElements > 0
-
-  // Filtering, sorting and counting all happen in the database now. This screen holds one
-  // page and cannot know what is on the others, so it must not sift through the rows itself.
-  const result = partners.data ?? emptyPage<Partner>()
-  const rows = result.content
-
   const columns: Column<Partner>[] = [
     {
-      key: 'number',
+      key: 'partnerNumber',
       header: 'Nummer',
       width: 'w-column-sm',
       sortKey: 'partnerNumber',
@@ -118,14 +99,8 @@ function PartnerList({ tenantId, role }: { tenantId: number; role: PartnerRole }
       key: 'place',
       header: 'Ort',
       width: 'w-column-lg',
-      render: (partner) => {
-        const address = partner.addresses?.find((entry) => entry.useAsDefault) ?? partner.addresses?.[0]
-        return (
-          <span className="text-text-secondary">
-            {address ? `${address.postalCode} ${address.town}` : '-'}
-          </span>
-        )
-      },
+      sortKey: 'place',
+      render: (partner) => <span className="text-text-secondary">{partnerPlace(partner)}</span>,
     },
     {
       key: 'contact',
@@ -135,8 +110,36 @@ function PartnerList({ tenantId, role }: { tenantId: number; role: PartnerRole }
       ),
     },
     {
+      key: 'email',
+      header: 'E-Mail',
+      render: (partner) => <span className="text-text-secondary">{partner.email ?? '-'}</span>,
+    },
+    {
+      key: 'phone',
+      header: 'Telefon',
+      width: 'w-column-lg',
+      render: (partner) => <span className="text-text-secondary">{partner.phone ?? '-'}</span>,
+    },
+    {
+      key: 'uid',
+      header: 'UID',
+      width: 'w-column-lg',
+      render: (partner) => (
+        <span className="font-mono text-small text-text-secondary">{formatUid(partner.uid)}</span>
+      ),
+    },
+    {
+      key: 'language',
+      header: 'Sprache',
+      width: 'w-column-md',
+      render: (partner) => (
+        <span className="text-text-secondary">{partner.languageLabel ?? partner.language ?? '-'}</span>
+      ),
+    },
+    {
       key: 'state',
       header: '',
+      label: 'Status',
       width: 'w-column-lg',
       render: (partner) => (
         <span className="flex flex-wrap justify-end gap-1">
@@ -146,6 +149,52 @@ function PartnerList({ tenantId, role }: { tenantId: number; role: PartnerRole }
       ),
     },
   ]
+  const layout = useListLayout(
+    tenantId,
+    wording.layoutList,
+    columns,
+    PARTNER_LIST_DEFAULT_COLUMNS,
+    PARTNER_LIST_FIXED_COLUMN,
+  )
+
+  const query = listQuery({
+    role,
+    search: search.term,
+    activeOnly,
+    page,
+    size: PAGE_SIZE,
+    sort,
+    columns: layout.keys,
+  })
+  const partners = useQuery({
+    queryKey: ['partners', tenantId, query],
+    queryFn: () => api.get<Page<Partner>>(`/api/tenants/${tenantId}/partners?${query}`),
+    // The rows found last stay on screen while the next answer is on its way, instead of the
+    // table being replaced by its loading state on every term.
+    placeholderData: keepPreviousData,
+    // Asked once, with the columns chosen, rather than first with the default ones.
+    enabled: layout.ready,
+  })
+
+  // Asked only while a term is typed: without one, every person of every record would come
+  // back, and that is not a search but the address book.
+  const contactQuery = contactHitsQuery(role, search.term, activeOnly, contactPage)
+  const contacts = useQuery({
+    queryKey: ['partners', tenantId, 'contacts', contactQuery],
+    queryFn: () =>
+      api.get<Page<ContactHit>>(`/api/tenants/${tenantId}/partners/contacts?${contactQuery}`),
+    enabled: search.term !== '',
+    placeholderData: keepPreviousData,
+  })
+  const contactHits = contacts.data ?? emptyPage<ContactHit>()
+  const showsContacts =
+    search.term !== '' && (contactHits.totalElements > 0 || contacts.error != null)
+  const contactsFound = search.term !== '' && contactHits.totalElements > 0
+
+  // Filtering, sorting and counting all happen in the database now. This screen holds one
+  // page and cannot know what is on the others, so it must not sift through the rows itself.
+  const result = partners.data ?? emptyPage<Partner>()
+  const rows = result.content
 
   return (
     <>
@@ -184,10 +233,11 @@ function PartnerList({ tenantId, role }: { tenantId: number; role: PartnerRole }
               }}
               className="h-10 items-center"
             />
+            <ColumnChooser layout={layout} className="ml-auto" />
           </div>
 
           <DataTable
-            columns={columns}
+            columns={layout.columns}
             rows={rows}
             keyOf={(partner) => partner.id}
             rowTo={(partner) => `${wording.path}/${partner.id}`}
@@ -212,9 +262,9 @@ function PartnerList({ tenantId, role }: { tenantId: number; role: PartnerRole }
                 }
                 description={
                   contactsFound
-                    ? `Auf «${search.term}» passt kein Name und keine Nummer, aber die Kontaktpersonen darunter.`
+                    ? `Auf «${search.term}» passt nichts in den sichtbaren Spalten, aber die Kontaktpersonen darunter.`
                     : search.term
-                      ? `Für «${search.term}» gibt es keinen Treffer. Ein anderer Begriff hilft vielleicht.`
+                      ? `Für «${search.term}» gibt es in den sichtbaren Spalten keinen Treffer. Ein anderer Begriff oder eine weitere Spalte hilft vielleicht.`
                       : wording.emptyBody
                 }
               >

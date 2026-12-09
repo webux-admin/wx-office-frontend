@@ -17,9 +17,17 @@ import { ErrorNotice, LoadingBlock } from './Notice'
 
 /** One column of a {@link DataTable}. */
 export type Column<T> = {
-  /** Identifies the column; never shown. */
+  /**
+   * Identifies the column; never shown. In a list whose columns can be chosen it is also the key
+   * of the server's catalogue, the one sent as `columns` (backend ADR-0185).
+   */
   key: string
   header: string
+  /**
+   * What the column is called where its header is left empty, as in the column chooser — the
+   * badges at the end of a row need no heading on screen but a name to be picked by.
+   */
+  label?: string
   /** Right aligned for anything counted or paid, so the digits line up. */
   align?: 'right'
   /** Tailwind width class, for columns that must not grow with their content. */
