@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthState } from '../auth/authContext'
-import type { Product } from '../lib/types'
+import type { ListLayouts, Product } from '../lib/types'
 import { ProductListPage } from './ProductListPage'
 
 // React refuses to run act() without this flag; jsdom has no bundler that would set it.
@@ -15,6 +15,9 @@ const TENANT = 1
 
 /** The bar code of the screw — what a scanner reads instead of the product number. */
 const EAN = '7612345678901'
+
+/** The columns the list shows where nobody chose, as the server's catalogue names them. */
+const DEFAULT_COLUMNS = ['productNumber', 'name', 'type', 'unit', 'vat', 'basePrice', 'state']
 
 const PRODUCTS: Product[] = [
   {
@@ -59,46 +62,57 @@ const SESSION: AuthState = {
 
 let container: HTMLDivElement
 let root: Root
-/** Every product request the list sent, in order. */
+/** Every request for a page of products the list sent, in order. */
 let asked: string[]
 /** How long an answer takes, so a test can look at the table while one is on its way. */
 let latency = 0
+/** The stored choice of columns the server answers with. */
+let layouts: ListLayouts
+/** What the server answers when the stored choice is read. */
+let layoutStatus: number
+
+function answer(body: unknown, status = 200): Promise<Response> {
+  const response = new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+  if (latency === 0) return Promise.resolve(response)
+  return new Promise((resolve) => setTimeout(() => resolve(response), latency))
+}
 
 function stubFetch() {
   asked = []
   latency = 0
   vi.stubGlobal('fetch', (url: string) => {
-    if (url.includes('/products')) asked.push(url)
-    const term = decodeURIComponent(/[?&]search=([^&]*)/.exec(url)?.[1] ?? '').toLowerCase()
-    // The same three columns the server matches over, bar code included.
+    if (url.includes('/list-layouts/')) {
+      return layoutStatus === 200 ? answer(layouts) : answer({ detail: 'Abgewiesen' }, layoutStatus)
+    }
+    if (!url.includes('/products?')) return answer(url.includes('/catalogues') ? {} : [])
+    asked.push(url)
+    const params = new URL(url, 'http://localhost').searchParams
+    const term = (params.get('search') ?? '').toLowerCase()
+    const shown = params.getAll('columns')
+    const visible = (key: string) => shown.length === 0 || shown.includes(key)
+    // What the server matches over: the visible name and number, and the bar code always.
     const found = PRODUCTS.filter((product) =>
-      [product.name, product.productNumber ?? '', product.eanCode ?? ''].some((column) =>
-        column.toLowerCase().includes(term),
-      ),
+      [
+        visible('name') ? product.name : '',
+        visible('productNumber') ? (product.productNumber ?? '') : '',
+        product.eanCode ?? '',
+      ].some((column) => column.toLowerCase().includes(term)),
     )
-    const body = url.includes('/products')
-      ? {
-          content: found,
-          page: 0,
-          size: 50,
-          totalElements: found.length,
-          totalPages: 1,
-          sort: '',
-        }
-      : url.includes('/catalogues')
-        ? {}
-        : []
-    const response = new Response(JSON.stringify(body), {
-      status: 200,
-      headers: { 'Content-Type': 'application/json' },
+    return answer({
+      content: found,
+      page: 0,
+      size: 50,
+      totalElements: found.length,
+      totalPages: 1,
+      sort: '',
     })
-    if (latency === 0) return Promise.resolve(response)
-    return new Promise((resolve) => setTimeout(() => resolve(response), latency))
   })
 }
 
 beforeEach(() => {
-  stubFetch()
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -110,7 +124,10 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-async function render() {
+async function render(stored: ListLayouts = {}, storedStatus = 200) {
+  layouts = stored
+  layoutStatus = storedStatus
+  stubFetch()
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   await act(async () => {
     root.render(
@@ -145,6 +162,18 @@ function type(value: string) {
   act(() => {
     control.dispatchEvent(new Event('input', { bubbles: true }))
   })
+}
+
+/** The columns a request asked with, in their order. */
+function columnsOf(url: string): string[] {
+  return new URL(url, 'http://localhost').searchParams.getAll('columns')
+}
+
+/** The headings of the product table, the empty one of the badges included. */
+function headings(): string[] {
+  return [...(container.querySelector('table')?.querySelectorAll('thead th') ?? [])].map(
+    (cell) => cell.textContent ?? '',
+  )
 }
 
 describe('ProductListPage', () => {
@@ -205,5 +234,54 @@ describe('ProductListPage', () => {
 
     expect(rows()).toHaveLength(1)
     expect(rows()[0].textContent).not.toContain(EAN)
+  })
+
+  it('productListPageAsksWithTheVisibleColumnsTest', async () => {
+    await render()
+
+    // Asked once, with the columns it shows, and not first with others while the stored
+    // choice was on its way.
+    expect(asked.map(columnsOf)).toEqual([DEFAULT_COLUMNS])
+    expect(headings()).toEqual([
+      'Nummer',
+      'Bezeichnung',
+      'Art',
+      'Einheit',
+      'MwSt',
+      'Grundpreis',
+      '',
+    ])
+    expect(
+      [...container.querySelectorAll('button')].some((button) =>
+        button.textContent?.includes('Spalten'),
+      ),
+    ).toBe(true)
+  })
+
+  it('productListPageShowsTheOwnChoiceTest', async () => {
+    await render({ own: { columns: ['name', 'ean', 'basePrice'], lockVersion: 0 } })
+
+    expect(headings()).toEqual(['Bezeichnung', 'Strichcode', 'Grundpreis'])
+    expect(asked.map(columnsOf)).toEqual([['name', 'ean', 'basePrice']])
+    expect(rows()[1].textContent).toContain(EAN)
+  })
+
+  it('productListPageShowsTheBarCodeOnceTest', async () => {
+    await render({ own: { columns: ['productNumber', 'name', 'ean'], lockVersion: 0 } })
+
+    type(EAN)
+    await settle()
+
+    // The bar code has a column of its own here, so the row does not repeat it under the name.
+    expect(rows()).toHaveLength(1)
+    expect(rows()[0].textContent?.split(EAN)).toHaveLength(2)
+  })
+
+  it('productListPageWithUnreadableChoiceTest', async () => {
+    await render({}, 500)
+
+    // Without the stored choice the list still opens, with the columns it always had.
+    expect(asked.map(columnsOf)).toEqual([DEFAULT_COLUMNS])
+    expect(rows()).toHaveLength(2)
   })
 })

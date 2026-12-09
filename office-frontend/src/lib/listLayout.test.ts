@@ -51,6 +51,10 @@ describe('listLayoutsUrl', () => {
       '/api/tenants/7/list-layouts/partner-customers',
     )
   })
+
+  it('listLayoutsUrlOfTheProductsTest', () => {
+    expect(listLayoutsUrl(7, 'products')).toBe('/api/tenants/7/list-layouts/products')
+  })
 })
 
 describe('listLayoutsKey', () => {

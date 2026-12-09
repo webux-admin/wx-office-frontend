@@ -31,7 +31,11 @@ Stand der Module (in dieser Reihenfolge gebaut):
   Liste zeigt, wählt jeder im Dialog «Spalten» neben der Schnellsuche — sonst gilt die Vorgabe des
   Mandanten, sonst die bisherigen sechs —, und gesucht wird in den sichtbaren Spalten, auch im Ort,
   in E-Mail, Telefon und UID (ADR-0100, Backend ADR-0185)
-- **product** — Produkte, Preisgruppen, Kundenpreise
+- **product** — Produkte, Preisgruppen, Kundenpreise. Die **Produktliste** wählt ihre Spalten wie
+  die Partnerliste, dazu «Strichcode» als wählbare Spalte; gesucht wird in den sichtbaren Spalten
+  und **immer im Strichcode**, weil ein Scanner ihn liest. Wo die Spalte «Strichcode» fehlt, steht
+  der Code unter der Bezeichnung einer Zeile, die nur er gefunden hat (ADR-0100, Backend
+  ADR-0186)
 - **document** — Offerte, Auftrag, Lieferschein, Rechnung: eine Liste und eine Maske je
   Belegart, aus `lib/salesDocument.ts` erzeugt. Die **Gutschrift** hat eine Maske unter
   `/gutschriften/:id`, aber keine Liste: sie entsteht im Register «Gutschriften» einer

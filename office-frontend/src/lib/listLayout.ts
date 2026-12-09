@@ -7,7 +7,7 @@ import type { ListLayout, ListLayouts } from './types'
  * <p>A closed set on both sides (backend ADR-0185): a list takes part by getting a name here
  * and in the server's `ListKey`, and every other table stays as it is.
  */
-export type ListKey = 'partner-customers' | 'partner-suppliers'
+export type ListKey = 'partner-customers' | 'partner-suppliers' | 'products'
 
 /** Where the columns on screen come from. */
 export type LayoutSource = 'own' | 'tenant' | 'list'
