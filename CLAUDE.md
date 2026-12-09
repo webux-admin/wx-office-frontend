@@ -228,7 +228,14 @@ Stand der Module (in dieser Reihenfolge gebaut):
   `lib/invoiceRun.ts`) hängen an der **Rechnungsliste** mit Häkchen an den Entwürfen, dort nach Datum
   und Kunde. Links aus den Boxen öffnen einen neuen Tab; was ausgestellt und nicht versendet ist, merkt
   sich die Sitzung je Mandant und Benutzer (`useInvoiceRunMemory`); kein Tastenkürzel löst ein Ausstellen
-  im Stapel aus (ADR-0099, Backend ADR-0179). ✅ umgesetzt
+  im Stapel aus (ADR-0099, Backend ADR-0179). Eine Rechnung in Fremdwährung geht nur zum **ESTV-Kurs
+  ihres Rechnungsdatums** hinaus (#158): einzeln liest die Seite beim Klick `issue-rate` und fragt nur,
+  wo der Kurs des Entwurfs nicht passt, in «Kurs bestätigen» — Kursart und Tag darüber, das Feld mit dem
+  Vorschlag und seiner Herkunft, vor einem Wechsel der Methode die Kursart zur Wahl —, dann den Bestand;
+  im Stapel steht über der Liste ein Block **«Kurse»** je Währung, Kursart und Kursdatum, das Feld leer
+  und der Vorschlag einen Klick darunter, und ein getippter Kurs fragt die Vorschau nach 400 ms neu ab
+  (`lib/issueRate.ts`). Die Mandantenmaske setzt die **Umrechnungsmethode** neben der Abrechnungsart
+  (ADR-0101, Backend ADR-0189). ✅ umgesetzt
 
 ## Tech-Stack (nicht ohne Rückfrage ändern)
 

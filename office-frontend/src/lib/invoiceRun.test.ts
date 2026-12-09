@@ -48,6 +48,8 @@ import type {
   InvoiceFinaliseOutlook,
   InvoiceFinalisePreview,
   InvoiceFinalisePreviewLine,
+  InvoiceFinaliseRate,
+  InvoiceFinaliseRateGroup,
   InvoiceFinaliseResult,
   InvoiceMailOutlook,
   InvoiceMailPreview,
@@ -97,6 +99,29 @@ const EMPTY_MAIL: InvoiceMailResult = { queued: [], withoutAddress: [], skipped:
 
 function manyIds(count: number): number[] {
   return Array.from({ length: count }, (_, index) => index + 1)
+}
+
+/** The rate of the ESTV for the euro drafts of 30.11.2026, as the block «Kurse» sends it. */
+const EURO_RATE: InvoiceFinaliseRate = {
+  currency: 'EUR',
+  exchangeRateKind: 'DAILY_RATE',
+  rateDate: '2026-11-30',
+  exchangeRate: 0.9387,
+}
+
+/** A group of euro drafts of 30.11.2026, as one portion of the preview counts it. */
+function euroGroup(count: number, needingRate: number): InvoiceFinaliseRateGroup {
+  return {
+    currency: 'EUR',
+    exchangeRateKind: 'DAILY_RATE',
+    rateDate: '2026-11-30',
+    count,
+    needingRate,
+    draftRate: 0.9412,
+    exchangeRate: 0.9387,
+    suggestedRate: 0.9387,
+    suggestionOrigin: 'wie RE-2026-0412',
+  }
 }
 
 function holding(...rights: string[]) {
@@ -251,10 +276,12 @@ describe('invoiceRun', () => {
         { currency: 'CHF', count: 1, totalGross: 1250.1 },
         { currency: 'EUR', count: 1, totalGross: 480.1 },
       ],
+      rates: [],
     }
     const second: InvoiceFinalisePreview = {
       lines: [line(3, 'ISSUE')],
       totals: [{ currency: 'CHF', count: 1, totalGross: 0.2 }],
+      rates: [],
     }
 
     const merged = mergeFinalisePreviews([first, second])
@@ -266,8 +293,19 @@ describe('invoiceRun', () => {
     ])
   })
 
+  /** A group of rates in several portions counts its drafts over all of them (backend ADR-0189). */
+  it('mergeFinalisePreviewsWithRatesTest', () => {
+    const merged = mergeFinalisePreviews([
+      { lines: [line(1, 'ISSUE')], totals: [], rates: [euroGroup(1, 1)] },
+      { lines: [line(2, 'ISSUE')], totals: [], rates: [] },
+      { lines: [line(3, 'ISSUE')], totals: [], rates: [euroGroup(2, 0)] },
+    ])
+
+    expect(merged.rates).toEqual([{ ...euroGroup(3, 1) }])
+  })
+
   it('mergeFinalisePreviewsWithoutPreviewsTest', () => {
-    expect(mergeFinalisePreviews([])).toEqual({ lines: [], totals: [] })
+    expect(mergeFinalisePreviews([])).toEqual({ lines: [], totals: [], rates: [] })
   })
 
   it('mergeFinaliseResultsTest', () => {
@@ -331,6 +369,7 @@ describe('invoiceRun', () => {
         { ...line(3, 'SKIP'), documentNumber: 'RE-2026-0003', reason: 'schon ausgestellt' },
       ],
       totals: [],
+      rates: [],
     }
 
     const result = withPreviewLeft({ ...EMPTY_RESULT, issued: [issued(1, 'RE-1')] }, preview)
@@ -345,7 +384,7 @@ describe('invoiceRun', () => {
   })
 
   it('withPreviewLeftWithEverythingIssuableTest', () => {
-    const preview: InvoiceFinalisePreview = { lines: [line(1, 'ISSUE')], totals: [] }
+    const preview: InvoiceFinalisePreview = { lines: [line(1, 'ISSUE')], totals: [], rates: [] }
 
     expect(withPreviewLeft(EMPTY_RESULT, preview)).toEqual(EMPTY_RESULT)
   })
@@ -353,7 +392,7 @@ describe('invoiceRun', () => {
   // --- requests --------------------------------------------------------------------------------
 
   it('fetchFinalisePreviewTest', async () => {
-    const sent = stubFetch(() => ({ lines: [line(1, 'ISSUE')], totals: [] }))
+    const sent = stubFetch(() => ({ lines: [line(1, 'ISSUE')], totals: [], rates: [] }))
 
     const preview = await fetchFinalisePreview(7, [1])
 
@@ -363,8 +402,21 @@ describe('invoiceRun', () => {
     expect(preview.lines).toHaveLength(1)
   })
 
+  /** Every portion gets all rates: a group may stand in several of them. */
+  it('fetchFinalisePreviewWithRatesTest', async () => {
+    const sent = stubFetch(() => ({ lines: [], totals: [], rates: [] }))
+    const ids = manyIds(INVOICE_RUN_PORTION + 1)
+
+    await fetchFinalisePreview(7, ids, [EURO_RATE])
+
+    expect(sent.map((request) => request.body)).toEqual([
+      { documentIds: ids.slice(0, INVOICE_RUN_PORTION), rates: [EURO_RATE] },
+      { documentIds: [INVOICE_RUN_PORTION + 1], rates: [EURO_RATE] },
+    ])
+  })
+
   it('fetchFinalisePreviewWithABrokenPortionTest', async () => {
-    stubFetch((index) => (index === 0 ? { lines: [], totals: [] } : null))
+    stubFetch((index) => (index === 0 ? { lines: [], totals: [], rates: [] } : null))
 
     await expect(fetchFinalisePreview(7, manyIds(INVOICE_RUN_PORTION + 1))).rejects.toThrow(
       'Zeitüberschreitung',
@@ -376,6 +428,7 @@ describe('invoiceRun', () => {
     const preview: InvoiceFinalisePreview = {
       lines: [line(1, 'ISSUE'), { ...line(2, 'REFUSE'), reason: 'Satzwechsel' }],
       totals: [],
+      rates: [],
     }
 
     const result = await runFinalise(7, preview)
@@ -385,6 +438,25 @@ describe('invoiceRun', () => {
     expect(result.failed).toMatchObject([{ documentId: 2, message: 'Satzwechsel' }])
   })
 
+  /** The run issues at exactly the rates its preview was worked out with. */
+  it('runFinaliseWithRatesTest', async () => {
+    const sent = stubFetch(() => ({ ...EMPTY_RESULT, issued: [issued(1, 'RE-2026-0001')] }))
+    const preview: InvoiceFinalisePreview = {
+      lines: [line(1, 'ISSUE'), { ...line(2, 'REFUSE'), reason: 'Kurs fehlt' }],
+      totals: [],
+      rates: [euroGroup(1, 1)],
+    }
+
+    await runFinalise(7, preview, [EURO_RATE])
+
+    expect(sent).toEqual([
+      {
+        url: '/api/tenants/7/invoice-finalise-run',
+        body: { documentIds: [1], rates: [EURO_RATE] },
+      },
+    ])
+  })
+
   it('runFinaliseWithABrokenPortionTest', async () => {
     stubFetch((index) => (index === 0 ? EMPTY_RESULT : null))
     const ids = manyIds(INVOICE_RUN_PORTION + 1)
@@ -392,7 +464,8 @@ describe('invoiceRun', () => {
 
     const result = await runFinalise(
       7,
-      { lines: ids.map((id) => line(id, 'ISSUE')), totals: [] },
+      { lines: ids.map((id) => line(id, 'ISSUE')), totals: [], rates: [] },
+      [],
       (count) => done.push(count),
     )
 
@@ -415,6 +488,7 @@ describe('invoiceRun', () => {
     const result = await runFinalise(7, {
       lines: ids.map((id) => ({ ...line(id, 'ISSUE'), recipientName: `Kunde ${id}` })),
       totals: [],
+      rates: [],
     })
 
     expect(sent).toHaveLength(2)
@@ -434,6 +508,7 @@ describe('invoiceRun', () => {
     const preview: InvoiceFinalisePreview = {
       lines: [line(1, 'ISSUE'), line(2, 'ISSUE'), line(3, 'ISSUE'), line(4, 'ISSUE')],
       totals: [],
+      rates: [],
     }
     const result: InvoiceFinaliseResult = {
       ...EMPTY_RESULT,
@@ -455,6 +530,7 @@ describe('invoiceRun', () => {
     const preview: InvoiceFinalisePreview = {
       lines: [{ ...line(1, 'ISSUE'), totalGross: 100.004 }, { ...line(2, 'ISSUE'), totalGross: null }],
       totals: [],
+      rates: [],
     }
 
     expect(
@@ -486,7 +562,8 @@ describe('invoiceRun', () => {
   it('runFinaliseWithoutAnyAnswerTest', async () => {
     stubFetch(() => null)
 
-    await expect(runFinalise(7, { lines: [line(1, 'ISSUE')], totals: [] })).rejects.toThrow(
+    const preview = { lines: [line(1, 'ISSUE')], totals: [], rates: [] }
+    await expect(runFinalise(7, preview)).rejects.toThrow(
       'Zeitüberschreitung',
     )
   })
@@ -685,18 +762,21 @@ describe('invoiceRun', () => {
     const preview: InvoiceFinalisePreview = {
       lines: [line(1, 'ISSUE'), line(2, 'REFUSE'), line(3, 'ISSUE'), line(4, 'SKIP')],
       totals: [],
+      rates: [],
     }
 
     expect(issuableCount(preview)).toBe(2)
     expect(finaliseActionText(preview)).toBe('2 Rechnungen ausstellen')
-    expect(finaliseActionText({ lines: [line(1, 'ISSUE')], totals: [] })).toBe(
+    expect(finaliseActionText({ lines: [line(1, 'ISSUE')], totals: [], rates: [] })).toBe(
       '1 Rechnung ausstellen',
     )
   })
 
   it('finaliseActionTextWithNothingToIssueTest', () => {
-    expect(finaliseActionText({ lines: [line(1, 'SKIP')], totals: [] })).toBe('Nichts auszustellen')
-    expect(finaliseActionText({ lines: [], totals: [] })).toBe('Nichts auszustellen')
+    expect(finaliseActionText({ lines: [line(1, 'SKIP')], totals: [], rates: [] })).toBe(
+      'Nichts auszustellen',
+    )
+    expect(finaliseActionText({ lines: [], totals: [], rates: [] })).toBe('Nichts auszustellen')
   })
 
   it('totalsTextTest', () => {

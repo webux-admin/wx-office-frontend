@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '../../components/Button'
@@ -6,7 +6,18 @@ import { Dialog } from '../../components/Dialog'
 import { DialogCancelButton } from '../../components/DialogCancelButton'
 import { ErrorNotice, WarningNotice } from '../../components/Notice'
 import { Spinner } from '../../components/Spinner'
+import { TextField } from '../../components/TextField'
+import { useDebouncedValue } from '../../components/useDebouncedValue'
 import { formatAmount, formatDate } from '../../lib/format'
+import {
+  formatRate,
+  groupCountText,
+  rateError,
+  rateKeyOf,
+  rateKindText,
+  ratesOf,
+  type TypedRate,
+} from '../../lib/issueRate'
 import {
   IMMUTABLE_WARNING,
   fetchFinalisePreview,
@@ -34,6 +45,8 @@ import type {
   InvoiceFinaliseLeft,
   InvoiceFinalisePreview,
   InvoiceFinalisePreviewLine,
+  InvoiceFinaliseRate,
+  InvoiceFinaliseRateGroup,
 } from '../../lib/types'
 import { InvoiceLink, RunLeftList, RunSection } from './InvoiceRunParts'
 
@@ -45,6 +58,10 @@ import { InvoiceLink, RunLeftList, RunSection } from './InvoiceRunParts'
  * the warning that an issued invoice is immutable; a draft the issuing would refuse says why and
  * stays out, one in a foreign currency shows its rate, and one with positions of a reversed
  * document warns. Then the lists of what happened.
+ *
+ * <p>Drafts in a foreign currency stand in the block «Kurse», one row per currency, kind and day
+ * of the rate of the ESTV their dates ask for. A rate typed there asks for the preview again and
+ * is the rate the run issues all drafts of the row at (backend ADR-0189, frontend ADR-0101).
  *
  * <p>No keyboard shortcut on purpose: Ctrl+Enter out of habit must not issue a hundred invoices.
  *
@@ -77,14 +94,22 @@ export function FinaliseRunDialog({
   const [outcome, setOutcome] = useState<InvoiceFinaliseOutcome | null>(null)
   const [answered, setAnswered] = useState(0)
   const afterwards = useRef<HTMLButtonElement>(null)
+  // What is typed in the block «Kurse», by group, and the rates it gives once the typing has
+  // stopped: the preview is asked for those, and the run issues at exactly them.
+  const [typed, setTyped] = useState<Readonly<Record<string, TypedRate>>>({})
+  const settled = useDebouncedValue(typed, RATE_DELAY)
+  const rates = ratesOf(Object.values(settled))
 
   const preview = useQuery({
-    queryKey: ['invoice-finalise-preview', tenantId, documentIds],
-    queryFn: () => fetchFinalisePreview(tenantId, documentIds),
+    queryKey: ['invoice-finalise-preview', tenantId, documentIds, rates],
+    queryFn: () => fetchFinalisePreview(tenantId, documentIds, rates),
     enabled: open && outcome === null,
     // Always worked out afresh: the box asks for a decision on what it shows.
     staleTime: 0,
     gcTime: 0,
+    // Asked again for a rate, the preview before stays on screen, so the block does not vanish
+    // under the cursor; the button waits for the new one.
+    placeholderData: keepPreviousData,
   })
 
   const refreshAll = () => {
@@ -99,8 +124,13 @@ export function FinaliseRunDialog({
   }
 
   const run = useMutation({
-    mutationFn: (confirmed: InvoiceFinalisePreview) =>
-      runFinalise(tenantId, confirmed, setAnswered),
+    mutationFn: ({
+      confirmed,
+      at,
+    }: {
+      confirmed: InvoiceFinalisePreview
+      at: InvoiceFinaliseRate[]
+    }) => runFinalise(tenantId, confirmed, at, setAnswered),
     onMutate: () => setAnswered(0),
     onSuccess: (done) => {
       setOutcome(done)
@@ -122,6 +152,8 @@ export function FinaliseRunDialog({
 
   const data = preview.data
   const count = data === undefined ? 0 : issuableCount(data)
+  // A rate still being typed is not in the preview yet: issuing waits for it.
+  const typing = typed !== settled
   // After a request that broke: what the fresh preview finds issued, by that request as far as
   // anybody can tell. Told to the screen on the way out of the box, sending or not.
   const found: Pick<InvoiceFinaliseOutcome, 'issued' | 'skipped'> = {
@@ -172,10 +204,10 @@ export function FinaliseRunDialog({
               <DialogCancelButton />
               <Button
                 onClick={() => {
-                  if (data !== undefined) run.mutate(data)
+                  if (data !== undefined) run.mutate({ confirmed: data, at: rates })
                 }}
                 busy={run.isPending}
-                disabled={count === 0 || preview.isFetching || preview.isError}
+                disabled={count === 0 || preview.isFetching || preview.isError || typing}
               >
                 {data === undefined ? 'Ausstellen' : finaliseActionText(data)}
               </Button>
@@ -230,10 +262,164 @@ export function FinaliseRunDialog({
               {answered} von {count} bearbeitet …
             </p>
           )}
+          {data.rates.length > 0 && (
+            <RateBlock
+              groups={data.rates}
+              typed={typed}
+              disabled={run.isPending}
+              onType={(group, input) =>
+                setTyped((before) => ({
+                  ...before,
+                  [rateKeyOf(group)]: {
+                    currency: group.currency,
+                    exchangeRateKind: group.exchangeRateKind,
+                    rateDate: group.rateDate,
+                    input,
+                  },
+                }))
+              }
+            />
+          )}
           <PreviewTable preview={data} heldBack={heldBack} />
         </div>
       )}
     </Dialog>
+  )
+}
+
+/** How long a typed rate has to stand still before the preview is asked for it, in milliseconds. */
+const RATE_DELAY = 400
+
+/**
+ * The block «Kurse»: per currency, kind and day of rate the drafts it holds, the rate they carry
+ * and a field for the rate of the ESTV that issues all of them (backend ADR-0189).
+ *
+ * <p>The field starts empty, and the suggestion stands under it, one click away. A draft that
+ * carries a rate of another day is not issued without a rate here — its row in the list says
+ * so —, because a rate filled in beforehand would be issued by a click nobody reads.
+ */
+function RateBlock({
+  groups,
+  typed,
+  disabled,
+  onType,
+}: {
+  groups: readonly InvoiceFinaliseRateGroup[]
+  typed: Readonly<Record<string, TypedRate>>
+  disabled: boolean
+  onType: (group: InvoiceFinaliseRateGroup, input: string) => void
+}) {
+  return (
+    <section aria-label="Kurse" className="grid gap-2">
+      <h3 className="text-overline font-medium text-text-tertiary">Kurse</h3>
+      <table className="w-full border-collapse text-body">
+        <thead>
+          <tr className="border-b border-line-subtle text-left">
+            <th scope="col" className="text-overline py-2 pr-4 font-medium text-text-tertiary">
+              Währung und Kurs der ESTV
+            </th>
+            <th scope="col" className="text-overline py-2 pr-4 font-medium text-text-tertiary">
+              Entwürfe
+            </th>
+            <th
+              scope="col"
+              className="text-overline w-column-md py-2 font-medium text-text-tertiary"
+            >
+              Kurs
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {groups.map((group) => {
+            const key = rateKeyOf(group)
+            return (
+              <RateRow
+                key={key}
+                group={group}
+                input={typed[key]?.input ?? ''}
+                disabled={disabled}
+                onType={(input) => onType(group, input)}
+              />
+            )
+          })}
+        </tbody>
+      </table>
+    </section>
+  )
+}
+
+/** One group of the block «Kurse». */
+function RateRow({
+  group,
+  input,
+  disabled,
+  onType,
+}: {
+  group: InvoiceFinaliseRateGroup
+  input: string
+  disabled: boolean
+  onType: (input: string) => void
+}) {
+  const kind = rateKindText(group.exchangeRateKind, group.rateDate)
+  const error = input.trim() === '' ? null : rateError(input)
+  const suggestion = group.suggestedRate == null ? null : formatRate(group.suggestedRate)
+  const missing = group.needingRate > 0 && (input.trim() === '' || error !== null)
+  return (
+    <tr className="border-b border-line-subtle last:border-b-0 align-top">
+      <td className="py-2 pr-4">
+        <span className="grid">
+          <span className="font-medium">{group.currency}</span>
+          <span className="text-small text-text-secondary">{kind}</span>
+        </span>
+      </td>
+      <td className="py-2 pr-4">
+        <span className="grid">
+          <span>{groupCountText(group)}</span>
+          <span className="text-small text-text-secondary">
+            {group.draftRate == null
+              ? 'In den Entwürfen verschiedene Kurse'
+              : `In den Entwürfen ${formatRate(group.draftRate)}`}
+          </span>
+        </span>
+      </td>
+      <td className="py-2">
+        <span className="grid gap-1">
+          <TextField
+            label={`Kurs ${group.currency}, ${kind}`}
+            labelHidden
+            value={input}
+            onChange={(event) => onType(event.target.value)}
+            inputMode="decimal"
+            numeric
+            disabled={disabled}
+            error={error ?? undefined}
+          />
+          {suggestion !== null && input.trim() !== suggestion && (
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => onType(suggestion)}
+              className={
+                'text-left text-small text-text-secondary underline underline-offset-2 ' +
+                'hover:text-text-primary'
+              }
+            >
+              Vorschlag {suggestion} übernehmen
+              {group.suggestionOrigin ? ` (${group.suggestionOrigin})` : ''}
+            </button>
+          )}
+          {missing && (
+            <span className="text-small font-medium text-warning">
+              Ohne Kurs{' '}
+              {group.needingRate === 1
+                ? 'wird 1 Entwurf'
+                : `werden ${group.needingRate} Entwürfe`}{' '}
+              nicht ausgestellt.
+            </span>
+          )}
+        </span>
+      </td>
+    </tr>
   )
 }
 

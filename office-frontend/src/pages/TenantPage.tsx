@@ -27,6 +27,7 @@ import type {
   ReferenceType,
   Tenant,
   VatAccountingBasis,
+  VatExchangeRateMethod,
   VatMethod,
 } from '../lib/types'
 import { CatalogueSelect } from '../masterdata/CatalogueSelect'
@@ -76,6 +77,8 @@ type TenantForm = {
   vatLiableFrom: string
   vatAccountingBasis: VatAccountingBasis
   vatAccountingBasisFrom: string
+  vatExchangeRateMethod: VatExchangeRateMethod
+  vatExchangeRateMethodFrom: string
   vatPeriodsLockedUntil: string
   street: string
   buildingNumber: string
@@ -119,6 +122,11 @@ function initial(tenant: Tenant | null): TenantForm {
     // law and not a guess, and the field is compulsory anyway once the tenant is liable.
     vatAccountingBasis: tenant?.vat?.vatAccountingBasis ?? 'AGREED_CONSIDERATION',
     vatAccountingBasisFrom: tenant?.vat?.vatAccountingBasisFrom ?? '',
+    // MWSTV Art. 45 Abs. 3 leaves the choice to the tenant, so the law has no default here. The
+    // daily rate is the one the backend gives a tenant on creation and gave every liable tenant
+    // with V164 — the rate of the invoice date, which is what drafts carried before (ADR-0189).
+    vatExchangeRateMethod: tenant?.vat?.vatExchangeRateMethod ?? 'DAILY_RATE',
+    vatExchangeRateMethodFrom: tenant?.vat?.vatExchangeRateMethodFrom ?? '',
     vatPeriodsLockedUntil: tenant?.vatPeriodsLockedUntil ?? '',
     street: tenant?.address?.street ?? '',
     buildingNumber: tenant?.address?.buildingNumber ?? '',
@@ -179,7 +187,8 @@ function TenantMask({ tenant }: { tenant: Tenant | null }) {
     // The whole block is replaced on every save, never merged — a field left out here is a
     // field cleared over there. That is why the accounting basis travels: without it the
     // backend refuses every liable tenant with «Ein steuerpflichtiger Mandant braucht eine
-    // Abrechnungsart», and this mask could not save one at all (backend ADR-0100).
+    // Abrechnungsart», and this mask could not save one at all (backend ADR-0100). The method of
+    // converting a foreign currency is required the same way (backend ADR-0189).
     vat: {
       vatLiable: form.vatLiable,
       vatMethod: form.vatLiable ? form.vatMethod : undefined,
@@ -191,6 +200,10 @@ function TenantMask({ tenant }: { tenant: Tenant | null }) {
       vatAccountingBasis: form.vatLiable ? form.vatAccountingBasis : undefined,
       vatAccountingBasisFrom: form.vatLiable
         ? form.vatAccountingBasisFrom || undefined
+        : undefined,
+      vatExchangeRateMethod: form.vatLiable ? form.vatExchangeRateMethod : undefined,
+      vatExchangeRateMethodFrom: form.vatLiable
+        ? form.vatExchangeRateMethodFrom || undefined
         : undefined,
     },
     // On the top level and not in the block above, exactly as the backend carries it. An empty
@@ -476,6 +489,30 @@ function TenantMask({ tenant }: { tenant: Tenant | null }) {
                     onChange={(event) => set('vatAccountingBasisFrom', event.target.value)}
                     disabled={!mayWrite}
                     tooltip="Ein Wechsel gilt ab dem 1. Januar."
+                  />
+
+                  {/* Which rate of the ESTV an invoice in a foreign currency is issued at — MWSTV
+                      Art. 45 Abs. 3. Issuing checks the rate against it (backend ADR-0189). */}
+                  <CatalogueSelect
+                    label="Umrechnung Fremdwährung"
+                    tenantId={tenantId}
+                    catalogue="vat-exchange-rate-method"
+                    value={form.vatExchangeRateMethod}
+                    onChange={(code) =>
+                      set('vatExchangeRateMethod', code as VatExchangeRateMethod)
+                    }
+                    disabled={!mayWrite}
+                    error={fields.errors['vat.vatExchangeRateMethod']}
+                  />
+
+                  <TextField
+                    label="Umrechnung gilt ab"
+                    type="date"
+                    value={form.vatExchangeRateMethodFrom}
+                    onChange={(event) => set('vatExchangeRateMethodFrom', event.target.value)}
+                    disabled={!mayWrite}
+                    error={fields.errors['vat.vatExchangeRateMethodFrom']}
+                    tooltip="Ein Wechsel gilt ab einem 1. Januar und bleibt mindestens ein Jahr. Erst eintragen, wenn die Rechnungen des alten Jahres ausgestellt sind — sonst fragt jedes Ausstellen mit älterem Datum nach der Kursart."
                   />
 
                   <TextField

@@ -233,7 +233,13 @@ export function DocumentHeaderPanel({
           value={form.exchangeRateDate}
           onChange={(event) => set('exchangeRateDate', event.target.value)}
           disabled={!editable}
-          tooltip="Der Tag, von dem der Kurs stammt."
+          tooltip={
+            // Only an invoice is checked against the rate of its date when it is issued
+            // (backend ADR-0189); an offer or an order keeps the day it carries.
+            document.category === 'INVOICE'
+              ? 'Der Tag, von dem der Kurs stammt. Beim Ausstellen gilt der Kurs des Rechnungsdatums.'
+              : 'Der Tag, von dem der Kurs stammt.'
+          }
         />
 
         {showsStore &&

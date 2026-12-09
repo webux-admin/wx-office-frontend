@@ -1,5 +1,6 @@
 import { api } from './api'
 import { formatAmount, formatCount } from './format'
+import { mergeRateGroups } from './issueRate'
 import type { LicensedModuleCode } from './modules'
 import { OUTBOX_MODULE, OUTBOX_RIGHTS } from './outbox'
 import { INVOICE_KIND } from './salesDocument'
@@ -7,7 +8,9 @@ import type {
   InvoiceFinaliseLeft,
   InvoiceFinaliseOutlook,
   InvoiceFinalisePreview,
+  InvoiceFinaliseRate,
   InvoiceFinaliseResult,
+  InvoiceFinaliseRunRequest,
   InvoiceFinaliseTotal,
   InvoiceMailLeft,
   InvoiceMailOutlook,
@@ -150,15 +153,21 @@ export async function askInPortions<T>(
  *
  * @param tenantId the tenant
  * @param documentIds the drafts, in the order their numbers would follow
+ * @param rates the rates of the ESTV given in the block «Kurse», each for every draft of its
+ *   group (backend ADR-0189); every portion gets all of them
  * @returns one preview over all portions
  * @throws Error when a portion breaks: half a preview would count wrong
  */
 export async function fetchFinalisePreview(
   tenantId: number,
   documentIds: readonly number[],
+  rates: readonly InvoiceFinaliseRate[] = [],
 ): Promise<InvoiceFinalisePreview> {
   const { answers, error } = await askInPortions(documentIds, (portion) =>
-    api.post<InvoiceFinalisePreview>(finalisePreviewUrl(tenantId), requestOf(portion)),
+    api.post<InvoiceFinalisePreview>(
+      finalisePreviewUrl(tenantId),
+      finaliseRequestOf(portion, rates),
+    ),
   )
   if (error !== null) throw error
   return mergeFinalisePreviews(answers)
@@ -191,6 +200,7 @@ export type InvoiceFinaliseOutcome = InvoiceFinaliseResult & {
  *
  * @param tenantId the tenant
  * @param preview the preview that was confirmed
+ * @param rates the rates that preview was worked out with: the run issues at exactly those
  * @param onAnswered told after each portion how many are done
  * @returns the lists over the whole selection
  * @throws Error when not even the first portion was answered
@@ -198,6 +208,7 @@ export type InvoiceFinaliseOutcome = InvoiceFinaliseResult & {
 export async function runFinalise(
   tenantId: number,
   preview: InvoiceFinalisePreview,
+  rates: readonly InvoiceFinaliseRate[] = [],
   onAnswered?: (count: number) => void,
 ): Promise<InvoiceFinaliseOutcome> {
   const ids = preview.lines
@@ -205,7 +216,8 @@ export async function runFinalise(
     .map((line) => line.documentId)
   const asked = await askInPortions(
     ids,
-    (portion) => api.post<InvoiceFinaliseResult>(finaliseRunUrl(tenantId), requestOf(portion)),
+    (portion) =>
+      api.post<InvoiceFinaliseResult>(finaliseRunUrl(tenantId), finaliseRequestOf(portion, rates)),
     onAnswered,
   )
   const result = mergeFinaliseResults(asked.answers)
@@ -389,6 +401,14 @@ function requestOf(documentIds: number[]): InvoiceRunRequest {
   return { documentIds }
 }
 
+/** The drafts of one portion with the rates; without rates the field is left out, as before. */
+function finaliseRequestOf(
+  documentIds: number[],
+  rates: readonly InvoiceFinaliseRate[],
+): InvoiceFinaliseRunRequest {
+  return rates.length === 0 ? { documentIds } : { documentIds, rates: [...rates] }
+}
+
 /** What to say about the invoices whose request was never answered: nobody knows, so look. */
 function unansweredText(error: unknown): string {
   const reason = error instanceof Error ? error.message : 'die Anfrage ist fehlgeschlagen'
@@ -438,10 +458,11 @@ export function issueOrder(
 }
 
 /**
- * Joins the previews of several portions into one, adding the totals per currency.
+ * Joins the previews of several portions into one, adding the totals per currency and the drafts
+ * of each group of rates.
  *
  * @param previews the previews, in the order of the portions
- * @returns one preview, the currencies in the order they first appear
+ * @returns one preview, the currencies and groups in the order they first appear
  */
 export function mergeFinalisePreviews(
   previews: readonly InvoiceFinalisePreview[],
@@ -463,6 +484,7 @@ export function mergeFinalisePreviews(
   return {
     lines: previews.flatMap((preview) => preview.lines),
     totals: [...totals.values()],
+    rates: mergeRateGroups(previews.flatMap((preview) => preview.rates)),
   }
 }
 

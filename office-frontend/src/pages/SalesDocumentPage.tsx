@@ -16,6 +16,7 @@ import { api } from '../lib/api'
 import { listItemErrorsOf } from '../lib/fieldErrors'
 import { showFile } from '../lib/files'
 import { formatDate } from '../lib/format'
+import { asksForRate, issueRateUrl } from '../lib/issueRate'
 import {
   booksStock,
   reservationReturnNotice,
@@ -57,6 +58,8 @@ import {
 import type {
   DocumentChainEntry,
   DocumentType,
+  IssueRateBody,
+  IssueRateOutlook,
   OfferOutcome,
   OfferTracking,
   OutboxSummary,
@@ -81,6 +84,7 @@ import { OfferReminders } from './document/OfferReminders'
 import { DocumentDunningPanel } from './document/DocumentDunningPanel'
 import { DocumentReceivablePanel } from './document/DocumentReceivablePanel'
 import { CreditNoteDialog } from './document/CreditNoteDialog'
+import { IssueRateDialog } from './document/IssueRateDialog'
 import { InvoiceCreditNotesPanel } from './document/InvoiceCreditNotesPanel'
 import { OfferTrackingPanel } from './document/OfferTrackingPanel'
 import { TakeoverDialog } from './document/TakeoverDialog'
@@ -226,6 +230,15 @@ function DocumentMask({
     kind.tracking ? initialTabOf(locationState) : 'beleg',
   )
   const [askingToIssue, setAskingToIssue] = useState(false)
+  // The question about the rate of a foreign currency, kept while its box fades, and whether it is
+  // open. Counted, so each question starts from its own suggestion (backend ADR-0189).
+  const [rateQuestion, setRateQuestion] = useState<{
+    outlook: IssueRateOutlook
+    times: number
+  } | null>(null)
+  const [askingForRate, setAskingForRate] = useState(false)
+  // The rate confirmed there, kept for the question about the stock that may follow it.
+  const [confirmedRate, setConfirmedRate] = useState<IssueRateBody | undefined>(undefined)
   const [sending, setSending] = useState(false)
   // What the mask says after a mail was queued. «In den Postausgang gelegt» and never
   // «gesendet»: the runner sends afterwards, and a message claiming more than happened is a
@@ -446,27 +459,46 @@ function DocumentMask({
     onSuccess: refresh,
   })
 
+  // Whether issuing converts with a rate of the ESTV: an invoice in another currency than the
+  // books. Whether it really needs one the backend says, which knows liability and counter
+  // documents.
+  const convertsCurrency =
+    kind.category === 'INVOICE' &&
+    document.baseCurrency !== undefined &&
+    document.currency !== document.baseCurrency
+
+  // What issuing asks about the rate, read on the click like the stock check: the date of the
+  // invoice and the method of the tenant may have changed since the page was loaded (ADR-0189).
+  const issueRate = useQuery({
+    queryKey: ['issue-rate', kind.resource, tenantId, document.id],
+    queryFn: () => api.get<IssueRateOutlook>(issueRateUrl(base)),
+    enabled: false,
+    retry: false,
+    gcTime: 0,
+  })
+
   const finalise = useMutation({
-    mutationFn: () => api.post<SalesDocument>(`${base}/finalise`),
+    mutationFn: (rate: IssueRateBody | undefined) =>
+      api.post<SalesDocument>(`${base}/finalise`, rate),
     onSuccess: () => {
       refresh()
       setAskingToIssue(false)
+      setAskingForRate(false)
     },
   })
 
   /**
-   * Issues the document, asking first where positions are not covered.
+   * Issues, asking first where positions are not covered.
    *
    * <p>The check is read afresh on the click: somebody else may have delivered in the meantime,
    * and a question asked over figures from five minutes ago is worse than no question.
    *
-   * <p><b>A failed check holds nobody up.</b> No permission to read the inventory, a refusal, a
-   * broken connection — all of them issue without a second step. Binding is the check the
-   * backend runs while issuing; this one is the warning in front of it, not its replacement.
+   * @param rate the rate confirmed in «Kurs bestätigen», `undefined` to issue at the rate of the
+   *   draft
    */
-  const issue = async () => {
+  const issueChecked = async (rate: IssueRateBody | undefined) => {
     if (!stockCheck.isEnabled) {
-      finalise.mutate()
+      finalise.mutate(rate)
       return
     }
     const fresh = await stockCheck.refetch()
@@ -474,10 +506,41 @@ function DocumentMask({
     // Only what warns. A blocking shortfall goes to the backend, which refuses it with the
     // sentence that says what is really there.
     if (fresh.isError || found.every((shortfall) => shortfall.blocking)) {
-      finalise.mutate()
+      finalise.mutate(rate)
       return
     }
+    setAskingForRate(false)
     setAskingToIssue(true)
+  }
+
+  /** Issues at the rate confirmed, asking about the stock afterwards as without one. */
+  const issueAtRate = async (rate: IssueRateBody) => {
+    setConfirmedRate(rate)
+    await issueChecked(rate)
+  }
+
+  /**
+   * Issues the document, asking first for the rate of an invoice in a foreign currency whose draft
+   * carries a rate of another day, then where positions are not covered.
+   *
+   * <p><b>A failed check holds nobody up.</b> No permission to read the inventory, a refusal, a
+   * broken connection — all of them issue without a second step. Binding are the checks the
+   * backend runs while issuing, of the stock and of the rate; these are the questions in front of
+   * them, not their replacement.
+   */
+  const issue = async () => {
+    setConfirmedRate(undefined)
+    if (convertsCurrency) {
+      const read = await issueRate.refetch()
+      const outlook = read.data
+      if (!read.isError && outlook !== undefined && asksForRate(outlook)) {
+        finalise.reset()
+        setRateQuestion((before) => ({ outlook, times: (before?.times ?? 0) + 1 }))
+        setAskingForRate(true)
+        return
+      }
+    }
+    await issueChecked(undefined)
   }
 
   const cancel = useMutation({
@@ -807,7 +870,7 @@ function DocumentMask({
         {document.status === 'DRAFT' && can(kind.rights.finalise) && (
           <Button
             onClick={() => void issue()}
-            busy={finalise.isPending || stockCheck.isRefetching}
+            busy={finalise.isPending || stockCheck.isRefetching || issueRate.isFetching}
             disabled={itemLineCount(document.lines) === 0}
           >
             Ausstellen
@@ -841,12 +904,12 @@ function DocumentMask({
             </p>
           )}
 
-        {((finalise.error !== null && !askingToIssue) ||
+        {((finalise.error !== null && !askingToIssue && !askingForRate) ||
           print.error !== null ||
           (setOutcome.error !== null && !declining)) && (
           <div className="mb-6 grid gap-4">
-            {/* While the question about the stock is open it reports the refusal itself. */}
-            {finalise.error !== null && !askingToIssue && (
+            {/* While a question about the stock or the rate is open, it reports the refusal. */}
+            {finalise.error !== null && !askingToIssue && !askingForRate && (
               <ErrorNotice error={finalise.error} />
             )}
             {print.error !== null && <ErrorNotice error={print.error} />}
@@ -1147,6 +1210,21 @@ function DocumentMask({
         onChanged={refresh}
       />
 
+      {/* The rate of the ESTV the invoice is issued at, asked where the one in the draft is of
+          another day. The backend checks it again while issuing (ADR-0189). */}
+      {rateQuestion !== null && (
+        <IssueRateDialog
+          key={rateQuestion.times}
+          open={askingForRate}
+          outlook={rateQuestion.outlook}
+          baseCurrency={document.baseCurrency ?? ''}
+          busy={finalise.isPending || stockCheck.isRefetching}
+          error={askingForRate ? finalise.error : null}
+          onClose={() => setAskingForRate(false)}
+          onConfirm={(rate) => void issueAtRate(rate)}
+        />
+      )}
+
       {/* The question, not the decision. Whoever confirms issues, and the backend still has the
           last word — there is no flag anywhere that skips its check. */}
       <Dialog
@@ -1164,7 +1242,7 @@ function DocumentMask({
             >
               Zurück zur Maske
             </Button>
-            <Button onClick={() => finalise.mutate()} busy={finalise.isPending}>
+            <Button onClick={() => finalise.mutate(confirmedRate)} busy={finalise.isPending}>
               Trotzdem ausstellen
             </Button>
           </>

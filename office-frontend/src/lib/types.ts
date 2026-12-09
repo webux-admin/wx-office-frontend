@@ -67,6 +67,7 @@ export type CatalogueName =
   | 'price-origin'
   | 'vat-method'
   | 'vat-accounting-basis'
+  | 'vat-exchange-rate-method'
   | 'reference-type'
   | 'document-category'
   | 'document-status'
@@ -373,6 +374,15 @@ export type TenantVat = {
   vatAccountingBasis?: VatAccountingBasis
   /** Since when that basis holds; a change takes effect on a 1 January. */
   vatAccountingBasisFrom?: string
+  /**
+   * Which rate of the ESTV converts a foreign currency into francs — MWSTV Art. 45 Abs. 3: the
+   * daily selling rate of the invoice date, or the monthly average of its month. Required as soon
+   * as the tenant is liable, like the basis above: a form that sends the VAT block sends this too
+   * (backend ADR-0189).
+   */
+  vatExchangeRateMethod?: VatExchangeRateMethod
+  /** Since when that method holds; a change takes effect on a 1 January. Empty for always. */
+  vatExchangeRateMethodFrom?: string
 }
 
 export type TenantAddress = {
@@ -2894,6 +2904,48 @@ export type WriteOffReason =
 
 /** How a tenant settles its VAT: on agreed or on collected consideration (MWSTG Art. 39). */
 export type VatAccountingBasis = 'AGREED_CONSIDERATION' | 'COLLECTED_CONSIDERATION'
+
+/**
+ * Which rate of the ESTV converts a foreign currency into francs (MWSTV Art. 45 Abs. 3): the daily
+ * selling rate of the invoice date, or the monthly average of its month (backend ADR-0189).
+ */
+export type VatExchangeRateMethod = 'DAILY_RATE' | 'MONTHLY_AVERAGE'
+
+/** One kind of rate an invoice can be issued with (`IssueRateOutlookDto.ChoiceDto`). */
+export type IssueRateChoice = {
+  exchangeRateKind: VatExchangeRateMethod
+  /** The day the rate is of: the invoice date, or the first of its month for a monthly average. */
+  rateDate: string
+  /** A rate to start from, never fetched from anywhere; absent where there is none. */
+  suggestedRate?: number | null
+  /** Where the suggestion comes from: «wie RE-2026-0412», «aus dem Entwurf, vom 07.11.2026». */
+  suggestionOrigin?: string | null
+}
+
+/** What issuing an invoice draft asks about its rate (`IssueRateOutlookDto`, backend ADR-0189). */
+export type IssueRateOutlook = {
+  /** Whether issuing converts the invoice with a rate of the ESTV at all. */
+  required: boolean
+  /** Whether it can be issued at the rate of the draft, without asking. */
+  fits: boolean
+  currency: string
+  /** The method of the tenant on the date of the invoice; absent where none is known. */
+  method?: VatExchangeRateMethod | null
+  draftRate?: number | null
+  /** The day of the rate in the draft; absent where the draft names none. */
+  draftRateDate?: string | null
+  /** One kind where the method is known, both where whoever issues has to choose. */
+  choices: IssueRateChoice[]
+}
+
+/** The rate whoever issues confirms, as the body of `…/finalise` (`IssueRateRequest`). */
+export type IssueRateBody = {
+  exchangeRate: number
+  /** Left out where the tenant has a method for the date of the invoice. */
+  exchangeRateKind?: VatExchangeRateMethod
+  /** The day the rate was confirmed for: the backend refuses where the invoice now asks another. */
+  rateDate?: string
+}
 
 /** What one write-off does to the tax of one category and rate. */
 export type WriteOffVatLine = {
@@ -6778,15 +6830,52 @@ export type InvoiceFinaliseTotal = {
   totalGross: number
 }
 
+/**
+ * The drafts of one currency issued at one rate of the ESTV
+ * (`InvoiceFinaliseRunPreviewDto.RateDto`, backend ADR-0189).
+ */
+export type InvoiceFinaliseRateGroup = {
+  currency: string
+  exchangeRateKind: VatExchangeRateMethod
+  /** The day of the rate: the invoice date, or the first of its month for the monthly average. */
+  rateDate: string
+  /** How many drafts of the selection. */
+  count: number
+  /** How many of them carry a rate of another day, and are refused without a rate for the group. */
+  needingRate: number
+  /** The rate the drafts carry, where they all carry the same one; absent where they differ. */
+  draftRate?: number | null
+  /** The rate given for the group with the request; absent where none was given. */
+  exchangeRate?: number | null
+  suggestedRate?: number | null
+  /** Where the suggestion comes from, in words: «wie RE-2026-0412». */
+  suggestionOrigin?: string | null
+}
+
 /** What issuing a selection of invoice drafts would do (`InvoiceFinaliseRunPreviewDto`). */
 export type InvoiceFinalisePreview = {
   lines: InvoiceFinalisePreviewLine[]
   totals: InvoiceFinaliseTotal[]
+  /** One group per currency, kind and day of rate, in the order they first appear. */
+  rates: InvoiceFinaliseRateGroup[]
 }
 
 /** The drafts to issue, or to send, in the order their numbers follow. */
 export type InvoiceRunRequest = {
   documentIds: number[]
+}
+
+/** One rate of the ESTV given for a group of drafts (`InvoiceFinaliseRunRequest.Rate`). */
+export type InvoiceFinaliseRate = {
+  currency: string
+  exchangeRateKind: VatExchangeRateMethod
+  rateDate: string
+  exchangeRate: number
+}
+
+/** The drafts to issue with the rates given for them; `rates` left out for none (ADR-0189). */
+export type InvoiceFinaliseRunRequest = InvoiceRunRequest & {
+  rates?: InvoiceFinaliseRate[]
 }
 
 /** An invoice the run issued (`InvoiceFinaliseRunResultDto.IssuedDto`). */

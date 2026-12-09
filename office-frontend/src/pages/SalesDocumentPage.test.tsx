@@ -9,6 +9,7 @@ import { INVOICE_KIND, OFFER_KIND, ORDER_KIND } from '../lib/salesDocument'
 import type {
   DocumentChainEntry,
   DunningNotice,
+  IssueRateOutlook,
   OfferOutcome,
   OfferTracking,
   OutboxSummary,
@@ -158,6 +159,11 @@ let stockCheckState: StockCheck
 /** The status the stock check answers with, for the test where it fails. */
 let stockCheckStatus: number
 
+/** What `…/issue-rate` answers, or the status it fails with. */
+let issueRateState: { status: number; body: unknown }
+/** Where set, `…/finalise` refuses with this problem and a 400. */
+let finaliseRefusal: unknown
+
 let container: HTMLDivElement
 let root: Root
 /** Every request the mask sent, in order. */
@@ -219,6 +225,8 @@ function stubFetch() {
   reversalState = []
   stockCheckState = { shortfalls: [] }
   stockCheckStatus = 200
+  issueRateState = { status: 200, body: {} }
+  finaliseRefusal = null
   vi.stubGlobal('fetch', (url: string, options?: RequestInit) => {
     const method = options?.method ?? 'GET'
     const body = options?.body === undefined ? undefined : JSON.parse(String(options.body))
@@ -261,7 +269,12 @@ function stubFetch() {
         stockCheckStatus,
       )
     }
-    if (url.includes('/finalise')) return json(orderState ?? issued('ORDER'))
+    if (url.endsWith('/issue-rate')) return json(issueRateState.body, issueRateState.status)
+    if (url.includes('/finalise')) {
+      return finaliseRefusal === null
+        ? json(orderState ?? issued('ORDER'))
+        : json(finaliseRefusal, 400)
+    }
     if (url.includes('/offers/42')) return json(issued('OFFER'))
     if (url.includes('/orders/42')) return json(orderState ?? issued('ORDER'))
     if (url.includes('/invoices/42')) return json(invoiceState ?? invoiceDraft())
@@ -771,6 +784,257 @@ describe('SalesDocumentPage', () => {
     await render('/auftraege/42')
 
     expect(text()).not.toContain('nicht gedeckt')
+  })
+
+  // --- the rate of an invoice in a foreign currency (backend ADR-0189) ---------------------------
+
+  /** The rights to work on invoices, beside what the mask asks of every session. */
+  const INVOICE_RIGHTS = [...PERMISSIONS, 'INVOICE_READ', 'INVOICE_WRITE', 'INVOICE_FINALISE']
+
+  /** The rate of the ESTV the dialog confirms by default: the suggestion of the backend. */
+  const CONFIRMED = { exchangeRate: 0.9387, exchangeRateKind: 'DAILY_RATE', rateDate: '2026-11-30' }
+
+  /** An invoice draft of 30.11.2026 in EUR, at the rate of the Lieferschein of 07.11.2026. */
+  function euroInvoice(): SalesDocument {
+    return {
+      ...invoiceDraft(),
+      documentDate: '2026-11-30',
+      currency: 'EUR',
+      baseCurrency: 'CHF',
+      exchangeRate: 0.9412,
+      exchangeRateDate: '2026-11-07',
+    }
+  }
+
+  /** What issuing it asks: the daily rate of 30.11.2026, suggested from an issued invoice. */
+  function rateOutlook(overrides: Partial<IssueRateOutlook> = {}): IssueRateOutlook {
+    return {
+      required: true,
+      fits: false,
+      currency: 'EUR',
+      method: 'DAILY_RATE',
+      draftRate: 0.9412,
+      draftRateDate: '2026-11-07',
+      choices: [
+        {
+          exchangeRateKind: 'DAILY_RATE',
+          rateDate: '2026-11-30',
+          suggestedRate: 0.9387,
+          suggestionOrigin: 'wie RE-2026-0412',
+        },
+      ],
+      ...overrides,
+    }
+  }
+
+  async function renderEuroInvoice(outlook: IssueRateOutlook) {
+    sessionState = sessionWith(INVOICE_RIGHTS)
+    invoiceState = euroInvoice()
+    issueRateState = { status: 200, body: outlook }
+    await render('/rechnungen/42')
+  }
+
+  function issueRateCalls() {
+    return sent.filter((call) => call.url.endsWith('/issue-rate'))
+  }
+
+  /** Presses a button inside the dialog on top: the page has its own «Ausstellen». */
+  async function pressInDialog(label: string) {
+    const dialogs = [...document.querySelectorAll('[role="dialog"]')]
+    const button = dialogs
+      .flatMap((entry) => [...entry.querySelectorAll('button')])
+      .find((entry) => entry.textContent?.trim() === label)
+    if (button === undefined) throw new Error(`no button named ${label} in a dialog`)
+    await act(async () => {
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    await settle()
+  }
+
+  /** A rate of the date of the invoice issues as before: no question, no body. */
+  it('salesDocumentPageIssuesAForeignInvoiceAtAFittingRateTest', async () => {
+    await renderEuroInvoice(rateOutlook({ fits: true }))
+
+    await press('Ausstellen')
+
+    expect(issueRateCalls()).toHaveLength(1)
+    expect(text()).not.toContain('Kurs bestätigen')
+    expect(finaliseCalls()).toHaveLength(1)
+    expect(finaliseCalls()[0].body).toBeUndefined()
+  })
+
+  /** A rate of another day is asked for, with the rate it has to be and the suggestion. */
+  it('salesDocumentPageAsksForTheRateOfAForeignInvoiceTest', async () => {
+    await renderEuroInvoice(rateOutlook())
+
+    await press('Ausstellen')
+
+    expect(finaliseCalls()).toHaveLength(0)
+    expect(text()).toContain('Kurs bestätigen')
+    expect(text()).toContain('Tageskurs der ESTV (Devisen Verkauf) vom 30.11.2026')
+    expect(byLabel<HTMLInputElement>('Kurs').value).toBe('0.9387')
+    expect(text()).toContain('Wie viel CHF ein EUR wert ist. Vorschlag 0.9387, wie RE-2026-0412.')
+    expect(text()).toContain('Im Entwurf steht 0.9412 vom 07.11.2026.')
+
+    await pressInDialog('Ausstellen')
+
+    expect(finaliseCalls()).toHaveLength(1)
+    expect(finaliseCalls()[0].body).toEqual(CONFIRMED)
+    // Closed: a box that fades out is inert until it is gone.
+    const open = [...document.querySelectorAll('[role="dialog"]')].filter(
+      (entry) => entry.closest('[inert]') === null,
+    )
+    expect(open).toHaveLength(0)
+  })
+
+  /** A typed rate goes out as typed, with the comma of a Swiss keyboard. */
+  it('salesDocumentPageIssuesAtATypedRateTest', async () => {
+    await renderEuroInvoice(rateOutlook())
+    await press('Ausstellen')
+
+    type(byLabel<HTMLInputElement>('Kurs'), '0,9391')
+    await pressInDialog('Ausstellen')
+
+    expect(finaliseCalls()[0].body).toEqual({ ...CONFIRMED, exchangeRate: 0.9391 })
+  })
+
+  /** Before a change of method nobody knows the kind: it is chosen, and takes its suggestion. */
+  it('salesDocumentPageLetsTheKindBeChosenBeforeAChangeOfMethodTest', async () => {
+    await renderEuroInvoice(
+      rateOutlook({
+        method: null,
+        choices: [
+          {
+            exchangeRateKind: 'DAILY_RATE',
+            rateDate: '2026-11-30',
+            suggestedRate: 0.9412,
+            suggestionOrigin: 'aus dem Entwurf, vom 07.11.2026',
+          },
+          {
+            exchangeRateKind: 'MONTHLY_AVERAGE',
+            rateDate: '2026-11-01',
+            suggestedRate: 0.9401,
+            suggestionOrigin: 'wie RE-2026-0415',
+          },
+        ],
+      }),
+    )
+    await press('Ausstellen')
+    expect(text()).toContain('Für dieses Rechnungsdatum ist die Umrechnungsmethode nicht gespeichert.')
+    expect(text()).toContain('Monatsmittelkurs der ESTV für November 2026')
+    expect(byLabel<HTMLInputElement>('Kurs').value).toBe('')
+
+    await pressInDialog('Ausstellen')
+    expect(text()).toContain('Die Kursart wählen.')
+    expect(finaliseCalls()).toHaveLength(0)
+
+    const monthly = [...document.querySelectorAll<HTMLInputElement>('input[type="radio"]')][1]
+    await act(async () => {
+      monthly.click()
+    })
+    await settle()
+    expect(byLabel<HTMLInputElement>('Kurs').value).toBe('0.9401')
+    await pressInDialog('Ausstellen')
+
+    expect(finaliseCalls()[0].body).toEqual({
+      exchangeRate: 0.9401,
+      exchangeRateKind: 'MONTHLY_AVERAGE',
+      rateDate: '2026-11-01',
+    })
+  })
+
+  /** A rate the backend would refuse is refused at the field, and nothing is issued. */
+  it('salesDocumentPageRefusesAWrongRateBeforeIssuingTest', async () => {
+    await renderEuroInvoice(rateOutlook())
+    await press('Ausstellen')
+
+    type(byLabel<HTMLInputElement>('Kurs'), '0')
+    await pressInDialog('Ausstellen')
+    expect(text()).toContain('Der Kurs muss grösser als null sein.')
+
+    type(byLabel<HTMLInputElement>('Kurs'), '0.1234567')
+    await pressInDialog('Ausstellen')
+    expect(text()).toContain('Ein Kurs hat höchstens sechs Nachkommastellen.')
+    expect(finaliseCalls()).toHaveLength(0)
+  })
+
+  /** An invoice in francs converts nothing, so nothing is read. */
+  it('salesDocumentPageReadsNoRateForAnInvoiceInFrancsTest', async () => {
+    sessionState = sessionWith(INVOICE_RIGHTS)
+    invoiceState = { ...invoiceDraft(), baseCurrency: 'CHF' }
+    await render('/rechnungen/42')
+
+    await press('Ausstellen')
+
+    expect(issueRateCalls()).toHaveLength(0)
+    expect(finaliseCalls()).toHaveLength(1)
+  })
+
+  /** A failed reading holds nobody up: the backend checks the rate while issuing. */
+  it('salesDocumentPageIssuesWhenTheRateCannotBeReadTest', async () => {
+    sessionState = sessionWith(INVOICE_RIGHTS)
+    invoiceState = euroInvoice()
+    issueRateState = { status: 500, body: { detail: 'Nicht erreichbar' } }
+    await render('/rechnungen/42')
+
+    await press('Ausstellen')
+
+    expect(text()).not.toContain('Kurs bestätigen')
+    expect(finaliseCalls()).toHaveLength(1)
+    expect(finaliseCalls()[0].body).toBeUndefined()
+  })
+
+  /** The question about the stock follows the rate, and issuing keeps the rate confirmed. */
+  it('salesDocumentPageAsksAboutTheStockAfterTheRateTest', async () => {
+    stockCheckState = { shortfalls: [SHORTFALL] }
+    await renderEuroInvoice(rateOutlook())
+    await press('Ausstellen')
+
+    await pressInDialog('Ausstellen')
+
+    expect(finaliseCalls()).toHaveLength(0)
+    expect(text()).toContain('1 Position ist nicht gedeckt. Trotzdem ausstellen?')
+    await press('Trotzdem ausstellen')
+    expect(finaliseCalls()).toHaveLength(1)
+    expect(finaliseCalls()[0].body).toEqual(CONFIRMED)
+  })
+
+  /** A refusal of the backend — here the invoice date moved meanwhile — stands in the dialog. */
+  it('salesDocumentPageShowsARefusedRateInTheDialogTest', async () => {
+    await renderEuroInvoice(rateOutlook())
+    finaliseRefusal = {
+      detail:
+        'Der Kurs wurde für den 30.11.2026 bestätigt; die Rechnung vom 01.12.2026 braucht den Tageskurs der ESTV vom 01.12.2026. Den Kurs neu bestätigen.',
+      errors: [
+        {
+          field: 'rateDate',
+          message:
+            'Der Kurs wurde für den 30.11.2026 bestätigt; die Rechnung vom 01.12.2026 braucht den Tageskurs der ESTV vom 01.12.2026. Den Kurs neu bestätigen.',
+        },
+      ],
+    }
+    await press('Ausstellen')
+
+    await pressInDialog('Ausstellen')
+
+    expect(finaliseCalls()).toHaveLength(1)
+    expect(text()).toContain('Kurs bestätigen')
+    expect(text()).toContain('Den Kurs neu bestätigen.')
+  })
+
+  /** With a known method the kind is no field: a refusal of it — changed meanwhile — still shows. */
+  it('salesDocumentPageShowsARefusedKindInTheDialogTest', async () => {
+    await renderEuroInvoice(rateOutlook())
+    const changed =
+      'Für eine Rechnung vom 30.11.2026 gilt die Umrechnungsmethode des Mandanten: der ' +
+      'Monatsmittelkurs der ESTV.'
+    finaliseRefusal = { detail: changed, errors: [{ field: 'exchangeRateKind', message: changed }] }
+    await press('Ausstellen')
+
+    await pressInDialog('Ausstellen')
+
+    expect(text()).toContain('Kurs bestätigen')
+    expect(text()).toContain('gilt die Umrechnungsmethode des Mandanten')
   })
 
   it('salesDocumentPageShowsWhatComesBackWhenReopeningTest', async () => {

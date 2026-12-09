@@ -182,6 +182,7 @@ const FINALISE_PREVIEW: InvoiceFinalisePreview = {
     },
   ],
   totals: [{ currency: 'CHF', count: 1, totalGross: 270.25 }],
+  rates: [],
 }
 
 const FINALISE_RESULT: InvoiceFinaliseResult = {

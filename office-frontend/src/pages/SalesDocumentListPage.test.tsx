@@ -18,6 +18,7 @@ import type {
   InvoiceFinaliseOutlook,
   InvoiceFinalisePreview,
   InvoiceFinalisePreviewLine,
+  InvoiceFinaliseRateGroup,
   InvoiceFinaliseResult,
   InvoiceMailPreview,
   InvoiceMailResult,
@@ -159,6 +160,7 @@ beforeEach(() => {
       { currency: 'CHF', count: 1, totalGross: 108.1 },
       { currency: 'EUR', count: 1, totalGross: 50 },
     ],
+    rates: [],
   }
   result = {
     issued: [
@@ -355,6 +357,107 @@ async function searchFor(term: string) {
   await settle()
 }
 
+/** The euro draft of Ämtli of 30.11.2026, at the rate of its Lieferschein (backend ADR-0189). */
+const EURO_GROUP: InvoiceFinaliseRateGroup = {
+  currency: 'EUR',
+  exchangeRateKind: 'DAILY_RATE',
+  rateDate: '2026-11-30',
+  count: 1,
+  needingRate: 1,
+  draftRate: 0.94,
+  exchangeRate: null,
+  suggestedRate: 0.94,
+  suggestionOrigin: 'aus dem Entwurf, vom 07.11.2026',
+}
+
+/** The rate the tests confirm for that group, as the block sends it. */
+const EURO_RATE = {
+  currency: 'EUR',
+  exchangeRateKind: 'DAILY_RATE',
+  rateDate: '2026-11-30',
+  exchangeRate: 0.9387,
+}
+
+/** The preview before a rate is given: Ämtli is refused for the day of its rate. */
+function withoutRate(): InvoiceFinalisePreview {
+  return {
+    lines: [
+      { ...line(24, 'Keller GmbH'), documentDate: '2026-10-31' },
+      {
+        ...line(23, 'Ämtli GmbH', 'REFUSE'),
+        currency: 'EUR',
+        totalGross: 50,
+        exchangeRate: 0.94,
+        exchangeRateDate: '2026-11-07',
+        reason:
+          'Die Rechnung in EUR braucht den Tageskurs der ESTV vom 30.11.2026 (Rechnungsdatum); im Entwurf steht 0.94 vom 07.11.2026. Den Kurs beim Ausstellen bestätigen.',
+      },
+    ],
+    totals: [{ currency: 'CHF', count: 1, totalGross: 108.1 }],
+    rates: [EURO_GROUP],
+  }
+}
+
+/** The preview with a rate for the group: Ämtli is issued at it. */
+function withRate(rate: number): InvoiceFinalisePreview {
+  return {
+    lines: [
+      { ...line(24, 'Keller GmbH'), documentDate: '2026-10-31' },
+      {
+        ...line(23, 'Ämtli GmbH'),
+        currency: 'EUR',
+        totalGross: 50,
+        exchangeRate: 0.94,
+        exchangeRateDate: '2026-11-07',
+        notices: [`EUR zum Tageskurs der ESTV vom 30.11.2026: ${rate}`],
+      },
+    ],
+    totals: [
+      { currency: 'CHF', count: 1, totalGross: 108.1 },
+      { currency: 'EUR', count: 1, totalGross: 50 },
+    ],
+    rates: [{ ...EURO_GROUP, exchangeRate: rate }],
+  }
+}
+
+/** The field of the euro group: its label is for a screen reader, the column head names it. */
+function rateField(): HTMLInputElement {
+  const label = [...document.querySelectorAll('label')].find(
+    (entry) => entry.textContent === 'Kurs EUR, Tageskurs der ESTV (Devisen Verkauf) vom 30.11.2026',
+  )
+  const control = label?.htmlFor ? document.getElementById(label.htmlFor) : null
+  if (!(control instanceof HTMLInputElement)) throw new Error('no rate field')
+  return control
+}
+
+function typeRate(value: string) {
+  const field = rateField()
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(field, value)
+  act(() => {
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+
+/** Lets a typed rate stand still, and the preview be asked again and answer. */
+async function letTheRateSettle() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 450))
+  })
+  await settle()
+}
+
+const previewBodies = () =>
+  requests
+    .filter((request) => request.url.endsWith('/invoice-finalise-run/preview'))
+    .map((request) => request.body)
+
+/** Ticks Keller and Ämtli and opens the box that issues them. */
+async function openBoth() {
+  await clickOn(boxes()[1])
+  await clickOn(boxes()[2])
+  await clickOn(buttonNamed('Ausstellen (2)'))
+}
+
 /** Ticks Keller and Ämtli and issues both: Keller is issued, Ämtli refused. */
 async function issueBoth() {
   await clickOn(boxes()[1])
@@ -383,6 +486,77 @@ describe('SalesDocumentListPage', () => {
     expect(dialogText()).toContain('Ausgestellte Rechnungen sind unveränderlich.')
     expect(dialogText()).toContain('zum Kurs 0.94 vom 07.11.2026')
     expect(writes()).toHaveLength(0)
+  })
+
+  /** A rate typed in the block «Kurse» asks for the preview again, and the run issues at it. */
+  it('salesDocumentListPageAsksForTheRateOfEachGroupTest', async () => {
+    preview = withoutRate()
+    await render()
+    await openBoth()
+
+    expect(dialogText()).toContain('Kurse')
+    expect(dialogText()).toContain('Tageskurs der ESTV (Devisen Verkauf) vom 30.11.2026')
+    expect(dialogText()).toContain('1 Entwurf, 1 mit einem Kurs eines anderen Tages')
+    expect(dialogText()).toContain('In den Entwürfen 0.94')
+    expect(dialogText()).toContain('Ohne Kurs wird 1 Entwurf nicht ausgestellt.')
+    expect(dialogText()).toContain(
+      'Wird nicht ausgestellt: Die Rechnung in EUR braucht den Tageskurs der ESTV vom 30.11.2026',
+    )
+
+    preview = withRate(0.9387)
+    typeRate('0.9387')
+    // Still typing: the preview does not hold the rate yet, so nothing is issued.
+    expect(buttonNamed('1 Rechnung ausstellen').disabled).toBe(true)
+    await letTheRateSettle()
+
+    expect(previewBodies()).toEqual([
+      { documentIds: [24, 23] },
+      { documentIds: [24, 23], rates: [EURO_RATE] },
+    ])
+    expect(dialogText()).toContain('EUR zum Tageskurs der ESTV vom 30.11.2026: 0.9387')
+    expect(dialogText()).not.toContain('Ohne Kurs wird')
+    await clickOn(buttonNamed('2 Rechnungen ausstellen'))
+
+    expect(writes()).toEqual([
+      {
+        method: 'POST',
+        url: '/api/tenants/1/invoice-finalise-run',
+        body: { documentIds: [24, 23], rates: [EURO_RATE] },
+      },
+    ])
+  })
+
+  /** The suggestion is one click away and never filled in beforehand. */
+  it('salesDocumentListPageTakesTheSuggestedRateTest', async () => {
+    preview = withoutRate()
+    await render()
+    await openBoth()
+    expect(rateField().value).toBe('')
+
+    preview = withRate(0.94)
+    await clickOn(buttonNamed('Vorschlag 0.94 übernehmen (aus dem Entwurf, vom 07.11.2026)'))
+    await letTheRateSettle()
+
+    expect(rateField().value).toBe('0.94')
+    expect(previewBodies().at(-1)).toEqual({
+      documentIds: [24, 23],
+      rates: [{ ...EURO_RATE, exchangeRate: 0.94 }],
+    })
+    expect(hasButton('Vorschlag 0.94')).toBe(false)
+  })
+
+  /** A rate the backend would refuse stands at its field and is not sent. */
+  it('salesDocumentListPageKeepsAWrongRateAtItsFieldTest', async () => {
+    preview = withoutRate()
+    await render()
+    await openBoth()
+
+    typeRate('0')
+    await letTheRateSettle()
+
+    expect(dialogText()).toContain('Der Kurs muss grösser als null sein.')
+    expect(dialogText()).toContain('Ohne Kurs wird 1 Entwurf nicht ausgestellt.')
+    expect(previewBodies()).toEqual([{ documentIds: [24, 23] }])
   })
 
   /** What is ticked stays ticked over pages and another sorting; the oldest date goes first. */
@@ -533,6 +707,7 @@ describe('SalesDocumentListPage', () => {
         },
       ],
       totals: [],
+      rates: [],
     }
 
     await clickOn(buttonNamed('2 Rechnungen ausstellen'))
@@ -593,6 +768,7 @@ describe('SalesDocumentListPage', () => {
         },
       ],
       totals: [],
+      rates: [],
     }
 
     await clickOn(buttonNamed('2 Rechnungen ausstellen'))
@@ -618,6 +794,7 @@ describe('SalesDocumentListPage', () => {
         },
       ],
       totals: [{ currency: 'CHF', count: 1, totalGross: 108.1 }],
+      rates: [],
     }
     await render()
     await clickOn(boxes()[2])
@@ -656,6 +833,7 @@ describe('SalesDocumentListPage', () => {
         },
       ],
       totals: [],
+      rates: [],
     }
     await render()
     await clickOn(boxes()[2])

@@ -45,6 +45,9 @@ const KEEP_MAXIMUM = 'Einbehalt höchstens'
 const BASIS = 'Abrechnungsart'
 const BASIS_FROM = 'Abrechnungsart gilt ab'
 const VAT_LOCKED = 'MWST abgerechnet bis'
+/** The two fields of the method of converting a foreign currency (backend ADR-0189). */
+const RATE_METHOD = 'Umrechnung Fremdwährung'
+const RATE_METHOD_FROM = 'Umrechnung gilt ab'
 
 /** A tenant that is registered for VAT — the case the mask could not save at all. */
 function liable(overrides: Partial<Tenant> = {}): Tenant {
@@ -332,6 +335,89 @@ describe('TenantPage', () => {
     expect(written[0].body.vatPeriodsLockedUntil).toBe('2026-06-30')
     const vat = written[0].body.vat as Record<string, unknown>
     expect(vat.vatPeriodsLockedUntil).toBeUndefined()
+  })
+
+  /** The method travels in the VAT block, which the backend replaces on every save. */
+  it('tenantPageSendsTheExchangeRateMethodTest', async () => {
+    stored = liable({
+      vat: {
+        vatLiable: true,
+        vatMethod: 'EFFECTIVE',
+        vatAccountingBasis: 'AGREED_CONSIDERATION',
+        vatExchangeRateMethod: 'MONTHLY_AVERAGE',
+        vatExchangeRateMethodFrom: '2027-01-01',
+      },
+    })
+    await render()
+    expect(field(RATE_METHOD_FROM)?.value).toBe('2027-01-01')
+
+    await save()
+
+    const vat = written[0].body.vat as Record<string, unknown>
+    expect(vat.vatExchangeRateMethod).toBe('MONTHLY_AVERAGE')
+    expect(vat.vatExchangeRateMethodFrom).toBe('2027-01-01')
+  })
+
+  /**
+   * A liable tenant without a stored method gets the daily rate, as the backend gives it, and an
+   * empty «gilt ab» sends nothing: the method then holds for every date.
+   */
+  it('tenantPageSendsTheDefaultExchangeRateMethodTest', async () => {
+    stored = liable({ vat: { vatLiable: true, vatMethod: 'EFFECTIVE' } })
+    await render()
+
+    await save()
+
+    const vat = written[0].body.vat as Record<string, unknown>
+    expect(vat.vatExchangeRateMethod).toBe('DAILY_RATE')
+    expect(Object.keys(vat)).not.toContain('vatExchangeRateMethodFrom')
+  })
+
+  /** Without liability there is no rate to convert for the VAT, and nothing is sent for it. */
+  it('tenantPageHidesTheExchangeRateMethodWithoutLiabilityTest', async () => {
+    await render()
+
+    expect(field(RATE_METHOD)).toBeUndefined()
+    expect(field(RATE_METHOD_FROM)).toBeUndefined()
+    await save()
+    const vat = written[0].body.vat as Record<string, unknown>
+    expect(Object.keys(vat)).not.toContain('vatExchangeRateMethod')
+  })
+
+  /** A change in the middle of a year is refused by the backend, and the message stands at the day. */
+  it('tenantPageShowsARefusedChangeOfMethodAtItsFieldTest', async () => {
+    stored = liable()
+    await render()
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+      if ((init?.method ?? 'GET') !== 'GET') {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              detail: 'Die Umrechnungsmethode wechselt nur auf einen 1. Januar.',
+              errors: [
+                {
+                  field: 'vat.vatExchangeRateMethodFrom',
+                  message: 'Die Umrechnungsmethode wechselt nur auf einen 1. Januar.',
+                },
+              ],
+            }),
+            { status: 400, headers: { 'Content-Type': 'application/problem+json' } },
+          ),
+        )
+      }
+      if (url.includes('/catalogues')) return json({})
+      return json(stored)
+    })
+
+    await save()
+
+    const control = field(RATE_METHOD_FROM)
+    expect(control?.getAttribute('aria-invalid')).toBe('true')
+    const described = (control?.getAttribute('aria-describedby') ?? '')
+      .split(' ')
+      .map((id) => document.getElementById(id)?.textContent ?? '')
+      .join(' ')
+    expect(described).toContain('Die Umrechnungsmethode wechselt nur auf einen 1. Januar.')
   })
 
   /** An empty field sends nothing, and nothing keeps the stored day (backend ADR-0113). */

@@ -1,6 +1,7 @@
 # ADR-0099 — Rechnungen im Stapel ausstellen und versenden: zwei Boxen für zwei Bildschirme
 
-- **Status:** Angenommen
+- **Status:** Angenommen, ergänzt durch [ADR-0101](ADR-0101-kurs-bestaetigen-beim-ausstellen.md): die
+  Box fragt je Währung, Kursart und Kursdatum einen Kurs ab (Backend-ADR-0189).
 - **Datum:** 2026-12-02
 - **Verhältnis:** Neu. Setzt Issue webux-admin/wx-office#152 («Monatsrechnungen (8/9)») um, auf dem
   Backend-ADR-0179; Plan in #147. Ergänzt [ADR-0098](ADR-0098-monatsrechnungen-eine-maske-je-kunde-eine-zeile.md)
