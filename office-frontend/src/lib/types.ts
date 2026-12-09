@@ -1838,8 +1838,8 @@ export type DocumentLine = {
 /**
  * One row of a collapsed section as it is printed, as `SectionPrintRowDto` sends it.
  *
- * <p>`text` is formatted text: the title, with the sum of the hours where every position counts
- * in hours.
+ * <p>`text` is formatted text: the title, with the services in brackets and the sum of the hours
+ * where every position counts in hours (backend ADR-0191).
  */
 export type SectionPrintRow = {
   text: string

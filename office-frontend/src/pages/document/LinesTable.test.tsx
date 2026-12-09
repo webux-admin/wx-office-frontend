@@ -380,7 +380,7 @@ describe('LinesTable', () => {
           printCollapsed: true,
           sectionPrint: [
             {
-              text: 'Projekt P-00012 Website, 12:30 Std, davon 0:30 ohne Berechnung',
+              text: 'Projekt P-00012 Website (Konzeption), 12:30 Std, davon 0:30 ohne Berechnung',
               vatRate: 8.1,
               amount: 1800,
               serviceDateFrom: '2026-11-03',
@@ -388,7 +388,7 @@ describe('LinesTable', () => {
             },
           ],
         }),
-        line({ lineNumber: 2, description: 'Im Vertrag V-00007 enthalten', quantity: 0.5, unit: 'HOUR', unitPrice: 0, vatRate: 8.1, lineNet: 0, omittedInPrint: true }),
+        line({ lineNumber: 2, description: 'Konzeption', subtitle: 'Im Vertrag V-00007 enthalten', quantity: 0.5, unit: 'HOUR', unitPrice: 0, vatRate: 8.1, lineNet: 0, omittedInPrint: true }),
         line({ lineNumber: 3, description: 'Konzeption', quantity: 12, unit: 'HOUR', unitPrice: 150, vatRate: 8.1, lineNet: 1800, omittedInPrint: true }),
       ]),
     )
@@ -396,7 +396,7 @@ describe('LinesTable', () => {
     const printed = [...container.querySelectorAll('[aria-label="Gedruckte Zeilen"] li')]
     expect(printed).toHaveLength(1)
     expect(printed[0].textContent).toContain(
-      'Projekt P-00012 Website, 12:30 Std, davon 0:30 ohne Berechnung',
+      'Projekt P-00012 Website (Konzeption), 12:30 Std, davon 0:30 ohne Berechnung',
     )
     expect(printed[0].textContent).toContain('1’800.00')
     expect(leftOffThePaper(1)).toBe(true)
