@@ -3,7 +3,9 @@ import {
   PAYMENT_KINDS,
   PAYMENT_KIND_ORDER,
   REDUCES_CONSIDERATION,
+  offeredPaymentKinds,
   openState,
+  paymentLabel,
   surplusParts,
   isReversibleOnItsOwn,
   stillCounts,
@@ -224,5 +226,48 @@ describe('the kind catalogue', () => {
     expect(REDUCES_CONSIDERATION).not.toContain('PAYMENT')
     expect(REDUCES_CONSIDERATION).not.toContain('BANK_CHARGE')
     expect(REDUCES_CONSIDERATION).not.toContain('EXCHANGE_DIFFERENCE')
+  })
+
+  /**
+   * A Wertgutschein pays, it does not reduce: the picker offers it right after the payment, and
+   * it carries no VAT consequence (backend ADR-0190).
+   */
+  it('paymentKindOrderOffersTheVoucherTest', () => {
+    expect(PAYMENT_KINDS.VOUCHER).toBe('Gutschein')
+    expect(PAYMENT_KIND_ORDER.slice(0, 2)).toEqual(['PAYMENT', 'VOUCHER'])
+    expect(REDUCES_CONSIDERATION).not.toContain('VOUCHER')
+  })
+})
+
+describe('offeredPaymentKinds', () => {
+  it('offeredPaymentKindsTest', () => {
+    expect(offeredPaymentKinds(true)).toEqual(PAYMENT_KIND_ORDER)
+  })
+
+  /** On an invoice in euros a voucher is refused by the backend, so it is not offered either. */
+  it('offeredPaymentKindsInAnotherCurrencyTest', () => {
+    const offered = offeredPaymentKinds(false)
+
+    expect(offered).not.toContain('VOUCHER')
+    expect(offered).toEqual(PAYMENT_KIND_ORDER.filter((kind) => kind !== 'VOUCHER'))
+  })
+})
+
+describe('paymentLabel', () => {
+  it('paymentLabelTest', () => {
+    expect(paymentLabel(line({ kind: 'VOUCHER', voucherNumber: '2026-0042' })))
+      .toBe('Gutschein 2026-0042')
+  })
+
+  /** The counter line carries the number too, so the list says which voucher went back. */
+  it('paymentLabelOfACounterLineTest', () => {
+    expect(paymentLabel(line({
+      kind: 'VOUCHER', voucherNumber: '2026-0042', amount: -50, reversesPaymentId: 3,
+    }))).toBe('Gutschein 2026-0042')
+  })
+
+  it('paymentLabelWithoutAVoucherNumberTest', () => {
+    expect(paymentLabel(line())).toBe('Zahlung')
+    expect(paymentLabel(line({ kind: 'DISCOUNT' }))).toBe('Skonto')
   })
 })

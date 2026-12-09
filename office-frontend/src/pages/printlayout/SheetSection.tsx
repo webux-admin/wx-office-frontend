@@ -401,7 +401,10 @@ function TotalsTable({
   empty,
 }: {
   rows: readonly { label: string; amount: string; kind: string }[]
-  /** Whether the grand total gets its rule and its weight; the VAT summary has neither. */
+  /**
+   * Whether the grand total gets its rule and its weight, and «Zu zahlen» under it the same; the
+   * VAT summary has neither.
+   */
   emphasise: boolean
   empty: string
 }) {
@@ -411,7 +414,9 @@ function TotalsTable({
       <tbody>
         {rows.map((row, index) => {
           const grand: CSSProperties =
-            emphasise && row.kind === 'GRAND' ? { borderTop: HEADER_RULE, fontWeight: 'bold' } : {}
+            emphasise && (row.kind === 'GRAND' || row.kind === 'DUE')
+              ? { borderTop: HEADER_RULE, fontWeight: 'bold' }
+              : {}
           return (
             <tr key={index}>
               <td style={{ padding: '0.8mm 1mm', ...grand }}>{row.label}</td>

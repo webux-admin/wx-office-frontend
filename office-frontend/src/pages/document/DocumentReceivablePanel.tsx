@@ -15,7 +15,6 @@ import { AccountField } from '../accounting/AccountField'
 import { formatAmount, formatDate, formatDateTime, toIsoDate } from '../../lib/format'
 import {
   PAYMENT_KINDS,
-  PAYMENT_KIND_ORDER,
   REDUCES_CONSIDERATION,
   fetchOpenItem,
   fetchOverpaymentAdvice,
@@ -23,7 +22,9 @@ import {
   fetchPayments,
   surplusParts,
   isReversibleOnItsOwn,
+  offeredPaymentKinds,
   openState,
+  paymentLabel,
   recordPayment,
   reversePayment,
 } from '../../lib/receivable'
@@ -58,6 +59,8 @@ type PaymentForm = {
   note: string
   /** The account of the chart the money landed on; empty means nothing is booked. */
   ledgerAccount: string
+  /** The number of the Wertgutschein; only read with the kind `VOUCHER`. */
+  voucherNumber: string
 }
 
 /**
@@ -81,6 +84,7 @@ function proposedForm(open: number | undefined, currency = 'CHF'): PaymentForm {
     exchangeRateDate: '',
     note: '',
     ledgerAccount: '',
+    voucherNumber: '',
   }
 }
 
@@ -99,6 +103,12 @@ function proposedForm(open: number | undefined, currency = 'CHF'): PaymentForm {
  * a booking date that decides the period of the tax correction and never exceeds the
  * remainder. Two operations, two rights, two dialogs (backend ADR-0101).
  *
+ * <p><b>A Wertgutschein is recorded here too</b>, as the kind «Gutschein»: its number takes the
+ * place of the money account, it stays in the currency of the invoice, and it pays no more than
+ * is open — what is left stays on the voucher (backend ADR-0190).
+ *
+ * @param takesVouchers whether a Wertgutschein may pay this invoice: one in the bookkeeping
+ *                      currency
  * @param mayRecord  whether the user holds `INVOICE_PAYMENT_RECORD`
  * @param mayWriteOff whether the user holds `INVOICE_WRITE_OFF`
  */
@@ -107,6 +117,7 @@ export function DocumentReceivablePanel({
   kind,
   documentId,
   currency,
+  takesVouchers,
   mayRecord,
   mayWriteOff,
 }: {
@@ -115,6 +126,7 @@ export function DocumentReceivablePanel({
   documentId: number
   /** Currency of the Rechnung; a settlement has to be in it. */
   currency: string
+  takesVouchers: boolean
   mayRecord: boolean
   mayWriteOff: boolean
 }) {
@@ -125,6 +137,7 @@ export function DocumentReceivablePanel({
   const [reversing, setReversing] = useState<Payment | null>(null)
   const [form, setForm] = useState<PaymentForm>(() => proposedForm(undefined, currency))
   const [reason, setReason] = useState('')
+  const paysWithVoucher = form.kind === 'VOUCHER'
 
   const key = receivableKey(kind, tenantId, documentId)
 
@@ -155,7 +168,9 @@ export function DocumentReceivablePanel({
       recordPayment(tenantId, documentId, {
         kind: form.kind,
         amount: Number(form.amount.replace(',', '.')),
-        currency: form.currency,
+        // A voucher is in the currency of the invoice, whatever the field said before the kind
+        // was switched.
+        currency: paysWithVoucher ? currency : form.currency,
         valueDate: form.valueDate,
         // Only where something is actually converted: a rate on a payment in the currency
         // of the invoice is a claim about a conversion that did not happen, and the server
@@ -166,7 +181,10 @@ export function DocumentReceivablePanel({
         note: form.note.trim() === '' ? undefined : form.note.trim(),
         // Left out rather than sent empty: «no account» has to mean the booking is skipped,
         // and an empty string would be an account number no chart of accounts knows.
-        ledgerAccount: form.ledgerAccount === '' ? undefined : form.ledgerAccount,
+        // A voucher books on the account of the vouchers issued, never on one named here.
+        ledgerAccount:
+          paysWithVoucher || form.ledgerAccount === '' ? undefined : form.ledgerAccount,
+        voucherNumber: paysWithVoucher ? form.voucherNumber.trim() : undefined,
       }),
     onSuccess: () => {
       refresh()
@@ -192,7 +210,8 @@ export function DocumentReceivablePanel({
   const advice = useQuery({
     queryKey: [...key, 'overpayment-advice', typed],
     queryFn: () => fetchOverpaymentAdvice(tenantId, documentId, typed),
-    enabled: recording && Number.isFinite(typed) && typed > 0,
+    // Not for a voucher: it can never pay too much, the server refuses more than is open.
+    enabled: recording && !paysWithVoucher && Number.isFinite(typed) && typed > 0,
   })
 
   const item = openItem.data
@@ -224,9 +243,14 @@ export function DocumentReceivablePanel({
   const amountInvalid =
     form.amount.trim() === '' || Number.isNaN(amountValue) || amountValue === 0
 
+  // A voucher needs its number and pays something; the server refuses a negative one, and a
+  // voucher is never paid back with a minus.
+  const voucherInvalid =
+    paysWithVoucher && (form.voucherNumber.trim() === '' || !(amountValue > 0))
+
   // The three rate fields appear only when they are needed, so the everyday dialog stays
-  // exactly as it was.
-  const converts = form.currency !== currency
+  // exactly as it was. A voucher never converts.
+  const converts = !paysWithVoucher && form.currency !== currency
   const rateValue = Number(form.exchangeRate.replace(',', '.'))
   const rateInvalid = converts
     && (form.exchangeRate.trim() === '' || !(rateValue > 0)
@@ -419,7 +443,7 @@ export function DocumentReceivablePanel({
             <Button
               onClick={() => record.mutate()}
               busy={record.isPending}
-              disabled={amountInvalid || rateInvalid || form.valueDate === ''}
+              disabled={amountInvalid || rateInvalid || voucherInvalid || form.valueDate === ''}
             >
               Erfassen
             </Button>
@@ -435,7 +459,7 @@ export function DocumentReceivablePanel({
                 setForm({ ...form, kind: event.target.value as PaymentKind })
               }
             >
-              {PAYMENT_KIND_ORDER.map((code) => (
+              {offeredPaymentKinds(takesVouchers).map((code) => (
                 <option key={code} value={code}>
                   {PAYMENT_KINDS[code]}
                 </option>
@@ -456,16 +480,30 @@ export function DocumentReceivablePanel({
               onChange={(event) => setForm({ ...form, amount: event.target.value })}
               inputMode="decimal"
               numeric
-              hint={converts ? undefined : overpaymentHint(advice.data, currency)}
+              hint={
+                paysWithVoucher
+                  ? voucherHint(item?.open, currency)
+                  : converts ? undefined : overpaymentHint(advice.data, currency)
+              }
             />
-            <TextField
-              label="Währung"
-              value={form.currency}
-              onChange={(event) =>
-                setForm({ ...form, currency: event.target.value.toUpperCase() })}
-              maxLength={3}
-              hint={`Rechnung: ${currency}`}
-            />
+            {paysWithVoucher ? (
+              <TextField
+                label="Gutschein-Nr."
+                value={form.voucherNumber}
+                onChange={(event) => setForm({ ...form, voucherNumber: event.target.value })}
+                maxLength={40}
+                tooltip="Die Nummer auf dem Gutschein. Gebucht wird gegen das Gutscheinkonto der Buchhaltung, ohne MWST."
+              />
+            ) : (
+              <TextField
+                label="Währung"
+                value={form.currency}
+                onChange={(event) =>
+                  setForm({ ...form, currency: event.target.value.toUpperCase() })}
+                maxLength={3}
+                hint={`Rechnung: ${currency}`}
+              />
+            )}
           </div>
 
           {/* Only where something is actually converted. In the everyday case the dialog
@@ -531,7 +569,7 @@ export function DocumentReceivablePanel({
               field decides whether the settlement is booked at all: left empty nothing is
               booked, and nothing is guessed from the IBAN printed on the invoice either
               (backend ADR-0128). */}
-          {booksHere && (
+          {booksHere && !paysWithVoucher && (
             <AccountField
               label="Geldkonto"
               tenantId={tenantId}
@@ -604,6 +642,22 @@ export function DocumentReceivablePanel({
   )
 }
 
+/**
+ * What the amount field says while a voucher is being recorded.
+ *
+ * <p>A Wertgutschein pays no more than is open: the server refuses the rest, which stays on the
+ * voucher for the next purchase (backend ADR-0190).
+ *
+ * @param open     what the invoice has open, absent while it is loading
+ * @param currency the currency of the Rechnung
+ */
+function voucherHint(open: number | undefined, currency: string): string {
+  const limit = open === undefined || open <= 0
+    ? 'Höchstens der offene Betrag.'
+    : `Höchstens der offene Betrag, ${formatAmount(open)} ${currency}.`
+  return `${limit} Was übrig bleibt, bleibt auf dem Gutschein.`
+}
+
 /** One figure of the summary line. */
 /**
  * What the amount field says while somebody types.
@@ -672,7 +726,7 @@ function PaymentRow({
       <td className="py-1.5 pr-4">{formatDate(payment.valueDate)}</td>
       <td className="py-1.5 pr-4">
         <span className="no-underline">
-          {PAYMENT_KINDS[payment.kind]}
+          {paymentLabel(payment)}
           {isCounter && ' (Storno)'}
         </span>
         {/*

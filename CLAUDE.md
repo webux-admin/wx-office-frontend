@@ -66,7 +66,13 @@ Stand der Module (in dieser Reihenfolge gebaut):
   Schnellsuche über Nummer, Empfänger und Referenz, soweit sie sichtbar sind; «Referenz» ist in
   jeder Liste wählbar, «Gültig bis» nur bei den Offerten, «Fällig» und «Offen» nur bei den
   Rechnungen. Wer die Art wechselt, beginnt mit Filter, Suche und Reihenfolge von vorn (ADR-0100,
-  Backend ADR-0187)
+  Backend ADR-0187). Ein **Rechnungsentwurf in der Buchführungswährung** trägt unter dem Belegrabatt
+  das Feld **«Gutscheine»** (#159): je Wertgutschein Nummer und Betrag, «Übernehmen» schickt die
+  ganze Liste (`PUT …/vouchers`), darunter «Bezahlt mit Gutschein Nr. …» und «Zu zahlen» aus
+  `amountDue` — nie im Browser gerechnet; ob die Gutscheine das Total übersteigen, sagt der Server.
+  Im Zahlungsdialog ist «Gutschein» eine Art gleich nach «Zahlung», nur auf einer Rechnung in der
+  Buchführungswährung; «Gutschein-Nr.» ersetzt Geldkonto und Währung, und die Liste nennt «Gutschein
+  2026-0042» (ADR-0102, Backend ADR-0190)
 - **project** — Projektliste und Projektmaske unter `/projekte`, hinter dem Modulschalter
   `PROJECT`. Kunde, Kontaktperson und Verantwortlicher kommen aus den Nachschlagewegen des
   Projektmoduls, nicht aus `/partners` und `/users` (Backend ADR-0130). Die Maske bietet nur

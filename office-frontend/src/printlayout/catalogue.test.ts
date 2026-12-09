@@ -101,6 +101,30 @@ describe('normalizeCatalogue', () => {
     ])
   })
 
+  it('normalizeCatalogueWithAVoucherTest', () => {
+    // Under the total of an invoice paid with a Wertgutschein: what it paid, and what is left
+    // to pay. Both kinds survive instead of falling back to NET (backend ADR-0190).
+    const catalogue = normalizeCatalogue({
+      fields: [],
+      columns: [],
+      formats: [],
+      sample: {
+        lines: [],
+        totals: [
+          { label: 'Total CHF', amount: '108.10', kind: 'GRAND' },
+          { label: 'Bezahlt mit Gutschein Nr. 2026-0042', amount: '-50.00', kind: 'SETTLED' },
+          { label: 'Zu zahlen', amount: '58.10', kind: 'DUE' },
+        ],
+      },
+    })
+
+    expect(catalogue.sample.totals).toEqual([
+      { label: 'Total CHF', amount: '108.10', kind: 'GRAND' },
+      { label: 'Bezahlt mit Gutschein Nr. 2026-0042', amount: '-50.00', kind: 'SETTLED' },
+      { label: 'Zu zahlen', amount: '58.10', kind: 'DUE' },
+    ])
+  })
+
   it('normalizeCatalogueWithNothingTest', () => {
     for (const raw of [undefined, null, 'kaputt', []]) {
       const catalogue = normalizeCatalogue(raw)

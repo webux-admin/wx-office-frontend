@@ -186,7 +186,9 @@ function lineOf(raw: unknown): PrintoutSampleLine | null {
 
 function totalOf(raw: unknown): PrintoutSampleTotal | null {
   if (!isRecord(raw)) return null
-  const kinds: readonly PrintoutSampleTotal['kind'][] = ['SUBTOTAL', 'DISCOUNT', 'NET', 'VAT', 'GRAND']
+  const kinds: readonly PrintoutSampleTotal['kind'][] = [
+    'SUBTOTAL', 'DISCOUNT', 'NET', 'VAT', 'GRAND', 'SETTLED', 'DUE',
+  ]
   const kind = kinds.find((entry) => entry === raw.kind) ?? 'NET'
   return { label: textOf(raw.label, ''), amount: textOf(raw.amount, ''), kind }
 }

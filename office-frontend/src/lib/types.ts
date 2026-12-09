@@ -1659,11 +1659,16 @@ export type PrintoutSampleLine =
   | { kind: 'COMMENT'; text: string }
   | { kind: 'SUBTOTAL'; label: string; amount: string }
 
-/** One row of the sample totals. `VAT` rows move to the VAT summary when the form has one. */
+/**
+ * One row of the sample totals. `VAT` rows move to the VAT summary when the form has one.
+ *
+ * <p>Under the total, an invoice paid with a Wertgutschein carries a `SETTLED` row per voucher
+ * and a `DUE` row, «Zu zahlen», drawn like the total (backend ADR-0190).
+ */
 export type PrintoutSampleTotal = {
   label: string
   amount: string
-  kind: 'SUBTOTAL' | 'DISCOUNT' | 'NET' | 'VAT' | 'GRAND'
+  kind: 'SUBTOTAL' | 'DISCOUNT' | 'NET' | 'VAT' | 'GRAND' | 'SETTLED' | 'DUE'
 }
 
 /** The made up document the designer draws on the sheet, formatted exactly as the PDF. */
@@ -1950,6 +1955,17 @@ export type SalesDocument = {
   paymentReference?: string
   /** Filled when the document is issued, with the amounts of the final total. */
   discountStages?: DocumentDiscountStage[]
+  /**
+   * The Wertgutscheine that pay an invoice, in the order entered; empty or absent where none
+   * does. They pay, they do not reduce: the totals above stay the full consideration with its
+   * VAT (backend ADR-0190).
+   */
+  vouchers?: VoucherRedemption[]
+  /**
+   * What is left to pay after the vouchers: the gross total less what they pay. Absent counts as
+   * the gross total. The payment part, the reference and the discount stages work from it.
+   */
+  amountDue?: number
   /** Reference of the customer, printed so they can match the document to their order. */
   reference?: string
   /** Only on offers: the day up to which the offer stands, as `yyyy-MM-dd`. Absent when no
@@ -1987,6 +2003,22 @@ export type DocumentDiscountStage = {
   discountDate: string
   discountAmount: number
   amountAfterDiscount: number
+}
+
+/**
+ * A Wertgutschein that pays part of an invoice, as the draft keeps it and the paper prints it:
+ * «Bezahlt mit Gutschein Nr. 2026-0042» (backend ADR-0190).
+ */
+export type VoucherRedemption = {
+  /** The number printed on the voucher, 1 to 40 characters. */
+  voucherNumber: string
+  /** What of the voucher pays this invoice, in its currency; above zero, two decimals at most. */
+  amount: number
+}
+
+/** The body of `PUT …/invoices/{id}/vouchers`: the whole list, an empty one takes them all off. */
+export type VouchersRequest = {
+  vouchers: VoucherRedemption[]
 }
 
 /**
@@ -2568,9 +2600,10 @@ export type RecoveryCodes = {
 /**
  * How an open item was settled. Only `PAYMENT` is money that arrived.
  *
- * <p>The last three close the item without money arriving either, and two of them without
- * touching the agreed consideration at all: bank charges and an exchange difference are not
- * a reduction of the price (backend ADR-0101).
+ * <p>The others close the item without money arriving either, and some without touching the
+ * agreed consideration at all: bank charges and an exchange difference are not a reduction of
+ * the price (backend ADR-0101). Nor is `VOUCHER`, a Wertgutschein the customer paid with: the
+ * money came when it was sold, and the consideration stays whole (backend ADR-0190).
  */
 export type PaymentKind =
   | 'PAYMENT'
@@ -2582,6 +2615,7 @@ export type PaymentKind =
   | 'EXCHANGE_DIFFERENCE'
   | 'OVERPAYMENT_KEPT'
   | 'ADVANCE_APPLIED'
+  | 'VOUCHER'
 
 /** Whether a human or a statement import wrote a settlement line. */
 export type PaymentSource = 'MANUAL' | 'IMPORT'
@@ -2631,6 +2665,11 @@ export type Payment = {
    * Gutschrift, never on its own (backend ADR-0155).
    */
   creditNoteId?: number
+  /**
+   * The number of the Wertgutschein, on a line of the kind `VOUCHER` and on its counter line;
+   * absent on any other (backend ADR-0190).
+   */
+  voucherNumber?: string
   note?: string
   recordedAt: string
   recordedBy: string
@@ -3947,7 +3986,7 @@ export type OrPositionCode =
  *
  * <p>`systemKey` and `directPostingAllowed` are read only. The key moves through
  * `PUT /accounts/system-key/{key}` and nowhere else, and it appears on no screen — a tenant
- * could read none of the twenty-four values (backend ADR-0112).
+ * could read none of the twenty-five values (backend ADR-0112).
  */
 export type Account = {
   id: number
@@ -4020,7 +4059,7 @@ export type ChartCopyResult = {
 /**
  * One system key with its question and the account that answers it.
  *
- * <p>**The question comes from the backend.** A second copy of the twenty-four questions in the
+ * <p>**The question comes from the backend.** A second copy of the twenty-five questions in the
  * client would drift, and the screen would then ask something the validation does not check.
  */
 export type SystemKey = {

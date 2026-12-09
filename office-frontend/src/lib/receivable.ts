@@ -21,11 +21,17 @@ export const PAYMENT_KINDS: Record<PaymentKind, string> = {
   EXCHANGE_DIFFERENCE: 'Kursdifferenz',
   OVERPAYMENT_KEPT: 'Überzahlung einbehalten',
   ADVANCE_APPLIED: 'Vorauszahlung verrechnet',
+  VOUCHER: 'Gutschein',
 }
 
 /**
  * The kinds in the order the picker offers them: the everyday one first, the one that gives
  * money up last.
+ *
+ * <p>`VOUCHER` follows the payment: a Wertgutschein pays like money and is a payment for the
+ * customer, only that it books against the account of the vouchers issued and pays no more than
+ * is open (backend ADR-0190). {@link offeredPaymentKinds} leaves it out on an invoice in another
+ * currency than the books.
  *
  * <p>`BANK_CHARGE` and `EXCHANGE_DIFFERENCE` are here since a payment may be converted: the
  * rest a conversion leaves has to be closable, and neither of the two reduces the agreed
@@ -42,6 +48,7 @@ export const PAYMENT_KINDS: Record<PaymentKind, string> = {
  */
 export const PAYMENT_KIND_ORDER: PaymentKind[] = [
   'PAYMENT',
+  'VOUCHER',
   'DISCOUNT',
   'ROUNDING',
   'BANK_CHARGE',
@@ -69,6 +76,31 @@ export const REDUCES_CONSIDERATION: PaymentKind[] = [
   'OVERPAYMENT_KEPT',
 ]
 
+/**
+ * The kinds the picker offers on one invoice.
+ *
+ * <p>A Wertgutschein is money the customer paid in francs, so it pays only an invoice in the
+ * bookkeeping currency; elsewhere the backend refuses it, and the picker does not offer it.
+ *
+ * @param takesVouchers whether the invoice is in the bookkeeping currency
+ * @returns the kinds in the order of {@link PAYMENT_KIND_ORDER}
+ */
+export function offeredPaymentKinds(takesVouchers: boolean): PaymentKind[] {
+  return takesVouchers ? PAYMENT_KIND_ORDER : PAYMENT_KIND_ORDER.filter((kind) => kind !== 'VOUCHER')
+}
+
+/**
+ * What a settlement line is called in the list: its kind, and for a Wertgutschein its number
+ * with it — «Gutschein 2026-0042», on the counter line too.
+ *
+ * @param payment the settlement line
+ * @returns the name to show
+ */
+export function paymentLabel(payment: Payment): string {
+  const kind = PAYMENT_KINDS[payment.kind]
+  return payment.voucherNumber === undefined ? kind : `${kind} ${payment.voucherNumber}`
+}
+
 /** What one settlement to record looks like on the wire. */
 export type RecordPaymentBody = {
   kind: PaymentKind
@@ -95,8 +127,15 @@ export type RecordPaymentBody = {
    * <p>Left out where the tenant keeps no books here, and then nothing is booked. It is not
    * guessed from the payment account printed on the invoice: that is the IBAN the customer was
    * told, not necessarily the one the money arrived on (backend ADR-0128).
+   *
+   * <p>Never with a voucher: it books on the account of the vouchers issued.
    */
   ledgerAccount?: string
+  /**
+   * The number of the Wertgutschein, required with `VOUCHER` and refused with any other kind
+   * (backend ADR-0190).
+   */
+  voucherNumber?: string
 }
 
 /**

@@ -77,6 +77,8 @@ import { DocumentHeaderPanel } from './document/DocumentHeaderPanel'
 import { DocumentTexts, PartyPanel, StatusTrail } from './document/DocumentPageParts'
 import { DocumentLines } from './document/DocumentLines'
 import { DocumentDiscountPanel } from './document/DocumentDiscountPanel'
+import { DocumentVoucherPanel } from './document/DocumentVoucherPanel'
+import { vouchersKey } from './document/voucherForm'
 import { DocumentPaymentPanel } from './document/DocumentPaymentPanel'
 import { DocumentChainPanel } from './document/DocumentChainPanel'
 import { DocumentPrintouts } from './document/DocumentPrintouts'
@@ -466,6 +468,14 @@ function DocumentMask({
     kind.category === 'INVOICE' &&
     document.baseCurrency !== undefined &&
     document.currency !== document.baseCurrency
+
+  // A Wertgutschein pays only an invoice in the bookkeeping currency: it is money the customer
+  // paid in francs. A draft takes vouchers; an issued invoice shows the ones that paid it
+  // (backend ADR-0190).
+  const takesVouchers =
+    kind.category === 'INVOICE' && document.currency === document.baseCurrency
+  const showsVouchers =
+    (takesVouchers && document.status === 'DRAFT') || (document.vouchers ?? []).length > 0
 
   // What issuing asks about the rate, read on the click like the stock check: the date of the
   // invoice and the method of the tenant may have changed since the page was loaded (ADR-0189).
@@ -1051,6 +1061,16 @@ function DocumentMask({
               readOnlyNote={readOnlyNote}
               onChanged={refresh}
             />
+            {showsVouchers && (
+              <DocumentVoucherPanel
+                key={vouchersKey(document)}
+                base={base}
+                document={document}
+                editable={editable}
+                readOnlyNote={readOnlyNote}
+                onChanged={refresh}
+              />
+            )}
             <DocumentPaymentPanel
               key={paymentKey(document)}
               tenantId={tenantId}
@@ -1137,6 +1157,7 @@ function DocumentMask({
             kind={kind}
             documentId={document.id}
             currency={document.currency}
+            takesVouchers={takesVouchers}
             mayRecord={can('INVOICE_PAYMENT_RECORD')}
             mayWriteOff={can(OPEN_ITEM_RIGHTS.writeOff)}
           />

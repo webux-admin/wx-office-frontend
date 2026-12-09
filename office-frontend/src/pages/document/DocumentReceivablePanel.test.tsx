@@ -56,6 +56,8 @@ let root: Root
 let item: OpenItem
 let payments: Payment[]
 let given: OverpaymentAdvice
+/** What the dialog sent with «Erfassen». */
+let posted: unknown[]
 
 function json(body: unknown) {
   return Promise.resolve(
@@ -67,7 +69,11 @@ function json(body: unknown) {
 }
 
 function stubFetch() {
-  vi.stubGlobal('fetch', (url: string) => {
+  vi.stubGlobal('fetch', (url: string, options?: RequestInit) => {
+    if (options?.method === 'POST') {
+      posted.push(JSON.parse(String(options.body)))
+      return json(payments[0] ?? {})
+    }
     if (url.includes('/overpayment-advice')) return json(given)
     if (url.includes('/open-item')) return json(item)
     if (url.includes('/payments')) return json(payments)
@@ -79,6 +85,7 @@ beforeEach(() => {
   item = openItem()
   payments = []
   given = advice()
+  posted = []
   stubFetch()
   container = document.createElement('div')
   document.body.appendChild(container)
@@ -146,7 +153,12 @@ function auth(modules: string[] = [], permissions: string[] = []): AuthState {
 /** A session that keeps books here and may read the chart of accounts. */
 const ACCOUNTING = auth(['ACCOUNTING'], [ACCOUNTING_RIGHTS.read])
 
-async function render(mayRecord = true, mayWriteOff = true, session: AuthState = auth()) {
+async function render(
+  mayRecord = true,
+  mayWriteOff = true,
+  session: AuthState = auth(),
+  takesVouchers = true,
+) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const kind = salesDocumentFor('INVOICE')!
   await act(async () => {
@@ -159,6 +171,7 @@ async function render(mayRecord = true, mayWriteOff = true, session: AuthState =
             tenantId={TENANT}
             documentId={DOCUMENT}
             currency="CHF"
+            takesVouchers={takesVouchers}
             mayRecord={mayRecord}
             mayWriteOff={mayWriteOff}
           />
@@ -208,6 +221,20 @@ function field(label: string): HTMLInputElement | undefined {
   return id === null || id === undefined
     ? undefined
     : (document.getElementById(id) as HTMLInputElement | null) ?? undefined
+}
+
+/** Chooses an entry of a select the way a person does, so React sees the change. */
+function choose(label: string, value: string) {
+  const select = field(label) as unknown as HTMLSelectElement
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')?.set
+  setter?.call(select, value)
+  select.dispatchEvent(new Event('change', { bubbles: true }))
+}
+
+/** The values a select offers, in its order. */
+function choices(label: string): string[] {
+  const select = field(label) as unknown as HTMLSelectElement
+  return [...select.options].map((option) => option.value)
 }
 
 function type(input: HTMLInputElement, value: string) {
@@ -521,5 +548,102 @@ describe('DocumentReceivablePanel', () => {
 
     expect(text()).toContain('997.25 EUR')
     expect(text()).toContain('940.00 CHF')
+  })
+
+  /**
+   * <b>A Wertgutschein is recorded with its number, never on a money account</b>: «Gutschein-Nr.»
+   * takes the place of «Geldkonto» and of the currency, and what goes out names no account
+   * (backend ADR-0190).
+   */
+  it('documentReceivablePanelRecordsAVoucherTest', async () => {
+    await render(true, true, ACCOUNTING)
+    await act(async () => {
+      button('Zahlung erfassen')?.click()
+    })
+    await settle()
+
+    await act(async () => {
+      choose('Art', 'VOUCHER')
+    })
+    await settle()
+
+    expect(field('Gutschein-Nr.')).toBeDefined()
+    expect(field('Geldkonto')).toBeUndefined()
+    expect(field('Währung')).toBeUndefined()
+    expect(text()).toContain('Höchstens der offene Betrag, 1’297.20 CHF.')
+    expect(text()).toContain('Was übrig bleibt, bleibt auf dem Gutschein.')
+
+    await act(async () => {
+      type(field('Betrag')!, '50.00')
+    })
+    await act(async () => {
+      type(field('Gutschein-Nr.')!, ' 2026-0042 ')
+    })
+    await settle()
+    await act(async () => {
+      button('Erfassen')?.click()
+    })
+    await settle()
+
+    expect(posted).toHaveLength(1)
+    expect(posted[0]).toMatchObject({
+      kind: 'VOUCHER', amount: 50, currency: 'CHF', voucherNumber: '2026-0042',
+    })
+    expect(posted[0]).not.toHaveProperty('ledgerAccount')
+  })
+
+  /** Without its number, or with a minus, the voucher is not sent: the server would refuse it. */
+  it('documentReceivablePanelBlocksAVoucherWithoutANumberTest', async () => {
+    await render()
+    await act(async () => {
+      button('Zahlung erfassen')?.click()
+    })
+    await settle()
+    await act(async () => {
+      choose('Art', 'VOUCHER')
+    })
+    await act(async () => {
+      type(field('Betrag')!, '50.00')
+    })
+    await settle()
+
+    expect(button('Erfassen')?.disabled).toBe(true)
+
+    await act(async () => {
+      type(field('Gutschein-Nr.')!, '2026-0042')
+    })
+    await act(async () => {
+      type(field('Betrag')!, '-50.00')
+    })
+    await settle()
+
+    expect(button('Erfassen')?.disabled).toBe(true)
+  })
+
+  /** On an invoice in another currency than the books the picker does not offer a voucher. */
+  it('documentReceivablePanelOffersNoVoucherInAnotherCurrencyTest', async () => {
+    await render(true, true, auth(), false)
+    await act(async () => {
+      button('Zahlung erfassen')?.click()
+    })
+    await settle()
+
+    expect(choices('Art')).not.toContain('VOUCHER')
+    expect(choices('Art')).toContain('PAYMENT')
+  })
+
+  /** The list names the voucher by its number, on the counter line too. */
+  it('documentReceivablePanelNamesTheVoucherInTheListTest', async () => {
+    payments = [
+      creditLine({ id: 1, kind: 'VOUCHER', amount: 50, voucherNumber: '2026-0042',
+        reversedByPaymentId: 2 }),
+      creditLine({ id: 2, kind: 'VOUCHER', amount: -50, voucherNumber: '2026-0042',
+        reversesPaymentId: 1 }),
+    ]
+
+    await render()
+
+    expect(text()).toContain('Gutschein 2026-0042')
+    expect(text()).toContain('Gutschein 2026-0042 (Storno)')
   })
 })
