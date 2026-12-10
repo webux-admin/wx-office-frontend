@@ -5,9 +5,11 @@ import {
   DUNNING_WARNING_DAYS,
   OUTCOME_NAMES,
   assignWithCharges,
+  awaitingDetailSentence,
   chargeProofSentence,
   chargesSettlementLabel,
   conflictsKey,
+  dunningNotice,
   mayBook,
   offersChargesSettlement,
   remainderOf,
@@ -25,6 +27,9 @@ function count(over: Partial<WorklistCount> = {}): WorklistCount {
     oldestValueDate: '2026-08-01',
     unassignedAmount: 3240.55,
     currencyCode: 'CHF',
+    awaitingDetail: 0,
+    awaitingDetailUnexpected: 0,
+    awaitingDetailAmount: 0,
     ...over,
   }
 }
@@ -52,6 +57,91 @@ function row(over: Partial<WorklistRow> = {}): WorklistRow {
     ...over,
   }
 }
+
+/** One batch credit of 48’000.00 on an account resolved externally, nothing else open. */
+function waiting(over: Partial<WorklistCount> = {}): WorklistCount {
+  return count({
+    open: 0,
+    oldestValueDate: undefined,
+    unassignedAmount: 0,
+    currencyCode: undefined,
+    awaitingDetail: 1,
+    awaitingDetailAmount: 48000,
+    awaitingDetailCurrencyCode: 'CHF',
+    ...over,
+  })
+}
+
+describe('awaitingDetailSentence', () => {
+  it('awaitingDetailSentenceTest', () => {
+    expect(awaitingDetailSentence(waiting())).toBe(
+      '1 Sammelbuchung über 48’000.00 CHF wartet auf camt.054.')
+  })
+
+  it('awaitingDetailSentenceWithSeveralBatchesTest', () => {
+    expect(awaitingDetailSentence(waiting({ awaitingDetail: 3, awaitingDetailAmount: 61250.4 })))
+      .toBe('3 Sammelbuchungen über zusammen 61’250.40 CHF warten auf camt.054.')
+  })
+
+  /** Where the bank should have resolved the batch itself, the sentence says to check it. */
+  it('awaitingDetailSentenceWhenNoneIsExpectedTest', () => {
+    expect(awaitingDetailSentence(waiting({ awaitingDetailUnexpected: 1 }))).toBe(
+      '1 Sammelbuchung über 48’000.00 CHF ohne Einzelposten — Detailauflösung bei der Bank'
+      + ' prüfen.')
+  })
+
+  it('awaitingDetailSentenceWithBothKindsTest', () => {
+    expect(awaitingDetailSentence(waiting({ awaitingDetail: 3, awaitingDetailUnexpected: 1 })))
+      .toBe('3 Sammelbuchungen über zusammen 48’000.00 CHF haben keine Einzelposten: 2 warten'
+        + ' auf camt.054, bei 1 ist die Detailauflösung bei der Bank zu prüfen.')
+  })
+
+  it('awaitingDetailSentenceWithNothingWaitingTest', () => {
+    expect(awaitingDetailSentence(count())).toBeUndefined()
+  })
+
+  /** The module is off, or the call failed: nothing to say. */
+  it('awaitingDetailSentenceWithoutAnAnswerTest', () => {
+    expect(awaitingDetailSentence(undefined)).toBeUndefined()
+  })
+})
+
+describe('dunningNotice', () => {
+  const today = new Date('2026-08-20T10:00:00Z')
+
+  /** The warning of ADR-0043, word for word as before. */
+  it('dunningNoticeTest', () => {
+    expect(dunningNotice(count(), today)).toBe(
+      'Es liegen 4 nicht zugeordnete Zahlungseingänge über zusammen 3’240.55 CHF, der älteste'
+      + ' vom 01.08.2026. Darunter kann Geld eines Kunden sein, den diese Liste mahnen will.')
+  })
+
+  /** A waiting batch is named at once — it does not wait for the five days. */
+  it('dunningNoticeWithABatchAwaitingDetailTest', () => {
+    expect(dunningNotice(waiting(), today)).toBe(
+      '1 Sammelbuchung über 48’000.00 CHF wartet auf camt.054. Darunter kann Geld eines Kunden'
+      + ' sein, den diese Liste mahnen will.')
+  })
+
+  it('dunningNoticeWithBothTest', () => {
+    const both = count({ awaitingDetail: 1, awaitingDetailAmount: 48000,
+      awaitingDetailCurrencyCode: 'CHF' })
+
+    expect(dunningNotice(both, today)).toBe(
+      'Es liegen 4 nicht zugeordnete Zahlungseingänge über zusammen 3’240.55 CHF, der älteste'
+      + ' vom 01.08.2026. 1 Sammelbuchung über 48’000.00 CHF wartet auf camt.054. Darunter'
+      + ' kann Geld eines Kunden sein, den diese Liste mahnen will.')
+  })
+
+  /** Yesterday's import, nothing waiting: no warning. */
+  it('dunningNoticeWithAFreshImportTest', () => {
+    expect(dunningNotice(count({ oldestValueDate: '2026-08-19' }), today)).toBeUndefined()
+  })
+
+  it('dunningNoticeWithoutAnAnswerTest', () => {
+    expect(dunningNotice(undefined, today)).toBeUndefined()
+  })
+})
 
 describe('shouldWarnDunning', () => {
   const today = new Date('2026-08-20T10:00:00Z')

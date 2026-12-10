@@ -8,6 +8,7 @@ import { Dialog } from '../components/Dialog'
 import { EmptyState, ErrorNotice } from '../components/Notice'
 import { PageHeader } from '../components/PageHeader'
 import { Panel } from '../components/Panel'
+import { SelectField } from '../components/SelectField'
 import { TextField } from '../components/TextField'
 import { useAuth } from '../auth/useAuth'
 import { RequireTenant } from '../layout/RequireTenant'
@@ -23,11 +24,20 @@ import { AccountField } from './accounting/AccountField'
 import {
   BANKING_MODULE,
   BANKING_RIGHTS,
+  DETAIL_RESOLUTIONS,
+  DETAIL_RESOLUTION_HINT,
+  DETAIL_RESOLUTION_ORDER,
+  QR_SINGLE_BOOKING_HINT,
   bankAccountsKey,
   fetchBankAccounts,
   saveBankAccount,
 } from '../lib/banking'
-import type { BankAccount, BankAccountRequest, BankLedgerAccount } from '../lib/types'
+import type {
+  BankAccount,
+  BankAccountRequest,
+  BankLedgerAccount,
+  DetailResolution,
+} from '../lib/types'
 
 /**
  * The accounts this tenant receives statements for.
@@ -211,6 +221,7 @@ function AccountDialog({
   const [label, setLabel] = useState('')
   const [qrAccount, setQrAccount] = useState(true)
   const [active, setActive] = useState(true)
+  const [detailResolution, setDetailResolution] = useState<DetailResolution>('INTERNAL')
   // The dialog holds the values of the row it was opened on. Adjusted during render rather
   // than in an effect: an effect would draw the fields once with the previous row's values.
   const [openedOn, setOpenedOn] = useState<number | 'new' | null>(null)
@@ -222,6 +233,8 @@ function AccountDialog({
     setLabel(existing?.label ?? '')
     setQrAccount(existing?.qrAccount ?? true)
     setActive(existing?.active ?? true)
+    // A new account starts with the setup default of #79: the camt.053 resolves the batch.
+    setDetailResolution(existing?.detailResolution ?? 'INTERNAL')
   }
 
   const save = useMutation({
@@ -240,6 +253,7 @@ function AccountDialog({
       label,
       qrAccount,
       active,
+      detailResolution,
     })
   }
 
@@ -290,6 +304,25 @@ function AccountDialog({
           onChange={(event) => setQrAccount(event.target.checked)}
           tooltip="Nur Auskunft. Was ein Beleg druckt, entscheiden weiterhin die Mandanteneinstellungen."
         />
+        {/* What the bank agreed to, not what a file says: it decides whether a batch without
+            items waits for its camt.054 or means the setting at the bank wants checking. On a
+            QR account the hint adds what to ask for besides (backend ADR-0200, ADR-0111). */}
+        <SelectField
+          label="Detailauflösung"
+          value={detailResolution}
+          onChange={(event) => setDetailResolution(event.target.value as DetailResolution)}
+          tooltip={
+            qrAccount
+              ? `${DETAIL_RESOLUTION_HINT} ${QR_SINGLE_BOOKING_HINT}`
+              : DETAIL_RESOLUTION_HINT
+          }
+        >
+          {DETAIL_RESOLUTION_ORDER.map((code) => (
+            <option key={code} value={code}>
+              {DETAIL_RESOLUTIONS[code]}
+            </option>
+          ))}
+        </SelectField>
         {existing !== undefined && (
           <CheckboxField
             label="Aktiv"

@@ -43,8 +43,8 @@ import { BANKING_MODULE } from '../lib/banking'
 import { useRunsModule } from '../lib/modules'
 import {
   CLEARING_RIGHTS,
+  dunningNotice,
   fetchWorklistCount,
-  shouldWarnDunning,
   worklistCountKey,
 } from '../lib/clearing'
 import type {
@@ -119,7 +119,9 @@ function Worklist({ tenantId }: { tenantId: number }) {
     enabled: runsBanking && can(CLEARING_RIGHTS.read),
     retry: false,
   })
-  const unassigned = unassignedQuery.data
+  // Unassigned payments after five days, a batch credit waiting for its camt.054 at once —
+  // both read from the one count the badge reads (backend ADR-0200).
+  const unassignedNotice = dunningNotice(unassignedQuery.data)
 
   const candidates = worklist.data ?? []
   const sending = candidates.filter((candidate) => candidate.skipReason === undefined)
@@ -200,14 +202,7 @@ function Worklist({ tenantId }: { tenantId: number }) {
             and issuing a reminder is a deliberate release (backend ADR-0096). The mask asks
             the banking endpoint itself; the dunning module learns nothing about it, so no
             module edge exists for a hint (ADR-0043). */}
-        {shouldWarnDunning(unassigned) && (
-          <WarningNotice>
-            {`Es liegen ${unassigned?.open} nicht zugeordnete Zahlungseingänge über zusammen `}
-            {`${formatAmount(unassigned?.unassignedAmount ?? 0)} ${unassigned?.currencyCode ?? ""}, `}
-            {`der älteste vom ${formatDate(unassigned?.oldestValueDate)}. `}
-            Darunter kann Geld eines Kunden sein, den diese Liste mahnen will.
-          </WarningNotice>
-        )}
+        {unassignedNotice !== undefined && <WarningNotice>{unassignedNotice}</WarningNotice>}
         {worklist.error !== null && <ErrorNotice error={worklist.error} />}
         {openRunPdf.error !== null && <ErrorNotice error={openRunPdf.error} />}
 

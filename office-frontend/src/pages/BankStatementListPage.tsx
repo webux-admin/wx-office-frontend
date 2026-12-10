@@ -23,6 +23,7 @@ import {
   BANK_STATEMENT_PATH,
   IMPORT_STATES,
   MAX_STATEMENT_BYTES,
+  awaitingDetailSummary,
   bankAccountsKey,
   bankStatementsKey,
   fetchBankAccounts,
@@ -142,6 +143,11 @@ function BankStatements({ tenantId }: { tenantId: number }) {
           </div>
           {row.sequenceGap && (
             <div className="text-small text-danger">{row.sequenceGap}</div>
+          )}
+          {/* Counted by the server when asked: the line goes once the camt.054 is read
+              (backend ADR-0200). */}
+          {awaitingDetailSummary(row) !== undefined && (
+            <div className="text-small text-warning">{awaitingDetailSummary(row)}</div>
           )}
           {row.copyDuplicateIndicator && (
             <div className="text-small text-text-tertiary">

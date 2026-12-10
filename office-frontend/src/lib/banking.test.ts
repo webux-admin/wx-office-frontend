@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
+  DETAIL_RESOLUTIONS,
+  DETAIL_RESOLUTION_ORDER,
   IMPORT_STATES,
   REFERENCE_TYPES,
   TRANSACTION_STATES,
   TRANSACTION_STATE_ORDER,
+  awaitingDetailAdvice,
+  awaitingDetailSummary,
   bankEntriesKey,
   bankStatementsKey,
   bankTransactionsKey,
@@ -63,8 +67,24 @@ function head(over: Partial<BankStatementImport> = {}): BankStatementImport {
     state: 'PARSED',
     createdAt: '2026-04-17T21:15:00Z',
     createdBy: 'jan',
+    awaitingDetailCount: 0,
+    awaitingDetailAmount: 0,
     ...over,
   }
+}
+
+/** The camt.053 of an account resolved externally, whose batch of 48’000.00 has no items. */
+function waiting(over: Partial<BankStatementImport> = {}): BankStatementImport {
+  return head({
+    messageType: 'CAMT_053',
+    accountCurrency: 'CHF',
+    transactionCount: 0,
+    storedCount: 0,
+    detailResolution: 'EXTERNAL',
+    awaitingDetailCount: 1,
+    awaitingDetailAmount: 48000,
+    ...over,
+  })
 }
 
 describe('referenceLabel', () => {
@@ -163,6 +183,75 @@ describe('importSummary', () => {
 
   it('importSummaryWhenTheFileFailedWithoutAReasonTest', () => {
     expect(importSummary(head({ state: 'FAILED' }))).toBe('Konnte nicht gelesen werden')
+  })
+})
+
+describe('awaitingDetailSummary', () => {
+  it('awaitingDetailSummaryTest', () => {
+    expect(awaitingDetailSummary(waiting())).toBe(
+      '1 Sammelbuchung wartet auf camt.054 · 48’000.00 CHF')
+  })
+
+  it('awaitingDetailSummaryWithSeveralBatchesTest', () => {
+    const three = waiting({ awaitingDetailCount: 3, awaitingDetailAmount: 61250.4 })
+
+    expect(awaitingDetailSummary(three)).toBe(
+      '3 Sammelbuchungen warten auf camt.054 · 61’250.40 CHF')
+  })
+
+  /** Nothing waits, or the camt.054 has come since: no line at all. */
+  it('awaitingDetailSummaryWithNothingWaitingTest', () => {
+    expect(awaitingDetailSummary(head())).toBeUndefined()
+  })
+
+  /** A file still being read has no entries yet, whatever the figures say. */
+  it('awaitingDetailSummaryWhileReadingTest', () => {
+    expect(awaitingDetailSummary(waiting({ state: 'RECEIVED' }))).toBeUndefined()
+  })
+
+  /** Where the bank should resolve the batch itself, the line says to check the setting. */
+  it('awaitingDetailSummaryOnAnInternalAccountTest', () => {
+    expect(awaitingDetailSummary(waiting({ detailResolution: 'INTERNAL' }))).toBe(
+      '1 Sammelbuchung ohne Einzelposten — Detailauflösung bei der Bank prüfen · 48’000.00 CHF')
+  })
+
+  it('awaitingDetailSummaryOnASingleBookingAccountTest', () => {
+    expect(awaitingDetailSummary(waiting({ detailResolution: 'SINGLE', awaitingDetailCount: 2 })))
+      .toBe('2 Sammelbuchungen ohne Einzelposten — Detailauflösung bei der Bank prüfen'
+        + ' · 48’000.00 CHF')
+  })
+
+  it('awaitingDetailSummaryWithoutACurrencyTest', () => {
+    expect(awaitingDetailSummary(waiting({ accountCurrency: undefined }))).toBe(
+      '1 Sammelbuchung wartet auf camt.054 · 48’000.00')
+  })
+})
+
+describe('awaitingDetailAdvice', () => {
+  it('awaitingDetailAdviceTest', () => {
+    expect(awaitingDetailAdvice(waiting())).toContain('camt.054 der Bank')
+  })
+
+  it('awaitingDetailAdviceOnAnInternalAccountTest', () => {
+    expect(awaitingDetailAdvice(waiting({ detailResolution: 'INTERNAL' })))
+      .toContain('Vereinbarung mit der Bank')
+  })
+
+  it('awaitingDetailAdviceWithNothingWaitingTest', () => {
+    expect(awaitingDetailAdvice(head())).toBeUndefined()
+  })
+})
+
+describe('DETAIL_RESOLUTIONS', () => {
+  /** The setup default comes first, and every way has a name. */
+  it('detailResolutionOrderTest', () => {
+    expect(DETAIL_RESOLUTION_ORDER).toEqual(['INTERNAL', 'EXTERNAL', 'SINGLE'])
+    expect(DETAIL_RESOLUTION_ORDER.map((code) => DETAIL_RESOLUTIONS[code]))
+      .toEqual([
+        'Intern — Einzelposten im camt.053',
+        'Extern — Einzelposten im separaten camt.054',
+        'Einzelbuchung — keine Sammelbuchung',
+      ])
   })
 })
 

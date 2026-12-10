@@ -65,7 +65,10 @@ export function useNavCounters(
 
   const counts: Partial<Record<NavCounterKey, number>> = {}
   if (clearing.data !== undefined) {
-    counts.CLEARING = clearing.data.open
+    // A batch credit waiting for its camt.054 holds payments nobody can assign yet. It counts
+    // like an open one, or the badge would say nothing while 48’000 lie unresolved (backend
+    // ADR-0200).
+    counts.CLEARING = clearing.data.open + (clearing.data.awaitingDetail ?? 0)
   }
   if (notices.data !== undefined) {
     counts.SUBSCRIPTION_NOTICES = notices.data.open

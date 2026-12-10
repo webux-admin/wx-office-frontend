@@ -14,10 +14,12 @@ let container: HTMLDivElement
 let root: Root
 let asked: string[]
 let seen: Partial<Record<NavCounterKey, number>>
+let clearingAnswer: unknown
 
 beforeEach(() => {
   asked = []
   seen = {}
+  clearingAnswer = { open: 5, awaitingDetail: 0 }
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -46,7 +48,7 @@ function stubFetch(attention: unknown, failing = false) {
   vi.stubGlobal('fetch', (url: string) => {
     asked.push(url)
     if (failing) return Promise.reject(new Error('Netz weg'))
-    if (url.includes('/banking/worklist/count')) return json({ open: 5 })
+    if (url.includes('/banking/worklist/count')) return json(clearingAnswer)
     return json(attention)
   })
 }
@@ -105,6 +107,19 @@ describe('useNavCounters', () => {
 
     expect(seen.CLEARING).toBe(5)
     expect(asked.some((url) => url.includes('/accounting/entries/attention'))).toBe(false)
+  })
+
+  /**
+   * A batch credit waiting for its camt.054 counts like an open payment: the badge is the way
+   * that is still there the next morning (backend ADR-0200).
+   */
+  it('useNavCountersWithBatchCreditsAwaitingDetailTest', async () => {
+    clearingAnswer = { open: 5, awaitingDetail: 2 }
+    stubFetch({ drafts: 0, draftTotal: 0, lockingOn: null })
+
+    await paint('CLEARING')
+
+    expect(seen.CLEARING).toBe(7)
   })
 
   /** An entry without a counter asks nothing at all — most entries have none. */

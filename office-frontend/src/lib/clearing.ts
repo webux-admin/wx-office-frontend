@@ -1,6 +1,6 @@
 import { api } from './api'
 import { queryStringOf } from './banking'
-import { formatAmount } from './format'
+import { formatAmount, formatDate } from './format'
 import { CHARGE_SOURCE_ELEMENTS } from './matching'
 import type {
   AssignedPayment,
@@ -79,6 +79,66 @@ export function shouldWarnDunning(
   const oldest = Date.parse(count.oldestValueDate.slice(0, 10))
   const limit = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())
   return oldest + DUNNING_WARNING_DAYS * 86_400_000 < limit
+}
+
+/**
+ * What the batch credits without items say, in one sentence (backend ADR-0200).
+ *
+ * <p>Two readings of the same fact. On an account whose bank resolves externally a batch waits
+ * for its camt.054 — read it in and the sentence goes. Anywhere else a batch without items
+ * should not exist, and the setting at the bank wants checking.
+ *
+ * @param count what the basket holds
+ * @returns the sentence with count and sum, `undefined` where nothing waits
+ */
+export function awaitingDetailSentence(count: WorklistCount | undefined): string | undefined {
+  if (count === undefined || !(count.awaitingDetail > 0)) return undefined
+  const total = count.awaitingDetail
+  const unexpected = count.awaitingDetailUnexpected
+  const expected = total - unexpected
+  const amount =
+    `${formatAmount(count.awaitingDetailAmount)} ${count.awaitingDetailCurrencyCode ?? ''}`.trim()
+  const batches = total === 1
+    ? `1 Sammelbuchung über ${amount}`
+    : `${total} Sammelbuchungen über zusammen ${amount}`
+  if (unexpected === 0) {
+    return `${batches} ${total === 1 ? 'wartet' : 'warten'} auf camt.054.`
+  }
+  if (expected === 0) {
+    return `${batches} ohne Einzelposten — Detailauflösung bei der Bank prüfen.`
+  }
+  return `${batches} haben keine Einzelposten: ${expected} ${expected === 1 ? 'wartet' : 'warten'}`
+    + ` auf camt.054, bei ${unexpected} ist die Detailauflösung bei der Bank zu prüfen.`
+}
+
+/**
+ * The warning above the dunning work list, or nothing (ADR-0043, backend ADR-0200).
+ *
+ * <p>Unassigned payments are named once the oldest is older than the limit. A batch credit
+ * waiting for its items is named at once: no assignment reaches the payments inside it until
+ * the camt.054 is read, and that is a minute's work, not a day's.
+ *
+ * @param count what the basket holds
+ * @param today the day to measure against
+ * @returns the warning, `undefined` where there is nothing to warn about
+ */
+export function dunningNotice(
+  count: WorklistCount | undefined,
+  today: Date = new Date(),
+): string | undefined {
+  const parts: string[] = []
+  if (count !== undefined && shouldWarnDunning(count, today)) {
+    parts.push(
+      `Es liegen ${count.open} nicht zugeordnete Zahlungseingänge über zusammen `
+      + `${formatAmount(count.unassignedAmount)} ${count.currencyCode ?? ''}, `
+      + `der älteste vom ${formatDate(count.oldestValueDate)}.`,
+    )
+  }
+  const waiting = awaitingDetailSentence(count)
+  if (waiting !== undefined) parts.push(waiting)
+  if (parts.length === 0) return undefined
+  parts.push('Darunter kann Geld eines Kunden sein, den diese Liste mahnen will.')
+  return parts.join(' ')
 }
 
 /**

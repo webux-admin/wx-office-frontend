@@ -295,6 +295,18 @@ Stand der Module (in dieser Reihenfolge gebaut):
   Systembetreuung. Die **Köpfe beider Ketten** stehen untereinander zum Festhalten ausserhalb, nur
   wenn beide heil sind; der Satz der Protokollzeile bleibt der des Backends (ADR-0108, Backend
   ADR-0197). ✅ umgesetzt
+- **Detailauflösung und wartende Sammelbuchungen** — der Dialog eines Bankkontos wählt die
+  **Detailauflösung** (intern, extern, Einzelbuchung; neu «intern») und schickt sie bei jedem
+  Speichern mit; die Vorgabe der Einrichtung steht im Tooltip, bei einem QR-Konto dazu der Rat,
+  «Einzelbuchung» zu verlangen. Eine gebuchte Sammelgutschrift ohne Einzelposten steht in der
+  Auszugsliste und am Auszug als «1 Sammelbuchung wartet auf camt.054 · 48’000.00 CHF», auf einem
+  Konto, das nicht extern auflöst, als «… ohne Einzelposten — Detailauflösung bei der Bank
+  prüfen» (`awaitingDetailSummary` in `lib/banking.ts`). Der Zähler am Menüeintrag «Klärung» zeigt
+  `open + awaitingDetail`; der Klärungskorb nennt sie über der Liste mit Link zu den Auszügen
+  (`pages/banking/AwaitingDetailNotice.tsx`), und der Hinweis im Mahnvorschlag nennt sie
+  **sofort**, ohne die fünf Tage (`dunningNotice` in `lib/clearing.ts`). Alles liest
+  `WorklistCount` aus derselben Abfrage — keine zweite Quelle, nichts im Browser gezählt
+  (ADR-0111, Backend ADR-0200). ✅ umgesetzt
 
 ## Tech-Stack (nicht ohne Rückfrage ändern)
 

@@ -58,6 +58,10 @@ function statement(over: Partial<BankStatementImport> = {}): BankStatementImport
     createdBy: 'm.keller',
     sealChainNumber: 12,
     sealedAt: '2026-05-31T12:00:00Z',
+    accountCurrency: 'CHF',
+    detailResolution: 'INTERNAL',
+    awaitingDetailCount: 0,
+    awaitingDetailAmount: 0,
     ...over,
   }
 }
@@ -149,5 +153,27 @@ describe('BankStatementDetailPage', () => {
 
     expect(container.textContent).not.toContain('Nr. ')
     expect(container.textContent).not.toContain('gesiegelt')
+  })
+
+  /**
+   * A batch credit of an account resolved externally waits for its camt.054, and the statement
+   * says so with the amount (backend ADR-0200).
+   */
+  it('statementWithABatchAwaitingDetailTest', async () => {
+    await paint(statement({
+      detailResolution: 'EXTERNAL',
+      awaitingDetailCount: 1,
+      awaitingDetailAmount: 48000,
+    }))
+
+    expect(container.textContent).toContain('1 Sammelbuchung wartet auf camt.054 · 48’000.00 CHF')
+    expect(container.textContent).toContain('Die Einzelposten kommen mit dem camt.054 der Bank')
+  })
+
+  /** Nothing waits: no notice about batches at all. */
+  it('statementWithNothingAwaitingDetailTest', async () => {
+    await paint(statement())
+
+    expect(container.textContent).not.toContain('Sammelbuchung')
   })
 })

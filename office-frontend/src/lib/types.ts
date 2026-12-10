@@ -3615,6 +3615,13 @@ export type TransactionState =
  */
 export type BankReferenceType = 'QRR' | 'SCOR' | 'OTHER' | 'NONE'
 
+/**
+ * How the bank resolves a batch credit on an account (backend ADR-0200): in the camt.053 itself
+ * (`INTERNAL`), in a camt.054 of its own (`EXTERNAL`), or not at all because it books every
+ * payment singly (`SINGLE`). An agreement with the bank — the file does not say it.
+ */
+export type DetailResolution = 'INTERNAL' | 'EXTERNAL' | 'SINGLE'
+
 /** A bank account the tenant receives statements for. */
 export type BankAccount = {
   id: number
@@ -3624,6 +3631,8 @@ export type BankAccount = {
   /** Whether invoicing on this account uses a QR reference. Information only. */
   qrAccount: boolean
   active: boolean
+  /** How the bank resolves a batch credit on this account. */
+  detailResolution: DetailResolution
 }
 
 /** What a client sends to add or change a bank account. */
@@ -3637,6 +3646,8 @@ export type BankAccountRequest = {
   label: string
   qrAccount: boolean
   active: boolean
+  /** Left out, a change keeps the stored value and a new account starts with `INTERNAL`. */
+  detailResolution?: DetailResolution
 }
 
 /**
@@ -3682,6 +3693,18 @@ export type BankStatementImport = {
    * a file sealed after the fact.
    */
   sealedAt?: string | null
+  /**
+   * How the bank resolves a batch credit on the account, as set today. Absent on a file that
+   * failed before its account was known.
+   */
+  detailResolution?: DetailResolution | null
+  /**
+   * Booked batch credits of this file without items that no camt.054 has resolved yet. Counted
+   * when asked, so it drops to zero once the camt.054 is read (backend ADR-0200).
+   */
+  awaitingDetailCount: number
+  /** What those batch credits add up to, in the account currency. */
+  awaitingDetailAmount: number
 }
 
 /** One booking on the statement, as the bank wrote it. */
@@ -3925,7 +3948,8 @@ export type WorklistRow = {
  * The figures behind the badge in the navigation and the warning in the dunning work list.
  *
  * @remarks One source for both: a badge saying four and a warning saying five would be two
- * answers to one question.
+ * answers to one question. The batch credits that wait for their items belong to the same
+ * answer (backend ADR-0200).
  */
 export type WorklistCount = {
   open: number
@@ -3933,6 +3957,17 @@ export type WorklistCount = {
   oldestValueDate?: string
   unassignedAmount: number
   currencyCode?: string
+  /** Booked batch credits without items, not yet resolved by a camt.054. */
+  awaitingDetail: number
+  /**
+   * How many of those are on an account whose bank should have resolved them itself or books
+   * singly — there the setting at the bank wants checking, a camt.054 is not expected.
+   */
+  awaitingDetailUnexpected: number
+  /** What the waiting batch credits add up to. */
+  awaitingDetailAmount: number
+  /** The currency of that sum; where there are several, the one with the largest amount. */
+  awaitingDetailCurrencyCode?: string
 }
 
 /** One line of an assignment: this much of the payment settles this invoice. */

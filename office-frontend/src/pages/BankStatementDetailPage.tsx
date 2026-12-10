@@ -22,6 +22,8 @@ import {
   BANK_STATEMENT_PATH,
   BANK_TRANSACTION_PATH,
   IMPORT_STATES,
+  awaitingDetailAdvice,
+  awaitingDetailSummary,
   bankEntriesKey,
   bankStatementFileUrl,
   bankStatementsKey,
@@ -245,6 +247,12 @@ function Statement({ tenantId, importId }: { tenantId: number; importId: number 
           <WarningNotice>
             Die Bank kennzeichnet diesen Auszug als Kopie ({file.copyDuplicateIndicator}).
             Bereits erfasste Posten wurden nicht erneut geschrieben.
+          </WarningNotice>
+        )}
+
+        {awaitingDetailSummary(file) !== undefined && (
+          <WarningNotice>
+            {awaitingDetailSummary(file)}. {awaitingDetailAdvice(file)}
           </WarningNotice>
         )}
 

@@ -18,6 +18,7 @@ import { ACCOUNTING_MODULE, ACCOUNTING_RIGHTS } from '../lib/accounting'
 import { BANKING_MODULE, referenceLabel } from '../lib/banking'
 import { useRunsModule } from '../lib/modules'
 import { AccountBookingDialog } from './banking/AccountBookingDialog'
+import { AwaitingDetailNotice } from './banking/AwaitingDetailNotice'
 import { ChargesSettlement } from './banking/ChargesSettlement'
 import { ChargeProofLine } from './banking/MatchReason'
 import { CONFIDENCE_NAMES, CONFIDENCE_TONES } from '../lib/matching'
@@ -239,6 +240,8 @@ function Clearing({ tenantId }: { tenantId: number }) {
         <p aria-live="polite" className="sr-only">
           {announcement}
         </p>
+
+        <AwaitingDetailNotice count={counts.data} />
 
         {runResult !== null && (
           <Panel title="Ergebnis des Laufs">

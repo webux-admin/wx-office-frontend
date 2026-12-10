@@ -1,10 +1,12 @@
 import { api } from './api'
+import { formatAmount } from './format'
 import type {
   BankAccount,
   BankAccountRequest,
   BankEntry,
   BankStatementImport,
   BankTransaction,
+  DetailResolution,
   ImportState,
   BankReferenceType,
   TransactionState,
@@ -84,6 +86,43 @@ export const TRANSACTION_STATE_ORDER: TransactionState[] = [
   'UNMATCHED',
   'IGNORED',
 ]
+
+/**
+ * What each way of resolving a batch credit is called on screen (backend ADR-0200).
+ *
+ * <p>Named by where the items come from, not by the ISO element: the person choosing it has the
+ * agreement with the bank in front of them, and that speaks of the statement and the advice.
+ */
+export const DETAIL_RESOLUTIONS: Record<DetailResolution, string> = {
+  INTERNAL: 'Intern — Einzelposten im camt.053',
+  EXTERNAL: 'Extern — Einzelposten im separaten camt.054',
+  SINGLE: 'Einzelbuchung — keine Sammelbuchung',
+}
+
+/** The ways in the order the selection offers them: the setup default first. */
+export const DETAIL_RESOLUTION_ORDER: DetailResolution[] = ['INTERNAL', 'EXTERNAL', 'SINGLE']
+
+/**
+ * The hint beside «Detailauflösung»: what it is, and what to agree with the bank when the
+ * account is set up (#79, backend ADR-0200).
+ */
+export const DETAIL_RESOLUTION_HINT =
+  'Wie die Bank eine Sammelgutschrift in Einzelposten auflöst — eine Vereinbarung mit der Bank, '
+  + 'die Datei sagt es nicht. Bei der Einrichtung: camt.053 mit interner '
+  + 'Sammelbuchungsauflösung, wo die Bank sie anbietet, sonst camt.053 und camt.054 (extern). '
+  + 'Bei «extern» wartet eine Sammelbuchung ohne Einzelposten auf ihren camt.054; bei «intern» '
+  + 'und «Einzelbuchung» sollte es sie nicht geben, und die Einstellung bei der Bank ist zu '
+  + 'prüfen.'
+
+/**
+ * What an account with a QR-IBAN should additionally ask its bank for.
+ *
+ * <p>With single booking every QR payment arrives as a booking of its own, so there is no batch
+ * to resolve (SIX IG camt, SPS 2026 V2.3, chapter 2.1 table 6 and chapter 3.9).
+ */
+export const QR_SINGLE_BOOKING_HINT =
+  'QR-Konto: verlangen Sie bei der Bank zusätzlich «Einzelbuchung». Dann bucht sie jede '
+  + 'QR-Zahlung einzeln, und eine Sammelbuchung entsteht gar nicht.'
 
 /** What each kind of reference is called on screen. */
 export const REFERENCE_TYPES: Record<BankReferenceType, string> = {
@@ -345,4 +384,42 @@ export function importSummary(head: BankStatementImport): string {
   if (head.duplicateCount > 0) parts.push(`${head.duplicateCount} doppelt`)
   if (head.skippedCount > 0) parts.push(`${head.skippedCount} übersprungen`)
   return parts.join(', ')
+}
+
+/**
+ * What an import says about its batch credits without items, in one line (backend ADR-0200).
+ *
+ * <p>Counted by the server when asked, so the line goes once the camt.054 is read. Two readings
+ * of the same fact: on an account whose bank resolves externally the batch waits for its
+ * camt.054; anywhere else it should not exist, and the setting at the bank wants checking.
+ *
+ * @param head one import
+ * @returns the line with count and amount, `undefined` where nothing waits
+ */
+export function awaitingDetailSummary(head: BankStatementImport): string | undefined {
+  if (head.state !== 'PARSED' || !(head.awaitingDetailCount > 0)) return undefined
+  const count = head.awaitingDetailCount
+  const amount = `${formatAmount(head.awaitingDetailAmount)} ${head.accountCurrency ?? ''}`.trim()
+  const batches = count === 1 ? '1 Sammelbuchung' : `${count} Sammelbuchungen`
+  if (head.detailResolution === 'EXTERNAL') {
+    return `${batches} ${count === 1 ? 'wartet' : 'warten'} auf camt.054 · ${amount}`
+  }
+  return `${batches} ohne Einzelposten — Detailauflösung bei der Bank prüfen · ${amount}`
+}
+
+/**
+ * What to do about the batch credits without items, for the notice on the statement.
+ *
+ * @param head one import
+ * @returns the advice, `undefined` where nothing waits
+ */
+export function awaitingDetailAdvice(head: BankStatementImport): string | undefined {
+  if (awaitingDetailSummary(head) === undefined) return undefined
+  if (head.detailResolution === 'EXTERNAL') {
+    return 'Die Einzelposten kommen mit dem camt.054 der Bank. Lesen Sie ihn ein, dann stehen '
+      + 'sie im Klärungskorb.'
+  }
+  return 'Für dieses Konto ist keine externe Auflösung eingestellt, eine Sammelbuchung ohne '
+    + 'Einzelposten sollte es dann nicht geben. Prüfen Sie die Vereinbarung mit der Bank und die '
+    + 'Detailauflösung des Bankkontos; kommt doch ein camt.054, lesen Sie ihn ein.'
 }
