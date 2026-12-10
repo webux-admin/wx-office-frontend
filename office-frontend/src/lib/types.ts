@@ -2840,8 +2840,47 @@ export type CustomerCredit = {
   /** Days since the value date, so a credit cannot grow old unnoticed. */
   ageDays: number
   note?: string
+  /** The latest day the customer was told about the credit; absent while nobody recorded one. */
+  noticedOn?: string
+  /** The day a prepayment fell due, from its youngest entry; only ever on a prepayment. */
+  repaymentDueOn?: string
+  /**
+   * The earliest day the claim can be time-barred, worked out by the server and never stored.
+   *
+   * <p>Absent on a prepayment without a due date: its ten years have not begun (OR Art. 130).
+   * A date and nothing more — whether the tenant pleads limitation is its own decision
+   * (OR Art. 142, backend ADR-0198).
+   */
+  earliestLimitationDate?: string
   /** Empty on the list, filled on one credit. */
   uses: CreditUse[]
+}
+
+/**
+ * What a notice on a customer credit records.
+ *
+ * <p>`NOTICE`: the day the customer learned of the credit, which starts the three years of
+ * OR Art. 67. `REPAYMENT_DUE`: the day a prepayment fell due, which starts its ten years
+ * (OR Art. 127, Art. 130) — only on a prepayment.
+ */
+export type CreditNoticeKind = 'NOTICE' | 'REPAYMENT_DUE'
+
+/**
+ * One notice on a customer credit.
+ *
+ * <p>Append only, with evidence: a wrong entry is corrected by a newer one, never changed
+ * (backend ADR-0198).
+ */
+export type CreditNotice = {
+  id: number
+  receiptId: number
+  kind: CreditNoticeKind
+  /** The day of the notice, or the day the repayment fell due. */
+  effectiveOn: string
+  /** What proves it — a letter, a mail, a clause of the contract. */
+  evidence: string
+  recordedAt: string
+  recordedBy: string
 }
 
 /**
@@ -2966,8 +3005,9 @@ export type ReportPeriod = 'MONTH' | 'QUARTER' | 'HALF_YEAR' | 'YEAR'
 
 /**
  * What payments collected per period, currency, VAT category and rate, and what kept
- * overpayments added — the source of the declaration on collected consideration (MWSTG Art. 40
- * Abs. 2, backend ADR-0195). In the currency of the invoices, never converted.
+ * overpayments and released customer credits added — the source of the declaration on
+ * collected consideration (MWSTG Art. 40 Abs. 2, backend ADR-0195 and ADR-0198). In the
+ * currency of the invoices, never converted.
  */
 export type CollectedConsideration = {
   from: string
@@ -2994,9 +3034,16 @@ export type CollectedConsiderationRow = {
   keptGross: number
   keptNet: number
   keptVat: number
-  /** Collected and kept together, tax included. */
+  /**
+   * What released customer credits added, tax included: the rest of a receipt that settled
+   * invoices, at their rates. A released prepayment is not in it (backend ADR-0198).
+   */
+  releasedGross: number
+  releasedNet: number
+  releasedVat: number
+  /** Collected, kept and released together, tax included. */
   totalGross: number
-  /** The tax of both together. */
+  /** The tax of all three together. */
   totalVat: number
 }
 
@@ -4103,7 +4150,7 @@ export type OrPositionCode =
  *
  * <p>`systemKey` and `directPostingAllowed` are read only. The key moves through
  * `PUT /accounts/system-key/{key}` and nowhere else, and it appears on no screen — a tenant
- * could read none of the twenty-five values (backend ADR-0112).
+ * could read none of the twenty-six values (backend ADR-0112).
  */
 export type Account = {
   id: number
@@ -4176,7 +4223,7 @@ export type ChartCopyResult = {
 /**
  * One system key with its question and the account that answers it.
  *
- * <p>**The question comes from the backend.** A second copy of the twenty-five questions in the
+ * <p>**The question comes from the backend.** A second copy of the twenty-six questions in the
  * client would drift, and the screen would then ask something the validation does not check.
  */
 export type SystemKey = {

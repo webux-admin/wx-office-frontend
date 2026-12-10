@@ -82,7 +82,7 @@ export function AccountDialog({
   })
 
   // The sentence about a system account comes from the endpoint, so that no second copy of the
-  // twenty-four wordings lives here. Only fetched where this account carries a key.
+  // twenty-six wordings lives here. Only fetched where this account carries a key.
   const systemKeys = useQuery({
     queryKey: systemKeysKey(tenantId),
     queryFn: () => fetchSystemKeys(tenantId),

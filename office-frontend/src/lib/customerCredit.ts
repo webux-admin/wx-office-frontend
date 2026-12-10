@@ -1,6 +1,9 @@
 import { api } from './api'
+import { formatDate } from './format'
 import { listQuery } from './paging'
 import type {
+  CreditNotice,
+  CreditNoticeKind,
   CreditUseReason,
   CustomerCredit,
   CustomerCreditBalance,
@@ -104,6 +107,33 @@ export function creditAgeBand(ageDays: number): string {
     (candidate) => candidate.upToDays !== null && ageDays <= candidate.upToDays,
   )
   return (band ?? CREDIT_AGE_BANDS[CREDIT_AGE_BANDS.length - 1]!).label
+}
+
+/** What each kind of notice is called on screen. */
+export const CREDIT_NOTICE_KINDS: Record<CreditNoticeKind, string> = {
+  NOTICE: 'Kunde informiert',
+  REPAYMENT_DUE: 'Rückzahlung fällig',
+}
+
+/**
+ * The line under «Verjährt frühestens am»: what the date was worked out from.
+ *
+ * <p>A prepayment counts from the day its repayment fell due (OR Art. 127, Art. 130 Abs. 1),
+ * everything else from the day the customer was told (OR Art. 67 Abs. 1). Saying which of the
+ * two is missing tells the user what to record next; the date itself is the server's answer
+ * (backend ADR-0198).
+ *
+ * @param credit the credit in the list
+ */
+export function limitationBasisOf(credit: CustomerCredit): string {
+  if (credit.kind === 'ADVANCE') {
+    return credit.repaymentDueOn === undefined
+      ? 'Fälligkeit nicht erfasst'
+      : `fällig seit ${formatDate(credit.repaymentDueOn)}`
+  }
+  return credit.noticedOn === undefined
+    ? 'Kunde nicht informiert'
+    : `informiert am ${formatDate(credit.noticedOn)}`
 }
 
 /** What the list of customer credits was asked for. */
@@ -295,6 +325,44 @@ export function releaseCredit(
 ): Promise<CustomerCredit> {
   return api.post<CustomerCredit>(
     `/api/tenants/${tenantId}/customer-credits/${receiptId}/releases`,
+    body,
+  )
+}
+
+/** What the notice dialog sends. */
+export type CreditNoticeBody = {
+  kind: CreditNoticeKind
+  /** The day of the notice, or the day the repayment fell due, `yyyy-MM-dd`. */
+  effectiveOn: string
+  /** What proves it; required, the server refuses a notice without. */
+  evidence: string
+}
+
+/**
+ * The notices of one credit, oldest first.
+ *
+ * @param tenantId  the tenant
+ * @param receiptId the receipt the credit stands on
+ */
+export function fetchCreditNotices(tenantId: number, receiptId: number): Promise<CreditNotice[]> {
+  return api.get<CreditNotice[]>(
+    `/api/tenants/${tenantId}/customer-credits/${receiptId}/notices`,
+  )
+}
+
+/**
+ * Records that the customer was told about a credit, or the day a prepayment fell due.
+ *
+ * <p>Append only: a wrong entry is corrected by a newer one. The answer is the credit with its
+ * new «Verjährt frühestens am» (backend ADR-0198).
+ */
+export function recordCreditNotice(
+  tenantId: number,
+  receiptId: number,
+  body: CreditNoticeBody,
+): Promise<CustomerCredit> {
+  return api.post<CustomerCredit>(
+    `/api/tenants/${tenantId}/customer-credits/${receiptId}/notices`,
     body,
   )
 }

@@ -62,6 +62,20 @@ const EXPENSE_ACCOUNT: Account = {
   active: true,
 }
 
+/** Account 8510: where a released customer credit goes, out of period (backend ADR-0198). */
+const RELEASE_ACCOUNT: Account = {
+  id: 85,
+  accountNumber: '8510',
+  name: 'Periodenfremder Ertrag',
+  accountType: 'REVENUE',
+  orPosition: 'ER_AUSSERORDENTLICH',
+  directPostingAllowed: true,
+  active: true,
+}
+
+const RELEASE_QUESTION =
+  'Auf welches Konto buchen Sie ein Kundenguthaben, das Sie nach der Verjährung auflösen?'
+
 const KEYS: SystemKey[] = [
   {
     key: 'DEBITOR_SAMMEL',
@@ -74,6 +88,12 @@ const KEYS: SystemKey[] = [
     question: 'Welches Konto führt Ihren Jahresgewinn in der Erfolgsrechnung?',
     hint: 'Abschlusskonto, auf das der Jahresabschluss die Erfolgsrechnung schliesst.',
     allowedTypes: ['CLOSING'],
+  },
+  {
+    key: 'GUTHABEN_AUFLOESUNG',
+    question: RELEASE_QUESTION,
+    hint: 'Ertragskonto der Auflösung, periodenfremd in Kontenklasse 8 (zum Beispiel 8510); gebraucht, sobald ein Guthaben aufgelöst wird.',
+    allowedTypes: ['REVENUE'],
   },
 ]
 
@@ -93,10 +113,10 @@ function json(body: unknown) {
 
 function accountPage(): Page<Account> {
   return {
-    content: [EXPENSE_ACCOUNT, CLOSING_ACCOUNT],
+    content: [EXPENSE_ACCOUNT, RELEASE_ACCOUNT, CLOSING_ACCOUNT],
     page: 0,
     size: 200,
-    totalElements: 2,
+    totalElements: 3,
     totalPages: 1,
     sort: 'accountNumber,asc',
   }
@@ -121,6 +141,7 @@ beforeEach(() => {
         'account-type': [
           { code: 'CLOSING', name: 'Abschluss' },
           { code: 'EXPENSE', name: 'Aufwand' },
+          { code: 'REVENUE', name: 'Ertrag' },
         ],
       })
     }
@@ -218,6 +239,36 @@ describe('SystemAccountDialog', () => {
     expect(written[0].method).toBe('PUT')
     expect(written[0].url).toContain('/accounting/accounts/system-key/JAHRESERGEBNIS_ER')
     expect(written[0].body).toEqual({ accountId: 9 })
+  })
+
+  /**
+   * The key of a released customer credit takes an income account and nothing else: the release
+   * is out of period, in class 8, and 3600 stays with the kept overpayment (backend ADR-0198).
+   */
+  it('findsAnIncomeAccountForTheReleaseKeyTest', async () => {
+    await render()
+
+    expect(container.textContent).toContain(RELEASE_QUESTION)
+    expect(container.textContent).not.toContain('GUTHABEN_AUFLOESUNG')
+
+    await click(RELEASE_QUESTION)
+
+    expect(container.textContent).toContain('8510')
+    expect(container.textContent).toContain('Periodenfremder Ertrag')
+    expect(container.textContent).not.toContain('Raumaufwand')
+    expect(container.textContent).not.toContain('Jahresgewinn oder Jahresverlust')
+  })
+
+  /** The release key moves through the same endpoint as every other key. */
+  it('assignsTheReleaseAccountTest', async () => {
+    await render()
+    await click(RELEASE_QUESTION)
+    await click('8510')
+    await click('Übernehmen')
+
+    expect(written).toHaveLength(1)
+    expect(written[0].url).toContain('/accounting/accounts/system-key/GUTHABEN_AUFLOESUNG')
+    expect(written[0].body).toEqual({ accountId: 85 })
   })
 
   /** Reading which account answers a question is one right, moving a key another. */

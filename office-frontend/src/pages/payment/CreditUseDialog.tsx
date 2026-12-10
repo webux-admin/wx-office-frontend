@@ -6,7 +6,7 @@ import { ErrorNotice } from '../../components/Notice'
 import { SelectField } from '../../components/SelectField'
 import { TextField } from '../../components/TextField'
 import { fieldErrorsOf, isToldByFields } from '../../lib/fieldErrors'
-import { formatAmount, toIsoDate } from '../../lib/format'
+import { formatAmount, formatDate, toIsoDate } from '../../lib/format'
 import {
   CREDIT_USE_REASONS,
   CREDIT_USE_REASON_HINTS,
@@ -24,6 +24,8 @@ import {
   MAX_NOTE_LENGTH,
   creditUseComplaint,
   proposedUse,
+  releaseNoteReason,
+  releaseTaxSentence,
   toCreditUsePayload,
   type CreditUseForm,
 } from './creditForm'
@@ -43,6 +45,13 @@ import {
  * changeover day on, in the currency of the books, the refund books and needs its account — a
  * refund without one would leave 2030 holding money that is gone (backend ADR-0194). A release
  * needs neither: it books the advances against income all by itself (backend ADR-0128).
+ *
+ * <p><b>A release up to and including «Verjährt frühestens am» needs a note</b>, for both
+ * reasons: on the last day of the period the customer can still claim the money. It books on
+ * its own account, `GUTHABEN_AUFLOESUNG`, with the tax of where the money came from — none on a
+ * prepayment, the rates of the invoices on the rest of a receipt that settled them, and none on
+ * a receipt that settled nothing, which the dialog names as an open question under MWSTG
+ * Art. 69 (backend ADR-0198).
  *
  * @param credit  the credit being used up, for the ceiling and the pre-fill
  * @param mode    whether this pays out or releases
@@ -97,7 +106,13 @@ export function CreditUseDialog({
   const accountRequired =
     isRefund &&
     refundAccountRequired(form.bookingDate, credit.currency, kept.books, advancesAssigned)
-  const complaint = creditUseComplaint(form, credit.remaining, today, accountRequired)
+  const noteReason = isRefund
+    ? null
+    : releaseNoteReason(credit.earliestLimitationDate, form.bookingDate)
+  const complaint = creditUseComplaint(form, credit.remaining, today, accountRequired, noteReason)
+  // Shown fields that carry their own message: the money account on a refund that books, the
+  // note on a release refused before its day of limitation.
+  const fieldsShown = isRefund && kept.shown ? ['ledgerAccount', 'note'] : ['note']
 
   return (
     <Dialog
@@ -185,16 +200,25 @@ export function CreditUseDialog({
           value={form.note}
           onChange={(event) => setForm({ ...form, note: event.target.value })}
           maxLength={MAX_NOTE_LENGTH}
-          tooltip="Steht neben dem Grund, nie statt seiner."
+          required={noteReason !== null}
+          error={fieldErrorsOf(save.error).note}
+          tooltip={
+            noteReason !== null
+              ? 'Pflicht bis und mit dem Tag, an dem das Guthaben frühestens verjährt: warum der Kunde das Geld nicht mehr fordern kann. Steht neben dem Grund, nie statt seiner.'
+              : 'Steht neben dem Grund, nie statt seiner.'
+          }
         />
 
         {!isRefund && (
           <p className="text-small text-text-secondary">
             Eine Auflösung ist eine Entscheidung des Mandanten, keine der Software: die
             Verjährung ist eine Einrede, die ein Richter nicht von Amtes wegen berücksichtigt
-            (OR Art. 142). Gebucht wird 2030 gegen «Übrige Erlöse» — ohne Steuercode, weil das
-            Entgelt beim Mandanten bleibt. Ob das die richtige MWST-Folge ist, ist offen und
-            liegt beim Treuhänder.
+            (OR Art. 142).{' '}
+            {credit.earliestLimitationDate !== undefined &&
+              `Verjährt frühestens am ${formatDate(credit.earliestLimitationDate)}. `}
+            Gebucht wird 2030 gegen das Konto der Auflösung, ein Ertragskonto der Klasse 8, etwa
+            8510 «Periodenfremder Ertrag».{' '}
+            {releaseTaxSentence(credit)}
           </p>
         )}
 
@@ -203,10 +227,9 @@ export function CreditUseDialog({
             {complaint}
           </p>
         )}
-        {save.error !== null &&
-          !isToldByFields(save.error, isRefund && kept.shown ? ['ledgerAccount'] : []) && (
-            <ErrorNotice error={save.error} />
-          )}
+        {save.error !== null && !isToldByFields(save.error, fieldsShown) && (
+          <ErrorNotice error={save.error} />
+        )}
       </div>
     </Dialog>
   )

@@ -29,6 +29,10 @@ const TURNED_ROUND = 'Der letzte Tag liegt vor dem ersten'
  * The register «Vereinnahmte Entgelte»: what payments collected per period and rate, and what
  * customers owed per rate on one day (backend ADR-0195).
  *
+ * <p>A released customer credit has its own column beside the kept overpayment: the rest of a
+ * receipt that settled invoices is taxed at their rates on the day of the release, and a
+ * released prepayment is not in it (backend ADR-0198).
+ *
  * <p>Shown for every tenant, whatever its accounting basis: one that changes it finds the figures
  * in place (MWSTV Art. 106). The amounts stay in the currency of the invoices; converting them
  * for the declaration is not done here.
@@ -103,6 +107,12 @@ export function VatCollectedConsideration({
       render: (row) => formatAmount(row.keptGross),
     },
     {
+      key: 'released',
+      header: 'Aufgelöst',
+      align: 'right',
+      render: (row) => formatAmount(row.releasedGross),
+    },
+    {
       key: 'total',
       header: 'Total inkl. MWST',
       align: 'right',
@@ -150,7 +160,7 @@ export function VatCollectedConsideration({
     <>
       <Panel
         title="Vereinnahmte Entgelte je Satz"
-        description="Was Zahlungen je Satz vereinnahmt haben, nach Valuta, und was behaltene Überzahlungen dazubrachten — in der Währung der Rechnungen, nicht umgerechnet."
+        description="Was Zahlungen je Satz vereinnahmt haben, nach Valuta, und was behaltene Überzahlungen und aufgelöste Guthaben aus Rechnungszahlungen dazubrachten — in der Währung der Rechnungen, nicht umgerechnet."
         padded={false}
       >
         <div className="flex flex-wrap items-start gap-4 border-b border-line-subtle p-5">

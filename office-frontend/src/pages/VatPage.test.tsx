@@ -70,8 +70,31 @@ const COLLECTED: CollectedConsideration = {
       keptGross: 0.5,
       keptNet: 0.46,
       keptVat: 0.04,
+      releasedGross: 0,
+      releasedNet: 0,
+      releasedVat: 0,
       totalGross: 541,
       totalVat: 40.54,
+    },
+    {
+      // The rest of an overpayment released in the fourth quarter: an increase at the rate of
+      // the invoice it came from (backend ADR-0198).
+      periodStart: '2026-10-01',
+      periodEnd: '2026-12-31',
+      currencyCode: 'CHF',
+      vatCategory: 'STANDARD',
+      vatRate: 8.1,
+      collectedGross: 0,
+      collectedNet: 0,
+      collectedVat: 0,
+      keptGross: 0,
+      keptNet: 0,
+      keptVat: 0,
+      releasedGross: 50,
+      releasedNet: 46.25,
+      releasedVat: 3.75,
+      totalGross: 50,
+      totalVat: 3.75,
     },
   ],
 }
@@ -323,6 +346,16 @@ describe('VatPage', () => {
     expect(container.textContent).toContain('40.54')
     expect(container.textContent).toContain('256.50')
     expect(container.textContent).not.toContain('Satzänderungen')
+  })
+
+  it('vatPageListsAReleasedCreditTest', async () => {
+    await render([...RATES_ONLY, 'INVOICE_READ'])
+
+    await openCollected()
+
+    expect(container.textContent).toContain('Aufgelöst')
+    expect(container.textContent).toContain('01.10.2026 – 31.12.2026')
+    expect(container.textContent).toContain('3.75')
   })
 
   it('vatPageAsksForAnotherPeriodTest', async () => {

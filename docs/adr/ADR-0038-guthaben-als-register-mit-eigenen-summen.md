@@ -5,7 +5,9 @@
 - **Verhältnis:** wendet [ADR-0031](ADR-0031-ordner-ist-registerleiste.md) an und erweitert den
   Ordner aus [ADR-0037](ADR-0037-zahlungen-als-eigener-menuepunkt.md) um sein zweites Register.
   [ADR-0030](ADR-0030-mehrfachauswahl-in-der-tabelle.md) bleibt gültig: die Liste der offenen
-  Posten bekommt **keine** Summenzeile. Setzt Backend-ADR-0104 um.
+  Posten bekommt **keine** Summenzeile. Setzt Backend-ADR-0104 um. Ergänzt durch
+  [ADR-0109](ADR-0109-verjaehrung-und-mitteilung-beim-kundenguthaben.md) (Verjährung,
+  Mitteilungen und Pflichtbemerkung).
 
 ## Kontext
 

@@ -21,14 +21,22 @@ import {
   customerCreditsKey,
   fetchCustomerCreditBalances,
   fetchCustomerCredits,
+  limitationBasisOf,
 } from '../lib/customerCredit'
 import { openItemsKey } from '../lib/openItem'
 import { receivableKey, salesDocumentListKey, salesDocumentFor } from '../lib/salesDocument'
-import type { CustomerCredit, CustomerCreditBalance, Partner, ReceiptKind } from '../lib/types'
+import type {
+  CreditNoticeKind,
+  CustomerCredit,
+  CustomerCreditBalance,
+  Partner,
+  ReceiptKind,
+} from '../lib/types'
 import { PartnerQuickSearch } from './document/PartnerQuickSearch'
 import { partnerCustomerSource } from './document/partnerSearch'
 import { AdvanceDialog } from './payment/AdvanceDialog'
 import { ApplyCreditDialog } from './payment/ApplyCreditDialog'
+import { CreditNoticeDialog } from './payment/CreditNoticeDialog'
 import { CreditUseDialog } from './payment/CreditUseDialog'
 
 /**
@@ -41,8 +49,13 @@ import { CreditUseDialog } from './payment/CreditUseDialog'
  * the invoices in it, and no way to see why (backend ADR-0104).
  *
  * <p>Two views: the <b>balance</b>, one row per customer <b>and</b> currency, which is the
- * figure that goes on account 2030; and the <b>receipts</b>, each with what is left of it and
- * how old it is.
+ * figure that goes on account 2030; and the <b>receipts</b>, each with what is left of it, how
+ * old it is and the earliest day it can be time-barred.
+ *
+ * <p><b>«Verjährt frühestens am» is a date and nothing more.</b> The server works it out from
+ * the notices recorded here — «Mitteilung erfassen» on every credit, «Fälligkeit nennen» on a
+ * prepayment — and stores it nowhere. Nothing expires and nothing is released by itself:
+ * limitation is a defence the tenant raises or not (OR Art. 142, backend ADR-0198).
  */
 export function CustomerCreditPage() {
   return (
@@ -68,6 +81,8 @@ function CustomerCredits({ tenantId }: { tenantId: number }) {
   const [recording, setRecording] = useState(false)
   const [applying, setApplying] = useState<CustomerCredit | null>(null)
   const [using, setUsing] = useState<{ credit: CustomerCredit; mode: 'refund' | 'release' }
+    | null>(null)
+  const [noting, setNoting] = useState<{ credit: CustomerCredit; kind: CreditNoticeKind }
     | null>(null)
 
   const creditQuery = customerCreditQuery({
@@ -192,6 +207,21 @@ function CustomerCredits({ tenantId }: { tenantId: number }) {
         </span>
       ),
     },
+    {
+      key: 'limitation',
+      header: 'Verjährt frühestens am',
+      hideBelow: 'sm',
+      render: (row) => (
+        <span className="grid">
+          <span className="tabular-nums">
+            {row.earliestLimitationDate === undefined
+              ? 'nicht bestimmt'
+              : formatDate(row.earliestLimitationDate)}
+          </span>
+          <span className="text-small text-text-tertiary">{limitationBasisOf(row)}</span>
+        </span>
+      ),
+    },
   ]
 
   if (mayRecord || mayRefund) {
@@ -199,13 +229,28 @@ function CustomerCredits({ tenantId }: { tenantId: number }) {
       key: 'actions',
       header: '',
       align: 'right',
-      width: 'w-[16.25rem]',
+      width: 'w-[22rem]',
       render: (row) =>
         row.remaining > 0 ? (
-          <span className="flex justify-end gap-1">
+          <span className="flex flex-wrap justify-end gap-1">
             {mayRecord && row.partnerId !== undefined && (
               <Button variant="ghost" onClick={() => setApplying(row)}>
                 Verrechnen
+              </Button>
+            )}
+            {/* A notice adds a fact and disposes of nothing, so it hangs on the right that
+                records the money. The due date is a prepayment's alone (backend ADR-0198). */}
+            {mayRecord && (
+              <Button variant="ghost" onClick={() => setNoting({ credit: row, kind: 'NOTICE' })}>
+                Mitteilung erfassen
+              </Button>
+            )}
+            {mayRecord && row.kind === 'ADVANCE' && (
+              <Button
+                variant="ghost"
+                onClick={() => setNoting({ credit: row, kind: 'REPAYMENT_DUE' })}
+              >
+                Fälligkeit nennen
               </Button>
             )}
             {mayRefund && (
@@ -330,12 +375,14 @@ function CustomerCredits({ tenantId }: { tenantId: number }) {
         <p className="text-body text-text-secondary">
           Ein Guthaben verfällt nicht von selbst. Die Verjährung ist eine Einrede, die ein
           Richter nicht von Amtes wegen berücksichtigt (OR Art. 142) — diese Liste macht das
-          Alter sichtbar, aufgelöst wird von Hand.
+          Alter und den frühesten Verjährungstag sichtbar, aufgelöst wird von Hand. Bis und mit
+          diesem Tag braucht eine Auflösung eine Bemerkung.
         </p>
 
         {!mayRecord && (
           <p className="text-body text-text-secondary">
-            Zum Erfassen und Verrechnen fehlt das Recht «Vorauszahlung erfassen».
+            Zum Erfassen, Verrechnen und für Mitteilungen fehlt das Recht «Vorauszahlung
+            erfassen».
           </p>
         )}
         {!mayRefund && (
@@ -372,6 +419,17 @@ function CustomerCredits({ tenantId }: { tenantId: number }) {
           credit={using.credit}
           mode={using.mode}
           onClose={() => setUsing(null)}
+          onSaved={refresh}
+        />
+      )}
+
+      {noting !== null && (
+        <CreditNoticeDialog
+          open
+          tenantId={tenantId}
+          credit={noting.credit}
+          kind={noting.kind}
+          onClose={() => setNoting(null)}
           onSaved={refresh}
         />
       )}

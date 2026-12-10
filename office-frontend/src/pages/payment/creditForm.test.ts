@@ -1,17 +1,26 @@
 import { describe, expect, it } from 'vitest'
+import type { CustomerCredit } from '../../lib/types'
 import { NOT_AN_ACCOUNT_NUMBER } from './moneyAccount'
 import {
   ADVANCE_WITHOUT_ACCOUNT,
+  MAX_EVIDENCE_LENGTH,
   MAX_NOTE_LENGTH,
   REFUND_WITHOUT_ACCOUNT,
+  RELEASE_WITHOUT_INVOICE,
   advanceComplaint,
+  creditNoticeComplaint,
   creditUseComplaint,
   emptyAdvance,
+  emptyNotice,
   proposedApplication,
   proposedUse,
+  releaseNoteReason,
+  releaseTaxSentence,
   toAdvancePayload,
+  toCreditNoticePayload,
   toCreditUsePayload,
   type AdvanceForm,
+  type CreditNoticeForm,
   type CreditUseForm,
 } from './creditForm'
 
@@ -30,6 +39,28 @@ function advance(over: Partial<AdvanceForm> = {}): AdvanceForm {
 
 function use(over: Partial<CreditUseForm> = {}): CreditUseForm {
   return { ...proposedUse('REFUND_ON_REQUEST', 500, TODAY), ...over }
+}
+
+function notice(over: Partial<CreditNoticeForm> = {}): CreditNoticeForm {
+  return { ...emptyNotice('NOTICE', TODAY), evidence: 'Brief vom 17.04.2026', ...over }
+}
+
+/** An overpayment of 50.00, received on 15.03.2026, nothing done with it yet. */
+function credit(over: Partial<CustomerCredit> = {}): CustomerCredit {
+  return {
+    receiptId: 31,
+    kind: 'PAYMENT',
+    amount: 1131,
+    applied: 1081,
+    used: 0,
+    remaining: 50,
+    currency: 'CHF',
+    valueDate: '2026-03-15',
+    ageDays: 33,
+    earliestLimitationDate: '2036-03-15',
+    uses: [],
+    ...over,
+  }
 }
 
 // --- advanceComplaint ------------------------------------------------------
@@ -145,6 +176,140 @@ describe('creditUseComplaint', () => {
     expect(
       creditUseComplaint(use({ reason: 'RELEASE_UNCLAIMED', ledgerAccount: 'Bank' }), 500, TODAY),
     ).toBeNull()
+  })
+
+  /** Before its day of limitation, a release without a note is held back with the reason. */
+  it('creditUseComplaintWithoutTheRequiredNoteTest', () => {
+    const release = use({ reason: 'RELEASE_TIME_BARRED' })
+
+    expect(creditUseComplaint(release, 500, TODAY, false, 'Bemerkung fehlt')).toBe(
+      'Bemerkung fehlt',
+    )
+    expect(creditUseComplaint({ ...release, note: '   ' }, 500, TODAY, false, 'Bemerkung fehlt'))
+      .toBe('Bemerkung fehlt')
+    expect(
+      creditUseComplaint({ ...release, note: 'Kunde verzichtet' }, 500, TODAY, false,
+        'Bemerkung fehlt'),
+    ).toBeNull()
+    expect(creditUseComplaint(release, 500, TODAY, false, null)).toBeNull()
+  })
+})
+
+// --- releaseNoteReason -----------------------------------------------------
+
+/**
+ * <b>Up to and including the day, a note; the day after, none</b> — on the last day of the
+ * period the customer can still claim the money (OR Art. 132 Abs. 1, backend ADR-0198).
+ */
+describe('releaseNoteReason', () => {
+  it('releaseNoteReasonTest', () => {
+    expect(releaseNoteReason('2029-06-01', '2026-04-17')).toContain('01.06.2029')
+  })
+
+  it('releaseNoteReasonOnTheLastDayTest', () => {
+    expect(releaseNoteReason('2026-04-17', '2026-04-17')).toContain('Bis und mit 17.04.2026')
+  })
+
+  it('releaseNoteReasonOnTheDayAfterTest', () => {
+    expect(releaseNoteReason('2026-04-16', '2026-04-17')).toBeNull()
+  })
+
+  /** A prepayment without a due date has no day at all, so every release needs a note. */
+  it('releaseNoteReasonWithoutADayTest', () => {
+    expect(releaseNoteReason(undefined, '2026-04-17')).toContain('keine Fälligkeit')
+  })
+
+  /** A booking date not yet typed out frees nobody from the note. */
+  it('releaseNoteReasonWithoutABookingDateTest', () => {
+    expect(releaseNoteReason('2026-04-16', '')).not.toBeNull()
+  })
+})
+
+// --- releaseTaxSentence ----------------------------------------------------
+
+/** The tax of a release follows where the money came from (backend ADR-0198). */
+describe('releaseTaxSentence', () => {
+  it('releaseTaxSentenceTest', () => {
+    expect(releaseTaxSentence(credit())).toContain('zu ihren Sätzen')
+  })
+
+  it('releaseTaxSentenceOfAPrepaymentTest', () => {
+    expect(releaseTaxSentence(credit({ kind: 'ADVANCE', applied: 400 })))
+      .toContain('Ohne Steuer')
+  })
+
+  /** A receipt that settled nothing adds no tax and names MWSTG Art. 69. */
+  it('releaseTaxSentenceWithoutAnInvoiceTest', () => {
+    expect(releaseTaxSentence(credit({ applied: 0 }))).toBe(RELEASE_WITHOUT_INVOICE)
+    expect(releaseTaxSentence(credit({ kind: 'UNALLOCATED', applied: 0 })))
+      .toContain('MWSTG Art. 69')
+  })
+})
+
+// --- the notice ------------------------------------------------------------
+
+describe('emptyNotice', () => {
+  it('emptyNoticeTest', () => {
+    expect(emptyNotice('REPAYMENT_DUE', TODAY)).toEqual({
+      kind: 'REPAYMENT_DUE',
+      effectiveOn: TODAY,
+      evidence: '',
+    })
+  })
+})
+
+describe('creditNoticeComplaint', () => {
+  it('creditNoticeComplaintTest', () => {
+    expect(creditNoticeComplaint(notice(), '2026-03-15', TODAY)).toBeNull()
+  })
+
+  /** A notice on the very day the money arrived is the earliest there can be. */
+  it('creditNoticeComplaintOnTheValueDateTest', () => {
+    expect(creditNoticeComplaint(notice({ effectiveOn: '2026-03-15' }), '2026-03-15', TODAY))
+      .toBeNull()
+  })
+
+  it('creditNoticeComplaintBeforeTheMoneyArrivedTest', () => {
+    expect(creditNoticeComplaint(notice({ effectiveOn: '2026-03-14' }), '2026-03-15', TODAY))
+      .toContain('15.03.2026')
+  })
+
+  it('creditNoticeComplaintWithoutADayTest', () => {
+    expect(creditNoticeComplaint(notice({ effectiveOn: '' }), '2026-03-15', TODAY))
+      .toContain('Datum fehlt')
+  })
+
+  /** A notice has happened or it has not; a due date may lie ahead when a contract names it. */
+  it('creditNoticeComplaintInTheFutureTest', () => {
+    expect(creditNoticeComplaint(notice({ effectiveOn: '2026-04-18' }), '2026-03-15', TODAY))
+      .toContain('Zukunft')
+    expect(
+      creditNoticeComplaint(
+        notice({ kind: 'REPAYMENT_DUE', effectiveOn: '2026-12-31' }), '2026-03-15', TODAY),
+    ).toBeNull()
+  })
+
+  /** A notice nobody can prove starts no period. */
+  it('creditNoticeComplaintWithoutEvidenceTest', () => {
+    expect(creditNoticeComplaint(notice({ evidence: '  ' }), '2026-03-15', TODAY))
+      .toContain('Nachweis fehlt')
+  })
+
+  it('creditNoticeComplaintWithTooLongEvidenceTest', () => {
+    expect(
+      creditNoticeComplaint(
+        notice({ evidence: 'N'.repeat(MAX_EVIDENCE_LENGTH + 1) }), '2026-03-15', TODAY),
+    ).toContain(String(MAX_EVIDENCE_LENGTH))
+  })
+})
+
+describe('toCreditNoticePayload', () => {
+  it('toCreditNoticePayloadTest', () => {
+    expect(toCreditNoticePayload(notice({ evidence: '  Mail vom 17.04.2026 ' }))).toEqual({
+      kind: 'NOTICE',
+      effectiveOn: TODAY,
+      evidence: 'Mail vom 17.04.2026',
+    })
   })
 })
 

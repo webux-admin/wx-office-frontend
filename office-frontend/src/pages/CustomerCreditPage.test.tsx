@@ -5,8 +5,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthState } from '../auth/authContext'
-import type { CustomerCredit, CustomerCreditBalance, SystemKey } from '../lib/types'
-import { REFUND_WITHOUT_ACCOUNT } from './payment/creditForm'
+import type {
+  CreditNotice,
+  CustomerCredit,
+  CustomerCreditBalance,
+  SystemKey,
+} from '../lib/types'
+import { REFUND_WITHOUT_ACCOUNT, RELEASE_WITHOUT_INVOICE } from './payment/creditForm'
 import { CustomerCreditPage } from './CustomerCreditPage'
 
 // React refuses to run act() without this flag; jsdom has no bundler that would set it.
@@ -87,6 +92,10 @@ let credits: CustomerCredit[]
 let tenantState: unknown
 /** What the system keys answer; only the refund dialog asks them. */
 let systemKeys: SystemKey[]
+/** What the notices of a credit answer; only the notice dialog asks them. */
+let notices: CreditNotice[]
+/** Every write the page sent: address, method and body per request. */
+let written: { url: string; method: string; body: unknown }[]
 
 function json(body: unknown) {
   return Promise.resolve(
@@ -99,14 +108,24 @@ function json(body: unknown) {
 
 function stubFetch() {
   asked = []
-  vi.stubGlobal('fetch', (url: string) => {
+  written = []
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
     asked.push(url)
+    const method = init?.method ?? 'GET'
+    if (method !== 'GET') {
+      written.push({
+        url,
+        method,
+        body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
+      })
+    }
     // Books kept since 2020 in francs, so a refund today falls in them.
     if (url.includes('/accounting/settings')) {
       return json({ ledgerCurrency: 'CHF', postingStartsOn: '2020-01-01' })
     }
     if (url.includes('/accounts/system-keys')) return json(systemKeys)
     if (url.includes('/customer-credits/balances')) return json(balances)
+    if (url.includes('/notices')) return json(method === 'GET' ? notices : credits[0])
     if (url.includes('/customer-credits')) return json(credits)
     if (url === `/api/tenants/${TENANT}`) return json(tenantState)
     return json([])
@@ -117,6 +136,7 @@ beforeEach(() => {
   balances = [balance()]
   credits = [credit()]
   systemKeys = [advancesKey(true)]
+  notices = []
   tenantState = { id: TENANT, code: 'WX', name: 'Webux', vat: { vatLiable: true } }
   stubFetch()
   container = document.createElement('div')
@@ -413,5 +433,215 @@ describe('CustomerCreditPage', () => {
 
     expect(asked).not.toContain(`/api/tenants/${TENANT}`)
     expect(text()).not.toContain('der reguläre Weg')
+  })
+
+  // --- the limitation and its notices (#166, frontend ADR-0109) ---------------------------
+
+  /** Switches to the receipts. */
+  async function openCredits() {
+    await act(async () => {
+      button('Eingänge')?.click()
+    })
+    await settle()
+  }
+
+  /** Opens the release dialog of the first credit. */
+  async function openRelease() {
+    await openCredits()
+    await act(async () => {
+      button('Auflösen')?.click()
+    })
+    await settle()
+  }
+
+  /** Clicks a button and lets the page answer. */
+  async function press(target: HTMLButtonElement | undefined) {
+    expect(target).toBeDefined()
+    await act(async () => {
+      target?.click()
+    })
+    await settle()
+  }
+
+  /** The input of the open dialog whose label names this text. */
+  function dialogInput(label: string): HTMLInputElement | HTMLTextAreaElement {
+    const labelElement = [...document.querySelectorAll('[role="dialog"] label')].find((entry) =>
+      entry.textContent?.includes(label),
+    ) as HTMLLabelElement | undefined
+    const input = labelElement ? document.getElementById(labelElement.htmlFor) : null
+    expect(input).not.toBeNull()
+    return input as HTMLInputElement | HTMLTextAreaElement
+  }
+
+  /** Types into an input or a text area the way React notices. */
+  function typeInto(element: HTMLInputElement | HTMLTextAreaElement, value: string) {
+    const prototype =
+      element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
+    act(() => {
+      Object.getOwnPropertyDescriptor(prototype, 'value')?.set?.call(element, value)
+      element.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  }
+
+  /** «Verjährt frühestens am» stands beside the age, with what it was worked out from. */
+  it('customerCreditPageShowsTheLimitationDateTest', async () => {
+    credits = [
+      credit({
+        kind: 'PAYMENT',
+        noticedOn: '2026-06-01',
+        earliestLimitationDate: '2029-06-01',
+      }),
+    ]
+
+    await render()
+    await openCredits()
+
+    expect(text()).toContain('Verjährt frühestens am')
+    expect(text()).toContain('01.06.2029')
+    expect(text()).toContain('informiert am 01.06.2026')
+  })
+
+  /** A prepayment without a due date has no day yet: its ten years have not begun. */
+  it('customerCreditPageShowsNoLimitationWithoutADueDateTest', async () => {
+    await render()
+    await openCredits()
+
+    expect(text()).toContain('nicht bestimmt')
+    expect(text()).toContain('Fälligkeit nicht erfasst')
+  })
+
+  /** The due date belongs to a prepayment alone; a notice to every credit. */
+  it('customerCreditPageOffersTheDueDateOnlyOnAPrepaymentTest', async () => {
+    credits = [credit({ kind: 'OVERPAYMENT' })]
+
+    await render()
+    await openCredits()
+
+    expect(button('Mitteilung erfassen')).toBeDefined()
+    expect(button('Fälligkeit nennen')).toBeUndefined()
+  })
+
+  it('customerCreditPageOffersTheDueDateOnAPrepaymentTest', async () => {
+    await render()
+    await openCredits()
+
+    expect(button('Mitteilung erfassen')).toBeDefined()
+    expect(button('Fälligkeit nennen')).toBeDefined()
+  })
+
+  /** A notice adds a fact and disposes of nothing: it hangs on the right that records money. */
+  it('customerCreditPageOffersNoNoticeWithoutTheRecordRightTest', async () => {
+    await render(session(['INVOICE_READ', 'CUSTOMER_CREDIT_REFUND']))
+    await openCredits()
+
+    expect(button('Mitteilung erfassen')).toBeUndefined()
+    expect(button('Fälligkeit nennen')).toBeUndefined()
+  })
+
+  /**
+   * <b>A notice needs evidence</b>, and what was recorded before stands under the form, so
+   * nobody records the same letter twice.
+   */
+  it('customerCreditPageRecordsANoticeTest', async () => {
+    notices = [
+      {
+        id: 1,
+        receiptId: 31,
+        kind: 'REPAYMENT_DUE',
+        effectiveOn: '2026-02-01',
+        evidence: 'Vertrag Ziff. 4',
+        recordedAt: '2026-02-01T08:00:00Z',
+        recordedBy: 'muster',
+      },
+    ]
+    await render()
+    await openCredits()
+    await press(button('Mitteilung erfassen'))
+
+    expect(text()).toContain('Vertrag Ziff. 4')
+    expect(text()).toContain('Nachweis fehlt')
+    expect(dialogButton('Speichern')?.disabled).toBe(true)
+
+    typeInto(dialogInput('Nachweis'), 'Brief vom 01.06.2026')
+    await settle()
+    await press(dialogButton('Speichern'))
+
+    expect(written).toHaveLength(1)
+    expect(written[0]!.method).toBe('POST')
+    expect(written[0]!.url).toBe(`/api/tenants/${TENANT}/customer-credits/31/notices`)
+    expect(written[0]!.body).toMatchObject({ kind: 'NOTICE', evidence: 'Brief vom 01.06.2026' })
+  })
+
+  it('customerCreditPageNamesTheDueDateTest', async () => {
+    await render()
+    await openCredits()
+    await press(button('Fälligkeit nennen'))
+
+    typeInto(dialogInput('Fällig am'), '2026-12-31')
+    typeInto(dialogInput('Nachweis'), 'Rückforderung vom 30.11.2026')
+    await settle()
+    await press(dialogButton('Speichern'))
+
+    expect(written[0]!.body).toEqual({
+      kind: 'REPAYMENT_DUE',
+      effectiveOn: '2026-12-31',
+      evidence: 'Rückforderung vom 30.11.2026',
+    })
+  })
+
+  /**
+   * <b>Up to and including the day, a release needs a note</b>: on the last day of the period
+   * the customer can still claim the money (backend ADR-0198).
+   */
+  it('customerCreditPageAsksANoteBeforeTheLimitationDayTest', async () => {
+    credits = [
+      credit({ kind: 'PAYMENT', amount: 1300, applied: 1250, remaining: 50,
+        earliestLimitationDate: '2099-12-31' }),
+    ]
+    await render()
+    await openRelease()
+
+    expect(text()).toContain('Bis und mit 31.12.2099')
+    expect(dialogButton('Auflösen')?.disabled).toBe(true)
+
+    typeInto(dialogInput('Bemerkung'), 'Kunde verzichtet schriftlich')
+    await settle()
+
+    expect(dialogButton('Auflösen')?.disabled).toBe(false)
+  })
+
+  it('customerCreditPageReleasesAfterTheLimitationDayWithoutANoteTest', async () => {
+    credits = [
+      credit({ kind: 'PAYMENT', amount: 1300, applied: 1250, remaining: 50,
+        earliestLimitationDate: '2020-01-01' }),
+    ]
+    await render()
+    await openRelease()
+
+    expect(text()).not.toContain('ist dieses Guthaben nicht verjährt')
+    expect(text()).toContain('zu ihren Sätzen')
+    expect(dialogButton('Auflösen')?.disabled).toBe(false)
+  })
+
+  /** A prepayment without a due date has no day, so its release always needs a note. */
+  it('customerCreditPageAsksANoteOnAPrepaymentWithoutADueDateTest', async () => {
+    await render()
+    await openRelease()
+
+    expect(text()).toContain('keine Fälligkeit')
+    expect(text()).toContain('Ohne Steuer')
+    expect(dialogButton('Auflösen')?.disabled).toBe(true)
+  })
+
+  /** A receipt that settled no invoice: no tax, and the open question under MWSTG Art. 69. */
+  it('customerCreditPageNamesArticle69OnAReceiptWithoutInvoiceTest', async () => {
+    credits = [
+      credit({ kind: 'UNALLOCATED', applied: 0, remaining: 1250,
+        earliestLimitationDate: '2020-01-01' }),
+    ]
+    await render()
+    await openRelease()
+
+    expect(text()).toContain(RELEASE_WITHOUT_INVOICE)
   })
 })

@@ -4,7 +4,8 @@
 - **Datum:** 2026-12-10
 - **Verhältnis:** Setzt die Maske von Issue webux-admin/wx-office#164 um, auf Backend-ADR-0195
   «Vereinnahmte Entgelte je Satz festhalten». Ergänzt die Seite «Mehrwertsteuer»
-  (`VatPage.tsx`).
+  (`VatPage.tsx`). Ergänzt durch
+  [ADR-0109](ADR-0109-verjaehrung-und-mitteilung-beim-kundenguthaben.md) (Spalte «Aufgelöst»).
 
 ## Kontext
 

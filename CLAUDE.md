@@ -67,7 +67,14 @@ Stand der Module (in dieser Reihenfolge gebaut):
   (`settlesDocumentId`) hat keinen Stift, verweist auf ihre Akontorechnung und sagt, dass ihr Preis
   mit, ihr Betrag ohne MWST steht. «Guthaben verrechnen» nennt bei einer Vorauszahlung eines
   steuerpflichtigen Mandanten die Akontorechnung als Regelweg — ohne `TENANT_READ` als bedingten
-  Satz (ADR-0107, Backend ADR-0196). Der **Kommentar** einer freien Position
+  Satz (ADR-0107, Backend ADR-0196). Die Eingänge unter «Guthaben» zeigen neben «Alter»
+  **«Verjährt frühestens am»**, wie der Server es rechnet, mit der Grundlage darunter
+  (`limitationBasisOf`), und bieten mit `CUSTOMER_CREDIT_RECORD` «Mitteilung erfassen» und bei
+  einer Vorauszahlung «Fälligkeit nennen» (`CreditNoticeDialog`, Nachweis Pflicht, das bisher
+  Erfasste darunter). Die Auflösung verlangt bis und mit diesem Tag — und bei einer Vorauszahlung
+  ohne Fälligkeit immer — eine Bemerkung (`releaseNoteReason`) und sagt die Steuer ihrer Herkunft
+  an, bei einem Eingang ohne Rechnung mit MWSTG Art. 69; «Vereinnahmte Entgelte» hat die Spalte
+  «Aufgelöst» (ADR-0109, Backend ADR-0198). Der **Kommentar** einer freien Position
   und die **Kommentarzeile** sind derselbe Editor wie der Text einer Zeit: formatiert statt Zeichen,
   Leiste oben, Enter macht dort eine neue Zeile; die Positionstabelle zeigt beide so, wie sie
   gedruckt werden (`FormattedText`, ADR-0091, Backend ADR-0170). Ein Beleg mit **mehreren
