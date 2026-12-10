@@ -6,10 +6,17 @@ import { DataTable, type Column } from '../components/DataTable'
 import { EmptyState, LoadingBlock, WarningNotice } from '../components/Notice'
 import { PageHeader } from '../components/PageHeader'
 import { Panel } from '../components/Panel'
+import { Tooltip } from '../components/Tooltip'
 import { RequireTenant } from '../layout/RequireTenant'
 import { api } from '../lib/api'
 import { downloadFile } from '../lib/files'
-import { formatAmount, formatByteCount, formatDate, formatDateTime } from '../lib/format'
+import {
+  formatAmount,
+  formatByteCount,
+  formatCount,
+  formatDate,
+  formatDateTime,
+} from '../lib/format'
 import {
   BANKING_RIGHTS,
   BANK_STATEMENT_PATH,
@@ -28,6 +35,13 @@ import {
 } from '../lib/banking'
 import type { BankEntry, BankTransaction } from '../lib/types'
 
+/** What the seal of a file proves, and from when — the hint beside its number. */
+const SEAL_HINT =
+  'Die Prüfsumme dieser Datei steht in der Siegelkette der Buchhaltung, ausserhalb der Datei. '
+  + 'Ab dem Zeitpunkt des Siegels belegt die Prüfung unter Buchhaltung → Archiv → Integrität, '
+  + 'dass die Datei unverändert ist. Bei einer Datei von vor der Einführung des Siegels liegt er '
+  + 'nach dem Einlesen.'
+
 /**
  * One imported statement: what the bank booked, and what was read out of it.
  *
@@ -35,6 +49,10 @@ import type { BankEntry, BankTransaction } from '../lib/types'
  * posting are entries too, and leaving them out would give a statement whose rows do not add
  * up to its balance — with nobody able to say whether the reader lost something or the bank
  * never sent it (backend ADR-0107).
+ *
+ * <p>The figures name the seal of the file: its number in the seal chain and when it was made.
+ * The file is a booking voucher, and the seal is its proof of integrity outside the row that
+ * holds it (backend ADR-0197).
  */
 export function BankStatementDetailPage() {
   const { importId } = useParams()
@@ -231,7 +249,7 @@ function Statement({ tenantId, importId }: { tenantId: number; importId: number 
         )}
 
         <Panel title="Was eingelesen wurde">
-          <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4 lg:grid-cols-7">
+          <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4 lg:grid-cols-8">
             <Figure label="Zustand">
               <Badge tone={file.state === 'FAILED' ? 'danger' : 'success'}>
                 {IMPORT_STATES[file.state]}
@@ -243,6 +261,20 @@ function Statement({ tenantId, importId }: { tenantId: number; importId: number 
             <Figure label="Posten gelesen">{file.transactionCount}</Figure>
             <Figure label="davon neu">{file.storedCount}</Figure>
             <Figure label="davon doppelt">{file.duplicateCount}</Figure>
+            <Figure label="Siegel" hint={SEAL_HINT}>
+              {file.sealChainNumber === null || file.sealChainNumber === undefined ? (
+                '-'
+              ) : (
+                <>
+                  Nr. {formatCount(file.sealChainNumber)}
+                  {file.sealedAt && (
+                    <span className="block text-small font-normal text-text-tertiary">
+                      gesiegelt {formatDateTime(file.sealedAt)}
+                    </span>
+                  )}
+                </>
+              )}
+            </Figure>
           </dl>
           {file.duplicateCount > 0 && (
             <p className="mt-3 text-body text-text-secondary">
@@ -291,10 +323,26 @@ function Statement({ tenantId, importId }: { tenantId: number; importId: number 
   )
 }
 
-function Figure({ label, children }: { label: string; children: React.ReactNode }) {
+/**
+ * One figure of the file, with a hint where the label alone would be misread.
+ *
+ * @param hint what the figure means, shown as a tooltip beside the label
+ */
+function Figure({
+  label,
+  hint,
+  children,
+}: {
+  label: string
+  hint?: string
+  children: React.ReactNode
+}) {
   return (
     <div>
-      <dt className="text-small text-text-tertiary">{label}</dt>
+      <dt className="flex items-center gap-1 text-small text-text-tertiary">
+        {label}
+        {hint !== undefined && <Tooltip text={hint} label={`Hinweis zu ${label}`} />}
+      </dt>
       <dd className="mt-0.5 text-control font-medium">{children}</dd>
     </div>
   )

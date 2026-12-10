@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { AlertTriangle, ShieldCheck } from 'lucide-react'
 import { Button } from '../../components/Button'
 import { CheckboxField } from '../../components/CheckboxField'
@@ -9,6 +9,7 @@ import { EmptyState, ErrorNotice, LoadingBlock } from '../../components/Notice'
 import { PageHeader } from '../../components/PageHeader'
 import { Panel } from '../../components/Panel'
 import { SelectField } from '../../components/SelectField'
+import { Tooltip } from '../../components/Tooltip'
 import { RequireTenant } from '../../layout/RequireTenant'
 import {
   ACCESS_LOG_ACTIONS,
@@ -25,9 +26,26 @@ import {
   integrityKey,
   type AccessLogSortField,
 } from '../../lib/accounting'
+import { BANK_STATEMENT_PATH } from '../../lib/banking'
 import { formatCount, formatDate, formatDateTime } from '../../lib/format'
 import { emptyPage, listQuery, PAGE_SIZE } from '../../lib/paging'
-import type { AccessLogRow, ChainIntegrity } from '../../lib/types'
+import type { AccessLogRow, ChainIntegrity, SealBreak, SealChainReport } from '../../lib/types'
+
+/** What the reader of a broken journal must not do, and whom to tell — the decided wording. */
+const JOURNAL_ADVICE =
+  'Ändern Sie nichts, buchen Sie normal weiter, und melden Sie Journalnummer und Datum Ihrem '
+  + 'Treuhänder und Ihrer Systembetreuung. Die Prüfung sagt, dass Daten ausserhalb dieser '
+  + 'Anwendung verändert wurden — nicht, dass Sie einen Fehler gemacht haben.'
+
+/**
+ * The same advice for a broken seal chain. It asks for the seal number and the bank statement,
+ * because a seal has no journal number, and drops «buchen Sie normal weiter»: uploading the next
+ * statement is not what a seal finding is about (backend ADR-0197).
+ */
+const SEAL_ADVICE =
+  'Ändern Sie nichts, und melden Sie Siegelnummer und Bankauszug Ihrem Treuhänder und Ihrer '
+  + 'Systembetreuung. Die Prüfung sagt, dass Daten ausserhalb dieser Anwendung verändert wurden '
+  + '— nicht, dass Sie einen Fehler gemacht haben.'
 
 /** Seconds with one decimal, de-CH — «0.4», never «0,4». */
 const SECONDS = new Intl.NumberFormat('de-CH', {
@@ -69,6 +87,13 @@ type LogColumn = Column<AccessLogRow> & { sortKey: AccessLogSortField }
  * <p><b>What the screen says in the bad case is what the reader must not do.</b> The sentence is
  * written here and not in the payload: «Ändern Sie nichts» is advice, and advice belongs where
  * the person stands (backend ADR-0126).
+ *
+ * <p><b>The same run proves the bank statement files.</b> Every stored camt file carries a seal
+ * in a chain of its own, and the run holds each file against its seal. A broken seal, a missing
+ * one and a file that differs from its whole seal are three findings, and the screen says them
+ * apart and lists every differing file with a link to it. Where both chains are whole, the heads
+ * of both stand underneath — the two values the tenant records outside, on one printout
+ * (backend ADR-0197, frontend ADR-0108).
  */
 export function AccountingIntegrityPage() {
   return (
@@ -214,7 +239,7 @@ function Integrity({ tenantId }: { tenantId: number }) {
     <>
       <PageHeader
         title="Integrität"
-        subtitle="Ob die verbuchten Buchungen unverändert sind — und wer die Bücher aus dieser Anwendung geholt hat."
+        subtitle="Ob die verbuchten Buchungen und die gesiegelten Bankauszüge unverändert sind — und wer die Bücher aus dieser Anwendung geholt hat."
         back={{ to: ACCOUNTING_ARCHIVE_PATH, label: 'Archiv' }}
       />
 
@@ -342,7 +367,7 @@ function ChainState({
   return (
     <EmptyState
       title="Noch nicht geprüft"
-      description="Im Zugriffsprotokoll steht kein Prüflauf über diese Bücher. Die Prüfung rechnet die Sicherungskette über das Journal nach und ändert nichts."
+      description="Im Zugriffsprotokoll steht kein Prüflauf über diese Bücher. Die Prüfung rechnet die Sicherungskette über das Journal und die Siegel der Bankauszüge nach und ändert nichts."
     >
       <Button variant="secondary" busy={busy} onClick={onCheck}>
         Jetzt prüfen
@@ -351,7 +376,14 @@ function ChainState({
   )
 }
 
-/** What the run just made on this screen found — the fullest answer there is. */
+/**
+ * What the run just made on this screen found — the fullest answer there is.
+ *
+ * <p>The same run walks the seal chain over the bank statement files, so its answer stands
+ * under the journal's. A tenant that keeps no books here can still hold sealed statements: then
+ * the journal says «noch nichts verbucht» and the seals still get their sentence (backend
+ * ADR-0197).
+ */
 function FreshRun({
   found,
   busy,
@@ -361,11 +393,15 @@ function FreshRun({
   busy: boolean
   onCheck: () => void
 }) {
-  if (found.postedEntries === 0) return <NothingPosted />
+  if (found.postedEntries === 0 && found.seals.checkedSeals === 0) return <NothingPosted />
+
+  const whole = found.intact && found.seals.intact
 
   return (
     <>
-      {found.intact ? (
+      {found.postedEntries === 0 ? (
+        <NothingPosted />
+      ) : found.intact ? (
         <Intact
           count={found.postedEntries}
           checkedAt={found.checkedAt}
@@ -374,14 +410,185 @@ function FreshRun({
       ) : (
         <BreakFromRun found={found} />
       )}
-      <CheckButton
-        label={found.intact ? 'Jetzt prüfen' : 'Erneut prüfen'}
-        busy={busy}
-        onCheck={onCheck}
-      />
+      <SealState seals={found.seals} />
+      {whole && <ChainHeads found={found} />}
+      <CheckButton label={whole ? 'Jetzt prüfen' : 'Erneut prüfen'} busy={busy} onCheck={onCheck} />
       <Explainer durationMillis={found.durationMillis} />
       <Reach />
     </>
+  )
+}
+
+/**
+ * The seal chain over the bank statement files, as the run just made found it.
+ *
+ * <p>Nothing at all where no file is sealed: a tenant without bank statements has no seals,
+ * and a sentence about none would only be noise. Otherwise the good sentence, or the three
+ * findings apart — a broken seal, a missing one, a file that no longer matches its seal.
+ */
+function SealState({ seals }: { seals: SealChainReport }) {
+  if (seals.checkedSeals === 0) return null
+  if (seals.intact) {
+    return (
+      <p className="flex items-start gap-2.5 text-control">
+        <ShieldCheck size={17} className="mt-px shrink-0 text-accent-text" aria-hidden />
+        <span>{sealSentence(seals.checkedSeals)}</span>
+      </p>
+    )
+  }
+  return <SealFinding seals={seals} />
+}
+
+/**
+ * The good sentence for the seals, in the number the run walked.
+ *
+ * @param count the seals walked, at least one
+ * @returns the sentence, in the singular where a single file would read wrong in the plural
+ */
+function sealSentence(count: number): string {
+  if (count === 1) return 'Der einzige gesiegelte Bankauszug ist unverändert.'
+  return `Alle ${formatCount(count)} gesiegelten Bankauszüge sind unverändert.`
+}
+
+/**
+ * The bad answer about the seals: what was found first, then every figure underneath it.
+ *
+ * <p><b>Every differing file is listed and linked</b>, not only the first: each of them still
+ * has a whole seal, so each is a finding of its own, and the reader opens the file to pass on
+ * its name. The advice asks for the seal number and the file instead of a journal number — the
+ * one thing the seal chain has no use for.
+ */
+function SealFinding({ seals }: { seals: SealChainReport }) {
+  const first = seals.firstBreak
+  const missing = seals.gaps.reduce((sum, gap) => sum + gap.missingCount, 0)
+  const differing = seals.differingEvidence
+
+  return (
+    <BreakNotice
+      headline={
+        <p className="text-control font-medium">
+          {sealHeadline(first, missing, differing.length)}
+        </p>
+      }
+      advice={SEAL_ADVICE}
+      detail={
+        <>
+          <p className="text-body text-text-secondary">
+            Geprüft: {formatCount(seals.checkedSeals)} Siegel
+            {first
+              && ` · betroffen ab Siegel ${formatCount(first.chainNumber)}`
+                + ` (${formatCount(seals.affectedSeals)})`}
+            {first && (
+              <>
+                {' · '}
+                <Link to={statementPath(first.evidenceId)} className="underline">
+                  Bankauszug des Siegels öffnen
+                </Link>
+              </>
+            )}
+          </p>
+          {seals.gaps.map((gap) => (
+            <p
+              key={`${gap.afterChainNumber}-${gap.beforeChainNumber}`}
+              className="text-body text-text-secondary"
+            >
+              Lücke in der Siegelkette nach Siegel {formatCount(gap.afterChainNumber)} —{' '}
+              {formatCount(gap.missingCount)} {gap.missingCount === 1 ? 'Siegel fehlt' : 'Siegel fehlen'}.
+            </p>
+          ))}
+          {differing.length > 0 && (
+            <ul className="grid gap-1 text-body">
+              {differing.map((file) => (
+                <li key={file.chainNumber}>
+                  <Link to={statementPath(file.evidenceId)} className="underline">
+                    {file.label ?? `Bankauszug ${file.evidenceId}`}
+                  </Link>
+                  <span className="text-text-secondary">
+                    {' '}
+                    (Siegel {formatCount(file.chainNumber)}, eingelesen{' '}
+                    {formatDateTime(file.receivedAt)}):{' '}
+                    {file.difference === 'MISSING'
+                      ? 'die Datei fehlt.'
+                      : 'die gespeicherte Datei weicht von ihrem Siegel ab.'}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      }
+    />
+  )
+}
+
+/**
+ * The one sentence above a seal finding: the break first, then a gap, then the files — the
+ * order in which the findings say the most.
+ */
+function sealHeadline(
+  first: SealBreak | null | undefined,
+  missing: number,
+  differing: number,
+): string {
+  if (first) return `Ab Siegel ${formatCount(first.chainNumber)} stimmt die Siegelkette nicht mehr.`
+  if (missing === 1) return 'In der Siegelkette fehlt ein Siegel.'
+  if (missing > 1) return `In der Siegelkette fehlen ${formatCount(missing)} Siegel.`
+  if (differing === 1) return 'Ein Bankauszug stimmt nicht mehr mit seinem Siegel überein.'
+  return `${formatCount(differing)} Bankauszüge stimmen nicht mehr mit ihrem Siegel überein.`
+}
+
+/** Where a bank statement opens — the id the seal carries is the import's. */
+function statementPath(importId: number): string {
+  return `${BANK_STATEMENT_PATH}/${importId}`
+}
+
+/**
+ * The heads of both chains, for the tenant to record outside — one printout, both values
+ * (backend ADR-0115, ADR-0197).
+ *
+ * <p>Only drawn where both chains are whole: the head of a broken chain is not worth keeping,
+ * it would vouch for what was changed. A chain without a link has no head and no line.
+ */
+function ChainHeads({ found }: { found: ChainIntegrity }) {
+  const heads = [
+    {
+      key: 'journal',
+      label: 'Journal',
+      first: found.firstChainNumber,
+      last: found.lastChainNumber,
+      hash: found.lastChainHash,
+    },
+    {
+      key: 'seals',
+      label: 'Siegel der Bankauszüge',
+      first: found.seals.firstChainNumber,
+      last: found.seals.lastChainNumber,
+      hash: found.seals.lastChainHash,
+    },
+  ].filter((head) => head.hash !== null && head.hash !== undefined)
+
+  if (heads.length === 0) return null
+
+  return (
+    <div className="grid gap-2">
+      <p className="flex items-center gap-1.5 text-body text-text-secondary">
+        Zum Festhalten ausserhalb dieser Anwendung
+        <Tooltip
+          label="Hinweis zum Festhalten der Kettenköpfe"
+          text="Drucken Sie diese Werte aus und geben Sie sie Ihrem Treuhänder, zum Beispiel monatlich — Journal und Siegel auf demselben Blatt. Ein gelöschter letzter Eintrag reisst keine Lücke — nur der Vergleich mit dem festgehaltenen Kopf zeigt ihn."
+        />
+      </p>
+      <dl className="grid gap-2">
+        {heads.map((head) => (
+          <div key={head.key}>
+            <dt className="text-small text-text-tertiary">
+              {head.label}, Nr. {formatCount(head.first)}–{formatCount(head.last)}
+            </dt>
+            <dd className="font-mono text-small break-all">{head.hash}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
   )
 }
 
@@ -500,11 +707,15 @@ function CheckButton({
   )
 }
 
-/** What the button does, and what it cost the last time it was pressed. */
+/**
+ * What the button does, and what it cost the last time it was pressed. Since the seals over the
+ * bank statement files are walked by the same run, the sentence names both (backend ADR-0197).
+ */
 function Explainer({ durationMillis }: { durationMillis: number | null | undefined }) {
   return (
     <p className="text-body text-text-secondary">
-      Die Prüfung rechnet die Sicherungskette über das Journal nach. Sie ändert nichts
+      Die Prüfung rechnet die Sicherungskette über das Journal und die Siegel der Bankauszüge
+      nach. Sie ändert nichts
       {durationMillis === null || durationMillis === undefined
         ? '.'
         : ` und dauerte beim letzten Mal ${SECONDS.format(durationMillis / 1000)} Sekunden.`}
@@ -535,19 +746,24 @@ function Reach() {
  * to do. The danger tokens are the same ones that notice uses, because the weight is the same.
  *
  * @param headline what was found, in one sentence
+ * @param advice what not to do and whom to tell; the journal's wording where none is given
  * @param detail the figures underneath it, gaps among them
  */
-function BreakNotice({ headline, detail }: { headline: ReactNode; detail?: ReactNode }) {
+function BreakNotice({
+  headline,
+  advice = JOURNAL_ADVICE,
+  detail,
+}: {
+  headline: ReactNode
+  advice?: string
+  detail?: ReactNode
+}) {
   return (
     <div className="flex items-start gap-2.5 rounded-[var(--radius-md)] border border-danger/40 bg-danger/8 px-4 py-3">
       <AlertTriangle size={17} className="mt-px shrink-0 text-danger" aria-hidden />
       <div className="grid min-w-0 flex-1 gap-2">
         {headline}
-        <p className="max-w-[80ch] text-body">
-          Ändern Sie nichts, buchen Sie normal weiter, und melden Sie Journalnummer und Datum
-          Ihrem Treuhänder und Ihrer Systembetreuung. Die Prüfung sagt, dass Daten ausserhalb
-          dieser Anwendung verändert wurden — nicht, dass Sie einen Fehler gemacht haben.
-        </p>
+        <p className="max-w-[80ch] text-body">{advice}</p>
         {detail}
       </div>
     </div>

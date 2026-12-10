@@ -262,6 +262,15 @@ Stand der Module (in dieser Reihenfolge gebaut):
   und der Vorschlag einen Klick darunter, und ein getippter Kurs fragt die Vorschau nach 400 ms neu ab
   (`lib/issueRate.ts`). Die Mandantenmaske setzt die **Umrechnungsmethode** neben der Abrechnungsart
   (ADR-0101, Backend ADR-0189). ✅ umgesetzt
+- **Bankauszug und Integrität** — ein eingelesener Auszug (`/bankauszuege/:id`) nennt unter «Was
+  eingelesen wurde» sein **Siegel**: Nummer in der Siegelkette und Zeitpunkt, mit einem Hinweis,
+  dass eine Datei von vorher erst ab diesem Zeitpunkt belegt ist; ohne Siegel «-». Die Prüfung
+  unter *Buchhaltung → Archiv → Integrität prüfen* geht mit demselben Knopf über das Journal **und**
+  die Siegel der Bankauszüge: ein eigener Satz, wo alle heil sind, sonst Bruch, Lücke und **jede**
+  abweichende Datei mit Link auf ihren Auszug und einem eigenen Rat an Treuhänder und
+  Systembetreuung. Die **Köpfe beider Ketten** stehen untereinander zum Festhalten ausserhalb, nur
+  wenn beide heil sind; der Satz der Protokollzeile bleibt der des Backends (ADR-0108, Backend
+  ADR-0197). ✅ umgesetzt
 
 ## Tech-Stack (nicht ohne Rückfrage ändern)
 

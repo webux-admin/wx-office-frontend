@@ -6,7 +6,7 @@ import { MemoryRouter, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthState } from '../../auth/authContext'
 import { ACCOUNTING_RIGHTS } from '../../lib/accounting'
-import type { AccessLogRow, ChainIntegrity, Page } from '../../lib/types'
+import type { AccessLogRow, ChainIntegrity, Page, SealChainReport } from '../../lib/types'
 import { AccountingIntegrityPage } from './AccountingIntegrityPage'
 
 // React refuses to run act() without this flag; jsdom has no bundler that would set it.
@@ -53,6 +53,29 @@ function intact(over: Partial<ChainIntegrity> = {}): ChainIntegrity {
     affectedEntries: 0,
     gaps: [],
     durationMillis: 412,
+    // A tenant without bank statements: no seal, no numbers, no head.
+    seals: seals({
+      checkedSeals: 0,
+      firstChainNumber: null,
+      lastChainNumber: null,
+      lastChainHash: null,
+    }),
+    ...over,
+  }
+}
+
+/** Twelve sealed bank statement files, all whole — the seal half of an everyday run. */
+function seals(over: Partial<SealChainReport> = {}): SealChainReport {
+  return {
+    checkedSeals: 12,
+    firstChainNumber: 1,
+    lastChainNumber: 12,
+    lastChainHash: 'b'.repeat(64),
+    intact: true,
+    firstBreak: null,
+    affectedSeals: 0,
+    gaps: [],
+    differingEvidence: [],
     ...over,
   }
 }
@@ -268,9 +291,11 @@ describe('AccountingIntegrityPage', () => {
     expect(container.textContent).toContain('Zuletzt geprüft am 02.09.2026')
     expect(container.textContent).toContain('durch m.keller.')
     expect(button('Jetzt prüfen')).toBeDefined()
+    // Since #167 the same run walks the seals over the bank statement files, and the sentence
+    // says so (backend ADR-0197).
     expect(container.textContent).toContain(
-      'Die Prüfung rechnet die Sicherungskette über das Journal nach. Sie ändert nichts und '
-      + 'dauerte beim letzten Mal 0.4 Sekunden.',
+      'Die Prüfung rechnet die Sicherungskette über das Journal und die Siegel der Bankauszüge '
+      + 'nach. Sie ändert nichts und dauerte beim letzten Mal 0.4 Sekunden.',
     )
   })
 
@@ -593,5 +618,180 @@ describe('AccountingIntegrityPage', () => {
     expect(container.textContent).not.toContain(
       'Alle 1’842 verbuchten Buchungen sind unverändert.',
     )
+  })
+
+  /**
+   * <b>The same run proves the bank statement files.</b> Where every seal is whole, the seals
+   * get their own sentence, and the heads of both chains stand underneath — the two values the
+   * tenant records outside, on one printout (backend ADR-0115, ADR-0197).
+   */
+  it('integrityShowsTheSealedStatementsTest', async () => {
+    await paint({ report: intact({ lastChainHash: 'a'.repeat(64), seals: seals() }) })
+    await press('Jetzt prüfen')
+
+    expect(container.textContent).toContain('Alle 1’842 verbuchten Buchungen sind unverändert.')
+    expect(container.textContent).toContain('Alle 12 gesiegelten Bankauszüge sind unverändert.')
+    expect(container.textContent).toContain('Zum Festhalten ausserhalb dieser Anwendung')
+    expect(container.textContent).toContain('Journal, Nr. 1–1’842')
+    expect(container.textContent).toContain('a'.repeat(64))
+    expect(container.textContent).toContain('Siegel der Bankauszüge, Nr. 1–12')
+    expect(container.textContent).toContain('b'.repeat(64))
+    expect(button('Jetzt prüfen')).toBeDefined()
+  })
+
+  /** A single sealed file reads wrong in the plural. */
+  it('integrityWithASingleSealTest', async () => {
+    await paint({
+      report: intact({ seals: seals({ checkedSeals: 1, lastChainNumber: 1 }) }),
+    })
+    await press('Jetzt prüfen')
+
+    expect(container.textContent).toContain('Der einzige gesiegelte Bankauszug ist unverändert.')
+  })
+
+  /**
+   * A tenant without bank statements has no seal, and the screen says nothing about seals
+   * rather than a sentence about none.
+   */
+  it('integrityWithoutSealsSaysNothingAboutThemTest', async () => {
+    await paint()
+    await press('Jetzt prüfen')
+
+    expect(container.textContent).toContain('Alle 1’842 verbuchten Buchungen sind unverändert.')
+    expect(container.textContent).not.toContain('Bankauszüge sind unverändert')
+    expect(container.textContent).not.toContain('Bankauszug ist unverändert')
+    expect(container.textContent).not.toContain('Siegel der Bankauszüge, Nr.')
+  })
+
+  /**
+   * <b>Every differing file is named and linked.</b> Each one still has a whole seal, so each is
+   * a finding of its own; the reader opens the file to pass on its name. The journal keeps its
+   * good sentence — the finding is about the files, not about the books.
+   */
+  it('integrityShowsDifferingFilesTest', async () => {
+    await paint({
+      report: intact({
+        lastChainHash: 'a'.repeat(64),
+        seals: seals({
+          intact: false,
+          differingEvidence: [
+            {
+              chainNumber: 5,
+              evidenceKind: 'BANK_STATEMENT_FILE',
+              evidenceId: 17,
+              label: 'camt053-mai.xml',
+              receivedAt: '2026-05-31T12:00:00Z',
+              sealedAt: '2026-05-31T12:00:00Z',
+              difference: 'CHANGED',
+            },
+            {
+              chainNumber: 6,
+              evidenceKind: 'BANK_STATEMENT_FILE',
+              evidenceId: 19,
+              label: null,
+              receivedAt: '2026-06-30T12:00:00Z',
+              sealedAt: '2026-06-30T12:00:00Z',
+              difference: 'MISSING',
+            },
+          ],
+        }),
+      }),
+    })
+    await press('Jetzt prüfen')
+
+    expect(container.textContent).toContain('Alle 1’842 verbuchten Buchungen sind unverändert.')
+    expect(container.textContent).toContain(
+      '2 Bankauszüge stimmen nicht mehr mit ihrem Siegel überein.',
+    )
+    expect(container.textContent).toContain(
+      'Ändern Sie nichts, und melden Sie Siegelnummer und Bankauszug Ihrem Treuhänder und Ihrer '
+      + 'Systembetreuung.',
+    )
+    expect(container.textContent).toContain('die gespeicherte Datei weicht von ihrem Siegel ab.')
+    expect(container.textContent).toContain('die Datei fehlt.')
+    const links = [...container.querySelectorAll('a')]
+    expect(links.find((link) => link.textContent === 'camt053-mai.xml')?.getAttribute('href'))
+      .toBe('/bankauszuege/17')
+    expect(links.find((link) => link.textContent === 'Bankauszug 19')?.getAttribute('href'))
+      .toBe('/bankauszuege/19')
+    // The head of a chain with a finding is not worth recording: it would vouch for the change.
+    expect(container.textContent).not.toContain('Zum Festhalten ausserhalb dieser Anwendung')
+    expect(button('Erneut prüfen')).toBeDefined()
+  })
+
+  /**
+   * <b>A broken seal and a missing one are two sentences</b>, like break and gap on the
+   * journal: the one asks which seal was changed, the other where one went.
+   */
+  it('integrityShowsABrokenSealAndAGapApartTest', async () => {
+    await paint({
+      report: intact({
+        seals: seals({
+          intact: false,
+          firstBreak: {
+            chainNumber: 4,
+            evidenceKind: 'BANK_STATEMENT_FILE',
+            evidenceId: 23,
+            sealedAt: '2026-04-30T12:00:00Z',
+            kind: 'CONTENT',
+          },
+          affectedSeals: 9,
+          gaps: [{ afterChainNumber: 7, beforeChainNumber: 9, missingCount: 1 }],
+        }),
+      }),
+    })
+    await press('Jetzt prüfen')
+
+    expect(container.textContent).toContain('Ab Siegel 4 stimmt die Siegelkette nicht mehr.')
+    expect(container.textContent).toContain('Geprüft: 12 Siegel · betroffen ab Siegel 4 (9)')
+    expect(container.textContent).toContain(
+      'Lücke in der Siegelkette nach Siegel 7 — 1 Siegel fehlt.',
+    )
+    const link = [...container.querySelectorAll('a')].find(
+      (entry) => entry.textContent === 'Bankauszug des Siegels öffnen',
+    )
+    expect(link?.getAttribute('href')).toBe('/bankauszuege/23')
+    expect(container.textContent).not.toContain('ungültig')
+  })
+
+  /** Only a gap: the headline counts the missing seals. */
+  it('integrityShowsAMissingSealTest', async () => {
+    await paint({
+      report: intact({
+        seals: seals({
+          intact: false,
+          gaps: [{ afterChainNumber: 2, beforeChainNumber: 5, missingCount: 2 }],
+        }),
+      }),
+    })
+    await press('Jetzt prüfen')
+
+    expect(container.textContent).toContain('In der Siegelkette fehlen 2 Siegel.')
+    expect(container.textContent).toContain(
+      'Lücke in der Siegelkette nach Siegel 2 — 2 Siegel fehlen.',
+    )
+  })
+
+  /**
+   * <b>A tenant that keeps no books here can still hold sealed statements.</b> The journal says
+   * there is nothing posted, and the seals still get their sentence and the button.
+   */
+  it('integrityWithSealsButNothingPostedTest', async () => {
+    await paint({
+      report: intact({
+        postedEntries: 0,
+        firstChainNumber: null,
+        lastChainNumber: null,
+        seals: seals({ checkedSeals: 3, lastChainNumber: 3 }),
+      }),
+      runs: [],
+    })
+    await press('Jetzt prüfen')
+
+    expect(container.textContent).toContain('Es ist noch nichts verbucht.')
+    expect(container.textContent).toContain('Alle 3 gesiegelten Bankauszüge sind unverändert.')
+    expect(container.textContent).toContain('Siegel der Bankauszüge, Nr. 1–3')
+    expect(container.textContent).not.toContain('Journal, Nr.')
+    expect(button('Jetzt prüfen')).toBeDefined()
   })
 })

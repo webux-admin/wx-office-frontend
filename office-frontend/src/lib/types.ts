@@ -3587,6 +3587,16 @@ export type BankStatementImport = {
   sequenceGap?: string
   createdAt: string
   createdBy: string
+  /**
+   * The place of the file's seal in the seal chain of the accounting (backend ADR-0197). Absent
+   * only for a file from before the seal that no start has sealed yet.
+   */
+  sealChainNumber?: number | null
+  /**
+   * When the file was sealed — from then on its integrity is proven. Later than `createdAt` for
+   * a file sealed after the fact.
+   */
+  sealedAt?: string | null
 }
 
 /** One booking on the statement, as the bank wrote it. */
@@ -5198,7 +5208,71 @@ export type ChainIntegrity = {
   /** How many entries stand from the break to the end; `0` where there is none. */
   affectedEntries: number
   gaps: ChainGap[]
+  /** How long the run took, journal and seals together. */
   durationMillis: number
+  /**
+   * The head of the journal chain — what the tenant records outside (backend ADR-0115). Absent
+   * where nothing is posted.
+   */
+  lastChainHash?: string | null
+  /** What the same run found on the seal chain over the bank statement files (backend ADR-0197). */
+  seals: SealChainReport
+}
+
+/** What kind of voucher a seal covers — `SealChainReportDto` sends it by name. */
+export type EvidenceKind = 'BANK_STATEMENT_FILE'
+
+/**
+ * Where the seal chain stopped adding up, as `SealBreakDto` sends it.
+ *
+ * <p>Only the first one is reported, as on the journal. It names the file the broken seal
+ * covers, because that is what the reader can open and pass on.
+ */
+export type SealBreak = {
+  chainNumber: number
+  evidenceKind: EvidenceKind
+  /** The import the seal covers — for a bank statement the id its detail page opens with. */
+  evidenceId: number
+  sealedAt: string
+  kind: ChainBreakKind
+}
+
+/**
+ * A sealed file whose bytes no longer match its seal, as `DifferingEvidenceDto` sends it.
+ *
+ * <p>`CHANGED` where the bytes add up to something else, `MISSING` where the file is gone.
+ * Every one is reported, not only the first: the seal of each still stands, so each one is a
+ * finding of its own.
+ */
+export type DifferingEvidence = {
+  chainNumber: number
+  evidenceKind: EvidenceKind
+  evidenceId: number
+  /** The file name; absent where the file is gone. */
+  label?: string | null
+  receivedAt: string
+  sealedAt: string
+  difference: 'CHANGED' | 'MISSING'
+}
+
+/**
+ * What a run over the seal chain found, as `SealChainReportDto` sends it (backend ADR-0197).
+ *
+ * <p><b>Three findings travel apart:</b> a broken seal, a missing one (a gap) and a file that
+ * differs from its intact seal. `intact` covers all three. A tenant without bank statement files
+ * answers `checkedSeals: 0` and no numbers — not a finding.
+ */
+export type SealChainReport = {
+  checkedSeals: number
+  firstChainNumber?: number | null
+  lastChainNumber?: number | null
+  /** The head of the seal chain, recorded outside beside the head of the journal. */
+  lastChainHash?: string | null
+  intact: boolean
+  firstBreak?: SealBreak | null
+  affectedSeals: number
+  gaps: ChainGap[]
+  differingEvidence: DifferingEvidence[]
 }
 
 /**
