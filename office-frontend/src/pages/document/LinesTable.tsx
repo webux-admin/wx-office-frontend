@@ -8,14 +8,17 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react'
+import { Link } from 'react-router-dom'
 import { useAuth } from '../../auth/useAuth'
 import { FormattedText } from '../../components/FormattedText'
 import { EmptyState } from '../../components/Notice'
 import { ACCOUNTING_MODULE, ACCOUNTING_RIGHTS } from '../../lib/accounting'
+import { isAdvanceDeduction } from '../../lib/advanceDeduction'
 import { formatAmount, formatPercent, formatQuantity } from '../../lib/format'
 import { shortLabelForCode, type SelectableEntry } from '../../lib/masterData'
 import { useRunsModule } from '../../lib/modules'
 import { exceedsOpenQuantity } from '../../lib/openQuantity'
+import { INVOICE_KIND } from '../../lib/salesDocument'
 import type { DocumentLine, OpenLineQuantity, SalesDocument } from '../../lib/types'
 import { useCatalogueLabel, useMasterDataEntries } from '../../masterdata/useMasterData'
 import { lotSummary } from './lineForm'
@@ -289,18 +292,24 @@ export function LinesTable({
    * asking about position 3 and, once the answer is in, take position 3 off a document where
    * that is a different line. The grip has always refused a second move for the same reason;
    * these two do now as well.
+   *
+   * <p>The deduction of an advance invoice has no pencil: its amount follows from the advance,
+   * and the backend refuses a change. Removing it and taking the advance off again is the way
+   * (backend ADR-0196).
    */
   const actionsOf = (line: DocumentLine) =>
     editable ? (
       <td className={`${CELL} ${ACTION_COLUMN}`}>
         <span className="flex items-center justify-end gap-1">
-          <IconButton
-            label={`Position ${line.lineNumber} bearbeiten`}
-            disabled={busy}
-            onClick={() => onEdit(line)}
-          >
-            <Pencil size={14} />
-          </IconButton>
+          {!isAdvanceDeduction(line) && (
+            <IconButton
+              label={`Position ${line.lineNumber} bearbeiten`}
+              disabled={busy}
+              onClick={() => onEdit(line)}
+            >
+              <Pencil size={14} />
+            </IconButton>
+          )}
           <IconButton
             label={`Position ${line.lineNumber} entfernen`}
             danger
@@ -599,6 +608,22 @@ function LineCells({
         )}
         {line.subtitle && <span className="block text-text-secondary">{line.subtitle}</span>}
         <FormattedText text={line.note} className="text-small text-text-secondary" />
+        {/* The way to the advance this position takes off. Its amount is fixed by the advance,
+            at its rate; the price is what the advance still charges with VAT and the amount the
+            same without it, so the row says why the two differ and where they come from
+            (backend ADR-0196). */}
+        {isAdvanceDeduction(line) && (
+          <span className="block text-caption text-text-tertiary">
+            {line.priceIncludesVat ? 'Preis mit MWST, Betrag ohne MWST, aus der' : 'Betrag aus der'}
+            {' '}
+            <Link
+              className="text-accent-text hover:underline"
+              to={`${INVOICE_KIND.path}/${line.settlesDocumentId}`}
+            >
+              Akontorechnung
+            </Link>
+          </span>
+        )}
         {/* In the description cell and not in a column of its own: a column would have to be
             added to COLUMNS, to VALUE_COLUMNS and to the colSpan of every summary row, and it
             would stay empty on every document that follows no numbers. Shortened after three —

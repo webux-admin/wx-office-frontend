@@ -83,6 +83,8 @@ let root: Root
 let asked: string[]
 let balances: CustomerCreditBalance[]
 let credits: CustomerCredit[]
+/** What the tenant answers; only the dialog that assigns a Vorauszahlung asks, with `TENANT_READ`. */
+let tenantState: unknown
 /** What the system keys answer; only the refund dialog asks them. */
 let systemKeys: SystemKey[]
 
@@ -106,6 +108,7 @@ function stubFetch() {
     if (url.includes('/accounts/system-keys')) return json(systemKeys)
     if (url.includes('/customer-credits/balances')) return json(balances)
     if (url.includes('/customer-credits')) return json(credits)
+    if (url === `/api/tenants/${TENANT}`) return json(tenantState)
     return json([])
   })
 }
@@ -114,6 +117,7 @@ beforeEach(() => {
   balances = [balance()]
   credits = [credit()]
   systemKeys = [advancesKey(true)]
+  tenantState = { id: TENANT, code: 'WX', name: 'Webux', vat: { vatLiable: true } }
   stubFetch()
   container = document.createElement('div')
   document.body.appendChild(container)
@@ -349,5 +353,65 @@ describe('CustomerCreditPage', () => {
     await render()
 
     expect(text()).toContain('Kein Guthaben')
+  })
+
+  // --- the hint on a Vorauszahlung of a taxed tenant (#165, frontend ADR-0107) -----------
+
+  /** Opens the dialog that sets the first credit against an invoice. */
+  async function openApply() {
+    await act(async () => {
+      button('Eingänge')?.click()
+    })
+    await settle()
+    await act(async () => {
+      button('Verrechnen')?.click()
+    })
+    await settle()
+  }
+
+  /** A session that may read the tenant, and so knows whether it reports VAT. */
+  const TENANT_READER = session([
+    'INVOICE_READ',
+    'CUSTOMER_CREDIT_RECORD',
+    'CUSTOMER_CREDIT_REFUND',
+    'TENANT_READ',
+  ])
+
+  it('customerCreditPageNamesTheAkontorechnungToATaxedTenantTest', async () => {
+    await render(TENANT_READER)
+    await openApply()
+
+    expect(asked).toContain(`/api/tenants/${TENANT}`)
+    expect(text()).toContain('Dieser Mandant rechnet die Mehrwertsteuer ab.')
+    expect(text()).toContain('netto je Satz')
+  })
+
+  /** Without `TENANT_READ` the tenant is not read, and the hint says when it applies. */
+  it('customerCreditPageNamesTheAkontorechnungWithoutTheTenantRightTest', async () => {
+    await render(FULL)
+    await openApply()
+
+    expect(asked).not.toContain(`/api/tenants/${TENANT}`)
+    expect(text()).toContain('Rechnet der Mandant die Mehrwertsteuer ab')
+  })
+
+  it('customerCreditPageGivesNoHintToAnUntaxedTenantTest', async () => {
+    tenantState = { id: TENANT, code: 'WX', name: 'Webux', vat: { vatLiable: false } }
+
+    await render(TENANT_READER)
+    await openApply()
+
+    expect(text()).not.toContain('der reguläre Weg')
+  })
+
+  /** An overpayment is no prepayment: it never had a rate to fix. */
+  it('customerCreditPageGivesNoHintOnAnOverpaymentTest', async () => {
+    credits = [credit({ kind: 'OVERPAYMENT' })]
+
+    await render(TENANT_READER)
+    await openApply()
+
+    expect(asked).not.toContain(`/api/tenants/${TENANT}`)
+    expect(text()).not.toContain('der reguläre Weg')
   })
 })

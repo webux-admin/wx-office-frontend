@@ -2,6 +2,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthState } from '../../auth/authContext'
 import { ACCOUNTING_RIGHTS } from '../../lib/accounting'
@@ -176,6 +177,7 @@ async function draw(
 ) {
   await act(async () => {
     root.render(
+      <MemoryRouter>
       <AuthContext.Provider value={session}>
       <QueryClientProvider client={client}>
         <LinesTable
@@ -194,7 +196,8 @@ async function draw(
           }
         />
       </QueryClientProvider>
-      </AuthContext.Provider>,
+      </AuthContext.Provider>
+      </MemoryRouter>,
     )
   })
   for (let round = 0; round < 5; round += 1) {
@@ -541,6 +544,64 @@ describe('LinesTable', () => {
     expect(lastColumnOf(foot.rows[0])).toBe(6)
   })
 
+
+  /**
+   * The deduction of an advance invoice of vector 1, as the backend writes it: priced at the
+   * 21'620.00 the advance charged with VAT, 20'000.00 without (ADR-0196).
+   */
+  const DEDUCTION = line({
+    lineNumber: 2,
+    description: 'Akontorechnung RE-2026-0041 vom 02.03.2026',
+    quantity: -1,
+    unit: 'PIECE',
+    unitPrice: 21620,
+    vatRate: 8.1,
+    priceIncludesVat: true,
+    lineNet: -20000,
+    settlesDocumentId: 41,
+  })
+
+  /** Its amount follows from the advance: the pencil stays away, removing stays open. */
+  it('linesTableOffersNoEditOnAnAdvanceDeductionTest', async () => {
+    await draw(order([LINES[0], DEDUCTION]))
+
+    expect(container.querySelector('[aria-label="Position 2 bearbeiten"]')).toBeNull()
+    click(byLabel('Position 2 entfernen'))
+    expect(removed).toEqual([2])
+    expect(byLabel('Position 1 bearbeiten')).toBeDefined()
+  })
+
+  it('linesTableLinksAnAdvanceDeductionToItsAdvanceTest', async () => {
+    await draw(order([LINES[0], DEDUCTION]))
+
+    const link = [...container.querySelectorAll('a')].find(
+      (anchor) => anchor.textContent === 'Akontorechnung',
+    )
+    expect(link?.getAttribute('href')).toBe('/rechnungen/41')
+    expect(text()).toContain('Preis mit MWST, Betrag ohne MWST, aus der Akontorechnung')
+  })
+
+  /** On a document without VAT the price is the amount itself, and the row says only where. */
+  it('linesTableLinksAnAdvanceDeductionWithoutVatTest', async () => {
+    const plain = line({
+      ...DEDUCTION,
+      unitPrice: 20000,
+      vatRate: 0,
+      lineNet: -20000,
+      priceIncludesVat: false,
+    })
+
+    await draw(order([LINES[0], plain]))
+
+    expect(text()).toContain('Betrag aus der Akontorechnung')
+    expect(text()).not.toContain('Preis mit MWST')
+  })
+
+  it('linesTableLinksNoOrdinaryPositionTest', async () => {
+    await draw(order(LINES))
+
+    expect(container.querySelector('a')).toBeNull()
+  })
   /** As on the paper: «inklusive» over price, rate and amount, and no 0.00 (backend ADR-0180). */
   it('linesTableShowsAnInclusivePositionWithoutAPriceTest', async () => {
     const hours = line({

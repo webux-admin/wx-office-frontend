@@ -60,7 +60,14 @@ Stand der Module (in dieser Reihenfolge gebaut):
   Fakturierten zeigt; mit `INVOICE_READ` trägt die Seite das Register **«Vereinnahmte Entgelte»**
   (`pages/vat/`) mit dem Bericht je Periode und Satz samt Einbehalten und dem Debitorenbestand je
   Satz zu einem Stichtag — je Währung, nicht umgerechnet, nichts im Browser nachgerechnet
-  (ADR-0106, Backend ADR-0195). Der **Kommentar** einer freien Position
+  (ADR-0106, Backend ADR-0195). Ein Rechnungsentwurf bietet
+  **«Akontorechnung verrechnen»** neben «Zeiten übernehmen», sobald das Backend eine Akontorechnung
+  des Kunden nennt (`…/advance-deductions/candidates`): der Dialog zeigt je Akontorechnung den Rest
+  je Satz ohne MWST, wie der Server ihn rechnet, und sendet nur die Id; die Verrechnungsposition
+  (`settlesDocumentId`) hat keinen Stift, verweist auf ihre Akontorechnung und sagt, dass ihr Preis
+  mit, ihr Betrag ohne MWST steht. «Guthaben verrechnen» nennt bei einer Vorauszahlung eines
+  steuerpflichtigen Mandanten die Akontorechnung als Regelweg — ohne `TENANT_READ` als bedingten
+  Satz (ADR-0107, Backend ADR-0196). Der **Kommentar** einer freien Position
   und die **Kommentarzeile** sind derselbe Editor wie der Text einer Zeit: formatiert statt Zeichen,
   Leiste oben, Enter macht dort eine neue Zeile; die Positionstabelle zeigt beide so, wie sie
   gedruckt werden (`FormattedText`, ADR-0091, Backend ADR-0170). Ein Beleg mit **mehreren

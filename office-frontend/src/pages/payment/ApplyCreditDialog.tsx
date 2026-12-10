@@ -1,13 +1,16 @@
 import { useState } from 'react'
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
+import { useAuth } from '../../auth/useAuth'
 import { Button } from '../../components/Button'
 import { Dialog } from '../../components/Dialog'
 import { EmptyState, ErrorNotice } from '../../components/Notice'
 import { TextField } from '../../components/TextField'
+import { advanceCreditHint } from '../../lib/advanceDeduction'
+import { api } from '../../lib/api'
 import { formatAmount, formatDate, parseDecimal } from '../../lib/format'
 import { applyCredit } from '../../lib/customerCredit'
 import { fetchOpenItems, openItemQuery, openItemsKey } from '../../lib/openItem'
-import type { CustomerCredit, OpenItem } from '../../lib/types'
+import type { CustomerCredit, OpenItem, Tenant } from '../../lib/types'
 import { proposedApplication } from './creditForm'
 
 /**
@@ -21,6 +24,11 @@ import { proposedApplication } from './creditForm'
  * <p>Only the open items of the <b>same customer</b> and the <b>same currency</b> are offered.
  * A foreign-currency assignment would need a rate and a rate date, and those belong on the
  * payment rather than in a guess.
+ *
+ * <p>A <b>Vorauszahlung</b> of a tenant that reports VAT carries a hint: the regular way is the
+ * Akontorechnung, which the final invoice takes off net, rate by rate (backend ADR-0196). Whether
+ * the tenant reports VAT is read from the tenant where the session may (`TENANT_READ`); without
+ * the right the hint says when it applies (frontend ADR-0107).
  *
  * @param credit  the credit to draw on
  * @param onSaved called after the credit was applied, so the caller can refresh its lists
@@ -63,6 +71,18 @@ export function ApplyCreditDialog({
     enabled: open && credit.partnerId !== undefined,
     placeholderData: keepPreviousData,
   })
+
+  // Only for a Vorauszahlung, and only where the session may read the tenant: reading it is
+  // `TENANT_READ`, which whoever assigns credits need not hold (frontend ADR-0107).
+  const { can } = useAuth()
+  const tenant = useQuery({
+    queryKey: ['tenant', tenantId],
+    queryFn: () => api.get<Tenant>(`/api/tenants/${tenantId}`),
+    enabled: open && credit.kind === 'ADVANCE' && can('TENANT_READ'),
+  })
+  const vatLiable =
+    tenant.data === undefined ? undefined : tenant.data.vat?.vatLiable === true
+  const hint = advanceCreditHint(credit.kind, vatLiable)
 
   const apply = useMutation({
     mutationFn: () =>
@@ -115,6 +135,14 @@ export function ApplyCreditDialog({
       }
     >
       <div className="grid gap-4">
+        {hint !== null && (
+          <p
+            role="note"
+            className="rounded-[var(--radius-md)] bg-warning/12 px-3.5 py-3 text-body text-text-primary"
+          >
+            {hint}
+          </p>
+        )}
         {offered.length === 0 ? (
           <EmptyState
             title="Keine offene Rechnung"

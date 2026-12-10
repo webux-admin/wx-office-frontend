@@ -183,8 +183,8 @@ export function AdvanceDialog({
           Leistung (MWSTG Art. 40 Abs. 1 Bst. c). Hier wird kein MWST-Satz erfasst, und deshalb
           steht dieser Weg nur Mandanten offen, die keine Mehrwertsteuer abrechnen. Ist der
           Mandant steuerpflichtig, weist der Server die Erfassung ab: dann gehört eine
-          Akontorechnung geschrieben, die den Satz festhält — die Zahlung darauf wird wie bisher
-          als Kundenguthaben geführt.
+          Akontorechnung geschrieben, die den Satz festhält. Die Zahlung wird auf sie verbucht,
+          und die Schlussrechnung verrechnet sie später netto je Steuersatz.
         </p>
 
         {complaint !== null && (

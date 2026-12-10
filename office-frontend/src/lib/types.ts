@@ -1833,6 +1833,12 @@ export type DocumentLine = {
    * for it (backend ADR-0180).
    */
   inclusive?: boolean
+  /**
+   * Only on the deduction of a final invoice: the advance invoice this position takes off,
+   * without VAT and at the rate of the advance. Its amount follows from the advance, so the
+   * position is never edited, only removed (backend ADR-0196).
+   */
+  settlesDocumentId?: number
 }
 
 /**
@@ -3053,6 +3059,38 @@ export type IssueRateBody = {
   exchangeRateKind?: VatExchangeRateMethod
   /** The day the rate was confirmed for: the backend refuses where the invoice now asks another. */
   rateDate?: string
+}
+
+/**
+ * An advance invoice a final invoice could take off, as `AdvanceDeductionCandidateDto` sends it
+ * (`GET …/invoices/{id}/advance-deductions/candidates`).
+ *
+ * <p>Only an issued, not reversed invoice of the same customer and currency that no other
+ * document takes off yet. The shares are what is left of it after Gutschriften and write-offs,
+ * one per VAT category and rate, worked out by the backend (backend ADR-0196).
+ */
+export type AdvanceDeductionCandidate = {
+  invoiceId: number
+  documentNumber: string
+  documentDate: string
+  currency: string
+  /** The total of the advance invoice as it was issued, with VAT. */
+  totalGross: number
+  /** What would come off in all, without VAT: the sum of the shares. */
+  net: number
+  /** The same with the VAT of each share. */
+  gross: number
+  shares: AdvanceDeductionShare[]
+}
+
+/** What an advance invoice would take off under one VAT category and rate. */
+export type AdvanceDeductionShare = {
+  vatCategory: string
+  /** The rate of the advance invoice, also an earlier one: 7.7 for an advance of 2023. */
+  vatRate: number
+  net: number
+  /** The tax on `net` at that rate; 0.00 on an invoice that shows no VAT. */
+  vat: number
 }
 
 /** What one write-off does to the tax of one category and rate. */

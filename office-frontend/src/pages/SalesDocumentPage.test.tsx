@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthState } from '../auth/authContext'
 import { INVOICE_KIND, OFFER_KIND, ORDER_KIND } from '../lib/salesDocument'
 import type {
+  AdvanceDeductionCandidate,
   DocumentChainEntry,
   DunningNotice,
   IssueRateOutlook,
@@ -151,6 +152,9 @@ let dunningNoticesState: DunningNotice[] = []
 /** What the worklist of the time billing answers for the customer of the draft. */
 let worklistState: TimeWorklistLine[] = []
 
+/** The advance invoices the draft could take off; a test about them sets its own. */
+let candidatesState: AdvanceDeductionCandidate[] = []
+
 /** What the reopen preview answers. */
 let reversalState: StockReversalLine[] = []
 
@@ -277,6 +281,7 @@ function stubFetch() {
     }
     if (url.includes('/offers/42')) return json(issued('OFFER'))
     if (url.includes('/orders/42')) return json(orderState ?? issued('ORDER'))
+    if (url.endsWith('/advance-deductions/candidates')) return json(candidatesState)
     if (url.includes('/invoices/42')) return json(invoiceState ?? invoiceDraft())
     if (url.includes('/time-tracking/billing/worklist')) return json(worklistState)
     if (url.includes('/dunning/notices')) return json(dunningNoticesState)
@@ -289,6 +294,7 @@ beforeEach(() => {
   previewState = { status: 200, body: PREVIEW }
   dispatchedState = []
   worklistState = []
+  candidatesState = []
   stubFetch()
   container = document.createElement('div')
   document.body.appendChild(container)
@@ -1398,6 +1404,72 @@ describe('SalesDocumentPage', () => {
     await render('/auftraege/42')
 
     expect(sent.some((entry) => entry.url.includes('/time-tracking/'))).toBe(false)
+  })
+
+  // --- «Akontorechnung verrechnen» on an invoice draft (#165, frontend ADR-0107) ----------
+
+  /** Vector 1 of issue #165: an advance of 20'000.00 at 8.1 %, without VAT. */
+  const ADVANCE: AdvanceDeductionCandidate = {
+    invoiceId: 41,
+    documentNumber: 'RE-2026-0041',
+    documentDate: '2026-03-02',
+    currency: 'CHF',
+    totalGross: 21620,
+    net: 20000,
+    gross: 21620,
+    shares: [{ vatCategory: 'STANDARD', vatRate: 8.1, net: 20000, vat: 1620 }],
+  }
+
+  /** The draft offers the advance, names what comes off per rate and sends only the choice. */
+  it('salesDocumentPageTakesAnAdvanceInvoiceOffTest', async () => {
+    sessionState = sessionWith(['INVOICE_READ', 'INVOICE_WRITE'])
+    candidatesState = [ADVANCE]
+
+    await render('/rechnungen/42')
+    await press('Akontorechnung verrechnen')
+
+    expect(text()).toContain('RE-2026-0041 vom 02.03.2026')
+    expect(text()).toContain('CHF ohne MWST zu 8.1 %')
+    expect(text()).toContain('MWSTG Art. 27 Abs. 2')
+
+    await press('Verrechnen')
+
+    expect(sent).toContainEqual({
+      url: `/api/tenants/${TENANT}/invoices/42/advance-deductions`,
+      method: 'POST',
+      body: { advanceInvoiceId: 41 },
+    })
+  })
+
+  /** With nothing to take off the button stays away, as the time button does. */
+  it('salesDocumentPageOffersNoAdvanceWithoutCandidatesTest', async () => {
+    sessionState = sessionWith(['INVOICE_READ', 'INVOICE_WRITE'])
+
+    await render('/rechnungen/42')
+
+    expect(sent.some((entry) => entry.url.endsWith('/advance-deductions/candidates'))).toBe(true)
+    expect(text()).not.toContain('Akontorechnung verrechnen')
+  })
+
+  /** Without the right to change the draft nothing is asked. */
+  it('salesDocumentPageAsksNoAdvancesWithoutTheWriteRightTest', async () => {
+    sessionState = sessionWith(['INVOICE_READ'])
+    candidatesState = [ADVANCE]
+
+    await render('/rechnungen/42')
+
+    expect(sent.some((entry) => entry.url.includes('/advance-deductions'))).toBe(false)
+    expect(text()).not.toContain('Akontorechnung verrechnen')
+  })
+
+  /** An order takes no advance invoice off: only a final invoice does. */
+  it('salesDocumentPageAsksNoAdvancesOnAnOrderTest', async () => {
+    sessionState = sessionWith([...PERMISSIONS, 'INVOICE_WRITE'])
+    orderState = { ...issued('ORDER'), status: 'DRAFT', documentNumber: undefined }
+
+    await render('/auftraege/42')
+
+    expect(sent.some((entry) => entry.url.includes('/advance-deductions'))).toBe(false)
   })
 
   // --- the fee invoice a reversal leaves standing (backend ADR-0183) ---------------

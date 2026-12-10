@@ -73,6 +73,7 @@ import { ChangeAddressDialog } from './document/ChangeAddressDialog'
 import { ChangePartnerDialog } from './document/ChangePartnerDialog'
 import { SendDocumentDialog } from './document/SendDocumentDialog'
 import { NewDocumentMask } from './document/NewDocumentMask'
+import { AdvanceDeductionTakeover } from './document/AdvanceDeductionTakeover'
 import { DocumentHeaderPanel } from './document/DocumentHeaderPanel'
 import { DocumentTexts, PartyPanel, StatusTrail } from './document/DocumentPageParts'
 import { DocumentLines } from './document/DocumentLines'
@@ -1008,8 +1009,18 @@ function DocumentMask({
           moreWays={
             // Only an invoice draft takes time: the billing writes Rechnungen and no other kind
             // (backend ADR-0163). The button decides itself on switch, rights and open time.
+            // A final invoice takes its advance invoices off, net and rate by rate; that button
+            // shows while the backend names one to take off (backend ADR-0196).
             kind.category === 'INVOICE' ? (
-              <TimeTakeover tenantId={tenantId} document={document} onTaken={refresh} />
+              <>
+                <TimeTakeover tenantId={tenantId} document={document} onTaken={refresh} />
+                <AdvanceDeductionTakeover
+                  tenantId={tenantId}
+                  base={base}
+                  document={document}
+                  onTaken={refresh}
+                />
+              </>
             ) : undefined
           }
           readOnlyNote={
