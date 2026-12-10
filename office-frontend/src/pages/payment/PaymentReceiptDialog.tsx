@@ -6,17 +6,23 @@ import { Button } from '../../components/Button'
 import { Dialog } from '../../components/Dialog'
 import { ErrorNotice } from '../../components/Notice'
 import { TextField } from '../../components/TextField'
+import { fieldErrorsOf, isToldByFields } from '../../lib/fieldErrors'
 import { formatAmount, formatDate, toIsoDate } from '../../lib/format'
 import {
+  RECEIPT_POSTINGS,
   RECEIPT_STATES,
   assignPaymentReceipt,
   lookupOpenItem,
+  postPaymentReceipt,
   recordPaymentReceipt,
   reversePaymentReceipt,
 } from '../../lib/paymentReceipt'
 import type { Partner, PaymentReceipt } from '../../lib/types'
 import { PartnerQuickSearch } from '../document/PartnerQuickSearch'
 import { partnerCustomerSource } from '../document/partnerSearch'
+import { MoneyAccountField } from './MoneyAccountField'
+import { moneyAccountComplaint, moneyAccountRequired } from './moneyAccount'
+import { useBooksKept } from './useBooksKept'
 import {
   MAX_NOTE_LENGTH,
   MAX_REFERENCE_LENGTH,
@@ -44,8 +50,15 @@ import {
  * <p>An existing receipt opens read-only, with what it produced and — while nothing hangs on
  * it — the way to take it back.
  *
+ * <p><b>The money account goes with the money.</b> From the changeover day on every receipt
+ * books itself — the money account against 2030 «Erhaltene Anzahlungen» — and passes on to the
+ * receivables what is assigned out of it; there the account is required. A receipt recorded
+ * before that rule without one is held up: it is booked late, from here, by whoever may book
+ * (backend ADR-0194).
+ *
  * @param receipt   an existing receipt to look at, absent to record a new one
  * @param mayRecord whether the viewer may write at all
+ * @param mayPost   whether the viewer may book, and so name the money account of a receipt late
  * @param onSaved   called after something was stored, so the caller can refresh its lists
  */
 export function PaymentReceiptDialog({
@@ -54,6 +67,7 @@ export function PaymentReceiptDialog({
   currency,
   receipt,
   mayRecord,
+  mayPost = false,
   onClose,
   onSaved,
 }: {
@@ -62,6 +76,7 @@ export function PaymentReceiptDialog({
   currency: string
   receipt?: PaymentReceipt
   mayRecord: boolean
+  mayPost?: boolean
   onClose: () => void
   onSaved: () => void
 }) {
@@ -71,6 +86,7 @@ export function PaymentReceiptDialog({
   const [partnerTerm, setPartnerTerm] = useState('')
   const [lookupTerm, setLookupTerm] = useState('')
   const [complaint, setComplaint] = useState<string | null>(null)
+  const kept = useBooksKept(tenantId)
 
   // Adjusted while rendering rather than in an effect: what the dialog shows follows what it
   // was opened on, and that is decided outside. Reopened for a new receipt it must not keep
@@ -120,22 +136,39 @@ export function PaymentReceiptDialog({
     },
   })
 
+  const post = useMutation({
+    mutationFn: (account: string) => postPaymentReceipt(tenantId, receipt?.id ?? 0, account.trim()),
+    onSuccess: () => {
+      onSaved()
+      onClose()
+    },
+  })
+
   if (receipt !== undefined) {
     return (
       <StoredReceipt
+        key={receipt.id}
         open={open}
+        tenantId={tenantId}
         receipt={receipt}
         mayRecord={mayRecord}
+        mayPost={mayPost}
+        picks={kept.picks}
         busy={reverse.isPending}
         error={reverse.error}
         onReverse={() => reverse.mutate()}
+        posting={post.isPending}
+        postError={post.error}
+        onPost={(account) => post.mutate(account)}
         onClose={onClose}
       />
     )
   }
 
   const left = unassignedOf(form)
-  const blocking = receiptComplaint(form, today)
+  const accountRequired = moneyAccountRequired(form.valueDate, form.currency, kept.books)
+  const blocking = receiptComplaint(form, today, accountRequired)
+  const serverFields = fieldErrorsOf(save.error)
 
   return (
     <Dialog
@@ -179,6 +212,20 @@ export function PaymentReceiptDialog({
             tooltip="Der Tag der Wertstellung, nicht der Erfassung."
           />
         </div>
+
+        {/* Only where this tenant keeps books here; required where the receipt books — from the
+            changeover day on, in the currency of the books (backend ADR-0194). */}
+        {kept.shown && (
+          <MoneyAccountField
+            tenantId={tenantId}
+            picks={kept.picks}
+            value={form.ledgerAccount}
+            onChange={(number) => setForm({ ...form, ledgerAccount: number })}
+            required={accountRequired}
+            error={serverFields.ledgerAccount}
+            tooltip="Auf welches Konto das Geld gelangt ist. Ab dem Stichtag wird jeder Eingang gebucht — Geldkonto an 2030 «Erhaltene Anzahlungen» —, und was davon einer Rechnung zugewiesen wird, geht von dort an die Debitoren."
+          />
+        )}
 
         <div className="grid gap-4 sm:grid-cols-2">
           <PartnerQuickSearch
@@ -305,7 +352,10 @@ export function PaymentReceiptDialog({
             {blocking}
           </p>
         )}
-        {save.error !== null && <ErrorNotice error={save.error} />}
+        {save.error !== null &&
+          !isToldByFields(save.error, kept.shown ? ['ledgerAccount'] : []) && (
+            <ErrorNotice error={save.error} />
+          )}
       </div>
     </Dialog>
   )
@@ -317,30 +367,51 @@ export function PaymentReceiptDialog({
  * <p>No fields to edit. The table refuses every update and every delete, so a mask that
  * offered one would be promising something the database will not do — a receipt entered
  * wrongly is corrected by a counter receipt.
+ *
+ * <p><b>The one thing added late is the booking.</b> A receipt that belongs on 2030 and is not
+ * there offers «Geldkonto nachtragen» to whoever may book: the account it named when it was
+ * recorded stands in the field and cannot be changed, one that named none takes it here. The
+ * server books the receipt and every assignment that waited for it (backend ADR-0194).
  */
 function StoredReceipt({
   open,
+  tenantId,
   receipt,
   mayRecord,
+  mayPost,
+  picks,
   busy,
   error,
   onReverse,
+  posting,
+  postError,
+  onPost,
   onClose,
 }: {
   open: boolean
+  tenantId: number
   receipt: PaymentReceipt
   mayRecord: boolean
+  mayPost: boolean
+  picks: boolean
   busy: boolean
   error: Error | null
   onReverse: () => void
+  posting: boolean
+  postError: Error | null
+  onPost: (account: string) => void
   onClose: () => void
 }) {
+  const [account, setAccount] = useState(receipt.ledgerAccount ?? '')
   const standing = receipt.assignments.filter((line) => line.reversedByPaymentId === undefined)
   const reversible =
     mayRecord &&
     receipt.state !== 'REVERSED' &&
     receipt.reversesReceiptId === undefined &&
     standing.length === 0
+  const unposted = receipt.posting === 'UNPOSTED'
+  const postable = unposted && mayPost
+  const accountComplaint = moneyAccountComplaint(account, true, 'Das Geldkonto fehlt.')
 
   return (
     <Dialog
@@ -359,6 +430,15 @@ function StoredReceipt({
               Stornieren
             </Button>
           )}
+          {postable && (
+            <Button
+              onClick={() => onPost(account)}
+              busy={posting}
+              disabled={accountComplaint !== null}
+            >
+              Geldkonto nachtragen
+            </Button>
+          )}
         </>
       }
     >
@@ -373,7 +453,37 @@ function StoredReceipt({
             value={`${formatAmount(receipt.unassigned)} ${receipt.currency}`}
           />
           <Fact label="Notiz" value={receipt.note ?? '–'} />
+          <Fact label="Geldkonto" value={receipt.ledgerAccount ?? '–'} />
+          {receipt.posting !== undefined && (
+            <Fact label="Buchung" value={RECEIPT_POSTINGS[receipt.posting]} />
+          )}
         </dl>
+
+        {unposted && (
+          <p className="text-small text-text-secondary">
+            Dieser Eingang gehört auf 2030 «Erhaltene Anzahlungen», steht aber nicht dort.
+            Zuweisen, auflösen und zurückzahlen lässt er sich erst, wenn er gebucht ist
+            {mayPost
+              ? ' — mit «Geldkonto nachtragen» bucht der Server ihn und danach jede Zuweisung, die auf ihn gewartet hat.'
+              : '. Das Geldkonto trägt nach, wer das Recht «Verbuchen» hat.'}
+          </p>
+        )}
+        {postable && (
+          <MoneyAccountField
+            tenantId={tenantId}
+            picks={picks}
+            value={account}
+            onChange={setAccount}
+            required
+            error={fieldErrorsOf(postError).ledgerAccount}
+            locked={
+              receipt.ledgerAccount !== undefined
+                ? 'Beim Erfassen genannt — gebucht wird auf dieses Konto.'
+                : undefined
+            }
+            tooltip="Auf welches Konto das Geld gelangt ist. Gebucht wird es auf die Valuta des Eingangs."
+          />
+        )}
 
         {receipt.assignments.length === 0 ? (
           <p className="text-body text-text-secondary">
@@ -401,6 +511,9 @@ function StoredReceipt({
           </p>
         )}
         {error !== null && <ErrorNotice error={error} />}
+        {postError !== null && !isToldByFields(postError, ['ledgerAccount']) && (
+          <ErrorNotice error={postError} />
+        )}
       </div>
     </Dialog>
   )

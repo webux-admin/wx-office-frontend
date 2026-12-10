@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { OpenItem } from '../../lib/types'
+import { NOT_AN_ACCOUNT_NUMBER } from './moneyAccount'
 import {
   MAX_NOTE_LENGTH,
+  RECEIPT_WITHOUT_ACCOUNT,
   emptyReceipt,
   lookupBy,
   proposedAmount,
@@ -229,6 +231,37 @@ describe('receiptComplaint', () => {
   it('receiptComplaintWithAZeroRowTest', () => {
     expect(receiptComplaint(form({ rows: [row(11, '0.00')] }), TODAY)).toContain('0.00')
   })
+
+  /**
+   * <b>Where the receipt books, the money account is required</b> (backend ADR-0194): from the
+   * changeover day on, in the currency of the books. Where it does not book, empty is fine.
+   */
+  it('receiptComplaintWithoutTheMoneyAccountTest', () => {
+    expect(receiptComplaint(form(), TODAY, true)).toBe(RECEIPT_WITHOUT_ACCOUNT)
+    expect(receiptComplaint(form({ ledgerAccount: '1020' }), TODAY, true)).toBeNull()
+    expect(receiptComplaint(form(), TODAY, false)).toBeNull()
+  })
+
+  /** A typed account that cannot be one is said before the server has to, required or not. */
+  it('receiptComplaintWithABrokenMoneyAccountTest', () => {
+    expect(receiptComplaint(form({ ledgerAccount: 'Bank' }), TODAY)).toBe(NOT_AN_ACCOUNT_NUMBER)
+  })
+
+  /** The amount comes first: a receipt without money has nothing to book yet. */
+  it('receiptComplaintNamesTheAmountBeforeTheAccountTest', () => {
+    expect(receiptComplaint(form({ amount: '' }), TODAY, true)).toContain('keine Zahl')
+  })
+})
+
+describe('emptyReceipt', () => {
+  /** A new receipt names no money account: nothing is guessed from an IBAN or a habit. */
+  it('emptyReceiptTest', () => {
+    const empty = emptyReceipt('CHF', TODAY)
+
+    expect(empty.ledgerAccount).toBe('')
+    expect(empty.valueDate).toBe(TODAY)
+    expect(empty.rows).toEqual([])
+  })
 })
 
 // --- the payloads ----------------------------------------------------------
@@ -259,6 +292,13 @@ describe('toReceiptPayload', () => {
     expect(body.payerReference).toBeUndefined()
     expect(body.note).toBeUndefined()
     expect(body.partnerId).toBeUndefined()
+    expect(body.ledgerAccount).toBeUndefined()
+  })
+
+  /** The money account travels trimmed; a blank one does not travel at all. */
+  it('toReceiptPayloadWithAMoneyAccountTest', () => {
+    expect(toReceiptPayload(form({ ledgerAccount: ' 1020 ' })).ledgerAccount).toBe('1020')
+    expect(toReceiptPayload(form({ ledgerAccount: '   ' })).ledgerAccount).toBeUndefined()
   })
 })
 

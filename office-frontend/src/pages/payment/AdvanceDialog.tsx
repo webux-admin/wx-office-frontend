@@ -4,15 +4,15 @@ import { Button } from '../../components/Button'
 import { Dialog } from '../../components/Dialog'
 import { ErrorNotice } from '../../components/Notice'
 import { TextField } from '../../components/TextField'
+import { fieldErrorsOf, isToldByFields } from '../../lib/fieldErrors'
 import { toIsoDate } from '../../lib/format'
 import { recordAdvance } from '../../lib/customerCredit'
 import type { Partner } from '../../lib/types'
-import { ACCOUNTING_MODULE, ACCOUNTING_RIGHTS } from '../../lib/accounting'
-import { useRunsModule } from '../../lib/modules'
-import { useAuth } from '../../auth/useAuth'
-import { AccountField } from '../accounting/AccountField'
 import { PartnerQuickSearch } from '../document/PartnerQuickSearch'
 import { partnerCustomerSource } from '../document/partnerSearch'
+import { MoneyAccountField } from './MoneyAccountField'
+import { moneyAccountRequired } from './moneyAccount'
+import { useBooksKept } from './useBooksKept'
 import {
   MAX_IBAN_LENGTH,
   MAX_NOTE_LENGTH,
@@ -33,10 +33,11 @@ import {
  * that is exactly where the mistake sits: a prepayment is <b>not</b> tax free until the service
  * is delivered.
  *
- * <p><b>The money account decides whether anything is booked.</b> Named, the amount moves in
- * the ledger from that account onto 2030 «Erhaltene Anzahlungen»; left empty, the prepayment
- * is recorded and not booked. The field only appears where this tenant keeps books here and
- * the session may read the chart (backend ADR-0128).
+ * <p><b>The money account goes with the money.</b> From the changeover day on, in the currency
+ * of the books, the prepayment books from that account onto 2030 «Erhaltene Anzahlungen», and
+ * there the account is required — a prepayment that left it out would stand in the credits and
+ * be missing from 2030 (backend ADR-0194). The field appears where this tenant keeps books here;
+ * whoever may not read the chart types the number.
  *
  * @param onSaved called after a prepayment was stored, so the caller can refresh its lists
  */
@@ -58,10 +59,7 @@ export function AdvanceDialog({
   const [partner, setPartner] = useState<Partner | undefined>(undefined)
   const [partnerTerm, setPartnerTerm] = useState('')
 
-  const { can } = useAuth()
-  const runs = useRunsModule()
-  // Both, not just the right: without the module there is no chart to pick from.
-  const booksHere = runs(ACCOUNTING_MODULE) && can(ACCOUNTING_RIGHTS.read)
+  const kept = useBooksKept(tenantId)
 
   // Adjusted while rendering rather than in an effect: a dialog reopened must not keep what
   // the last one held. Same technique as WriteOffDialog.
@@ -83,7 +81,8 @@ export function AdvanceDialog({
     },
   })
 
-  const complaint = advanceComplaint(form, partner !== undefined, today)
+  const accountRequired = moneyAccountRequired(form.valueDate, form.currency, kept.books)
+  const complaint = advanceComplaint(form, partner !== undefined, today, accountRequired)
 
   return (
     <Dialog
@@ -157,18 +156,17 @@ export function AdvanceDialog({
           />
         </div>
 
-        {/* Only where this tenant keeps books here and the session may read the chart. The
-            field decides whether the prepayment is booked at all: left empty it is recorded
-            and not booked, and nothing is guessed from an IBAN (backend ADR-0128). */}
-        {booksHere && (
-          <AccountField
-            label="Geldkonto"
+        {/* Only where this tenant keeps books here; required where the prepayment books, and
+            nothing is guessed from an IBAN (backend ADR-0194). */}
+        {kept.shown && (
+          <MoneyAccountField
             tenantId={tenantId}
-            accountType="ASSET"
+            picks={kept.picks}
             value={form.ledgerAccount}
             onChange={(number) => setForm({ ...form, ledgerAccount: number })}
-            emptyLabel="– nicht buchen –"
-            tooltip="Auf welches Konto das Geld gelangt ist. Die Gegenseite ist 2030 «Erhaltene Anzahlungen». Leer heisst: erfassen und nicht buchen."
+            required={accountRequired}
+            error={fieldErrorsOf(save.error).ledgerAccount}
+            tooltip="Auf welches Konto das Geld gelangt ist. Die Gegenseite ist 2030 «Erhaltene Anzahlungen». Ab dem Stichtag wird die Vorauszahlung gebucht und braucht ihr Geldkonto."
           />
         )}
 
@@ -194,7 +192,10 @@ export function AdvanceDialog({
             {complaint}
           </p>
         )}
-        {save.error !== null && <ErrorNotice error={save.error} />}
+        {save.error !== null &&
+          !isToldByFields(save.error, kept.shown ? ['ledgerAccount'] : []) && (
+            <ErrorNotice error={save.error} />
+          )}
       </div>
     </Dialog>
   )

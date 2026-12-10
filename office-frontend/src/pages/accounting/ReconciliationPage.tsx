@@ -16,6 +16,7 @@ import { RequireTenant } from '../../layout/RequireTenant'
 import { formatAmount, formatDate } from '../../lib/format'
 import { useRunsModule } from '../../lib/modules'
 import { listQuery } from '../../lib/paging'
+import { PAYMENT_RECEIPT_PATH, PAYMENT_RECEIPT_RIGHTS } from '../../lib/paymentReceipt'
 import {
   ACCOUNTING_MODULE,
   ACCOUNTING_RIGHTS,
@@ -25,8 +26,8 @@ import {
   UNPOSTED_REGISTER,
   attentionKey,
   catchUpResultText,
+  chosenGroups,
   chosenSources,
-  chosenTotal,
   fetchAttention,
   fetchFiscalYears,
   fetchManualEntriesOn,
@@ -35,7 +36,6 @@ import {
   fetchEntriesWithoutSource,
   fetchSourcesWithoutEntry,
   fiscalYearsKey,
-  documentCountText,
   pendingSourceKey,
   pendingSourcesKey,
   reconciliationDetailKey,
@@ -272,8 +272,8 @@ function ReconciliationRegister({
       <p className="text-small text-text-secondary">
         Eine Differenz ist kein Fehler des Programms, sondern eine Frage an einen Menschen:
         Belege von vor dem Umstellungstag werden bewusst nicht gebucht, eine Handbuchung
-        bewegt nur das Hauptbuch, und ein Kundenguthaben ohne genanntes Geldkonto erreicht das
-        Hauptbuch gar nicht.
+        bewegt nur das Hauptbuch, und ein Zahlungseingang ohne Geldkonto fehlt auf den
+        erhaltenen Anzahlungen, bis sein Geldkonto im Eingang nachgetragen ist.
       </p>
     </>
   )
@@ -295,8 +295,29 @@ function ConfirmStartLink() {
 }
 
 /**
- * «Nicht gebucht»: the issued invoices that never reached the ledger, and the catch-up run that
- * books them.
+ * The two subsidiary ledgers whose records book themselves, and so can be missing from the
+ * ledger: the receivables with their documents on 1100, the advances with their receipts on 2030
+ * (backend ADR-0120, ADR-0194).
+ */
+const SELF_BOOKING_LEDGERS = ['DEBITOR_SAMMEL', 'ERHALTENE_ANZAHLUNGEN'] as const
+
+/**
+ * What the expansion «Belege ohne Buchung» lists while no changeover day is confirmed, by the
+ * collective account it stands under. Another account lists nothing, and says nothing.
+ */
+const WITHOUT_A_DAY: Readonly<Record<string, string>> = {
+  DEBITOR_SAMMEL: 'jeder ausgestellte Beleg',
+  ERHALTENE_ANZAHLUNGEN: 'jeder Zahlungseingang in der Buchführungswährung',
+}
+
+/**
+ * «Nicht gebucht»: the issued documents and the receipts that never reached the ledger, and the
+ * catch-up run that books them.
+ *
+ * <p><b>A receipt waits here as a document does</b> (backend ADR-0194): from the changeover day
+ * on it books itself, money account against 2030, and the run books it with the assignments that
+ * waited for it. One recorded without its money account shows the reason and takes no tick — its
+ * account is named in the receipt.
  *
  * <p><b>Without a confirmed changeover day there is no list but a sentence.</b> Then nothing
  * books itself and nothing is caught up; a list of all issued invoices would answer the wrong
@@ -335,15 +356,22 @@ function UnpostedRegister({
     enabled: startConfirmed === true && running,
   })
   // Switched off, the proposal answers 409; what was left behind is still worth seeing, so the
-  // register reads the expansion of the report instead and offers no ticks.
+  // register reads the expansions of the report instead — both ledgers that book themselves —
+  // and offers no ticks.
   const waiting = useQuery({
-    queryKey: reconciliationDetailKey(tenantId, 'DEBITOR_SAMMEL', 'unposted-register', ''),
-    queryFn: () =>
-      fetchSourcesWithoutEntry(
-        tenantId,
-        'DEBITOR_SAMMEL',
-        listQuery({ limit: PENDING_SOURCES_LIMIT }),
-      ),
+    queryKey: reconciliationDetailKey(tenantId, 'ALL', 'unposted-register', ''),
+    queryFn: async () =>
+      (
+        await Promise.all(
+          SELF_BOOKING_LEDGERS.map((systemKey) =>
+            fetchSourcesWithoutEntry(
+              tenantId,
+              systemKey,
+              listQuery({ limit: PENDING_SOURCES_LIMIT }),
+            ),
+          ),
+        )
+      ).flat(),
     enabled: startConfirmed === true && !running,
   })
 
@@ -428,7 +456,7 @@ function UnpostedRegister({
 
       <Panel
         padded={false}
-        title="Ausgestellte Belege ohne Buchung"
+        title="Belege und Zahlungseingänge ohne Buchung"
         action={
           mayRun ? (
             <Button onClick={() => setConfirming(true)} disabled={chosen.length === 0}>
@@ -439,7 +467,7 @@ function UnpostedRegister({
       >
         {total > rows.length && (
           <p className="px-5 pb-3 text-small text-text-secondary">
-            Angezeigt werden die neuesten {rows.length} von {total} Belegen. Nach dem Lauf rücken die
+            Angezeigt werden die neuesten {rows.length} von {total}. Nach dem Lauf rücken die
             übrigen nach.
           </p>
         )}
@@ -452,7 +480,7 @@ function UnpostedRegister({
           empty={
             <EmptyState
               title="Alles gebucht"
-              description="Seit dem Stichtag hat jeder ausgestellte Beleg seine Buchung."
+              description="Seit dem Stichtag hat jeder ausgestellte Beleg und jeder Zahlungseingang seine Buchung."
             />
           }
           selected={mayRun ? selected : undefined}
@@ -462,18 +490,21 @@ function UnpostedRegister({
         />
       </Panel>
       <p className="text-small text-text-secondary">
-        Belege vor dem Stichtag stehen hier nicht: diese Zeit wurde von Hand gebucht, dort wird
-        nichts nachgetragen. Gebucht wird jeder Beleg auf sein Belegdatum; liegt es in einem
-        abgeschlossenen Jahr, steht der Grund in der Zeile, und die Buchung gehört als
-        Nachtragsbuchung ins laufende Jahr. Der Betrag sagt, was der Beleg auf dem Sammelkonto
-        bewegt: eine Gutschrift steht mit Minus.
+        Belege und Zahlungseingänge vor dem Stichtag stehen hier nicht: diese Zeit wurde von Hand
+        gebucht, dort wird nichts nachgetragen. Gebucht wird jeder Beleg auf sein Belegdatum und
+        jeder Zahlungseingang auf seine Valuta — Geldkonto an «Erhaltene Anzahlungen», samt den
+        Zuweisungen, die auf ihn gewartet haben. Liegt das Datum in einem abgeschlossenen Jahr,
+        steht der Grund in der Zeile, und die Buchung gehört als Nachtragsbuchung ins laufende
+        Jahr. Fehlt einem Zahlungseingang das Geldkonto, steht auch das in der Zeile; das
+        Geldkonto wird im Eingang nachgetragen. Der Betrag sagt, was der Datensatz auf seinem
+        Sammelkonto bewegt: eine Gutschrift steht mit Minus.
       </p>
 
       <Dialog
         open={confirming}
         onClose={() => setConfirming(false)}
         title="Nachbuchen"
-        description="Je Beleg entsteht eine eigene Buchung in einer eigenen Transaktion."
+        description="Jeder Beleg und jeder Zahlungseingang wird in einer eigenen Transaktion gebucht."
         footer={
           <>
             <Button variant="secondary" onClick={() => setConfirming(false)}>
@@ -490,14 +521,18 @@ function UnpostedRegister({
         }
       >
         <div className="grid gap-2 text-body text-text-secondary">
+          {/* One sentence per collective account: a document moves 1100 and a receipt 2030,
+              on opposite sides, so one sum over both would describe no account. */}
+          {chosenGroups(chosen).map((group) => (
+            <p key={group.account}>
+              <strong className="text-text-primary">{group.count}</strong>, zusammen{' '}
+              {formatAmount(group.total)} {group.account}.
+            </p>
+          ))}
           <p>
-            <strong className="text-text-primary">{documentCountText(chosen.length)}</strong>,
-            zusammen {formatAmount(chosenTotal(chosen))} auf dem Sammelkonto.
-          </p>
-          <p>
-            Buchungsdatum ist jeweils das Belegdatum. Ein Beleg, der inzwischen gebucht wurde oder
-            dessen Periode gesperrt ist, wird übersprungen und mit dem Grund aufgeführt — die
-            übrigen laufen trotzdem durch.
+            Buchungsdatum ist jeweils das Belegdatum, bei einem Zahlungseingang die Valuta. Was
+            inzwischen gebucht wurde oder dessen Periode gesperrt ist, wird übersprungen und mit
+            dem Grund aufgeführt — die übrigen laufen trotzdem durch.
           </p>
           <p className="text-small text-text-tertiary">
             Ein gebuchter Beleg lässt sich danach nicht mehr zurückstellen; korrigiert wird über
@@ -590,6 +625,7 @@ function Expansions({
    */
   startConfirmed: boolean | undefined
 }) {
+  const { can } = useAuth()
   const manualKey = `${row.systemKey}:manual`
   const waitingKey = `${row.systemKey}:waiting`
   const orphanKey = `${row.systemKey}:orphans`
@@ -659,17 +695,32 @@ function Expansions({
         >
           <summary className="cursor-pointer text-body">Belege ohne Buchung</summary>
           <div className="pt-2 text-body">
-            {/* Only the receivables list documents; the customer credits never do, so the
-                sentence would claim something about them that is not so. */}
-            {startConfirmed === false && row.systemKey === 'DEBITOR_SAMMEL' && (
+            {/* Only the two ledgers that book themselves list anything here: the receivables
+                their documents, the advances their receipts (backend ADR-0194). */}
+            {startConfirmed === false && WITHOUT_A_DAY[row.systemKey] !== undefined && (
               <p className="flex flex-wrap items-baseline gap-2 pb-2 text-text-secondary">
                 <span>
-                  Es ist noch kein Stichtag bestätigt — deshalb wird nichts gebucht, und jeder
-                  ausgestellte Beleg steht hier.
+                  Es ist noch kein Stichtag bestätigt — deshalb wird nichts gebucht, und{' '}
+                  {WITHOUT_A_DAY[row.systemKey]} steht hier.
                 </span>
                 <ConfirmStartLink />
               </p>
             )}
+            {startConfirmed === true &&
+              row.systemKey === 'ERHALTENE_ANZAHLUNGEN' &&
+              (waiting.data ?? []).length > 0 && (
+                <p className="flex flex-wrap items-baseline gap-2 pb-2 text-text-secondary">
+                  <span>
+                    Ein Zahlungseingang ohne Geldkonto lässt sich nicht nachbuchen: sein Geldkonto
+                    wird im Eingang nachgetragen.
+                  </span>
+                  {can(PAYMENT_RECEIPT_RIGHTS.read) && (
+                    <Link to={PAYMENT_RECEIPT_PATH} className="underline">
+                      Zu den Zahlungseingängen
+                    </Link>
+                  )}
+                </p>
+              )}
             {waiting.error !== null && <ErrorNotice error={waiting.error} />}
             {(waiting.data ?? []).length === 0 && !waiting.isLoading && (
               <p className="text-text-tertiary">

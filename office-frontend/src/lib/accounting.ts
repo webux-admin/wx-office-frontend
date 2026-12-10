@@ -1051,7 +1051,13 @@ export type ReconciliationRow = {
   /** Absent where the tenant has not assigned the key — then nothing was compared either. */
   accountNumber?: string
   accountName?: string
+  /**
+   * What the ledger holds, positive on the side the account is kept on: 1100 on the debit side,
+   * 2030 on the credit side — so a credit balance on 2030 reads as the plus it is and not as a
+   * difference to the subsidiary ledger (backend ADR-0194).
+   */
   ledgerAmount?: number
+  /** What the subsidiary ledger behind it holds, on the same side. */
   subsidiaryAmount?: number
   /**
    * Ledger minus subsidiary ledger, absent where one of the two is missing.
@@ -1203,8 +1209,9 @@ export type UnpostedSource = {
   reference: string
   day: string
   /**
-   * What it would book on the collective account: negative where it lowers it — a Gutschrift,
-   * the counter document of an invoice (backend ADR-0156).
+   * What it would book on its collective account, on the side that account is kept on: a
+   * document on 1100, a receipt on 2030 (backend ADR-0194). Negative where it lowers it — a
+   * Gutschrift, the counter document of an invoice (backend ADR-0156).
    */
   amount: number
   /** Whom it was issued to, as the record froze the name; absent where it names nobody. */
@@ -1402,6 +1409,61 @@ export function chosenTotal(rows: readonly Pick<UnpostedSource, 'amount'>[]): nu
 export function documentCountText(count: number): string {
   return count === 1 ? '1 Beleg' : `${count} Belege`
 }
+
+/**
+ * «1 Zahlungseingang» or «3 Zahlungseingänge» — a prepayment counts among them, it is a receipt
+ * of its own kind (backend ADR-0104).
+ */
+export function receiptCountText(count: number): string {
+  return count === 1 ? '1 Zahlungseingang' : `${count} Zahlungseingänge`
+}
+
+/** The kind a receipt waits under — `SourceKind.ADVANCE`, the one kind of every receipt (backend ADR-0194). */
+const RECEIPT_SOURCE_KIND = 'ADVANCE'
+
+/** What the dialog of the catch-up run says about the ticked records of one collective account. */
+export type ChosenGroup = {
+  /** «1 Beleg», «3 Zahlungseingänge». */
+  count: string
+  /** What they move on their account together, with the sign each carries. */
+  total: number
+  /** Where they move it, as the end of the sentence. */
+  account: string
+}
+
+/**
+ * The ticked records, one group per collective account they book on, in the order the kinds
+ * first appear: documents on the receivables, receipts on the advances.
+ *
+ * <p><b>Never one sum across both.</b> A document moves 1100 on the debit side and a receipt
+ * moves 2030 on the credit side; added up, the figure would describe no account at all
+ * (backend ADR-0194).
+ *
+ * @param rows the ticked rows, as `chosenSources` gives them
+ * @returns one group per kind of record; empty where nothing is ticked
+ */
+export function chosenGroups(
+  rows: readonly Pick<UnpostedSource, 'sourceKind' | 'amount'>[],
+): ChosenGroup[] {
+  const byKind = new Map<string, Pick<UnpostedSource, 'amount'>[]>()
+  for (const row of rows) {
+    byKind.set(row.sourceKind, [...(byKind.get(row.sourceKind) ?? []), row])
+  }
+  return [...byKind].map(([kind, members]) =>
+    kind === RECEIPT_SOURCE_KIND
+      ? {
+          count: receiptCountText(members.length),
+          total: chosenTotal(members),
+          account: 'auf dem Konto der erhaltenen Anzahlungen',
+        }
+      : {
+          count: documentCountText(members.length),
+          total: chosenTotal(members),
+          account: 'auf dem Sammelkonto der Debitoren',
+        },
+  )
+}
+
 
 /** The one sentence above the three lists of a finished catch-up run. */
 export function catchUpResultText(result: CatchUpRunResult): string {

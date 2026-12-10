@@ -23,8 +23,10 @@ let orphans: unknown[] = []
 let attention: Record<string, unknown> = {}
 /** The stretches the bookkeeping was off, as the report carries them. */
 let offPeriods: unknown[] = []
-/** What the register «Nicht gebucht» lists while the module is off. */
+/** What the register «Nicht gebucht» lists while the module is off, and what 1100 expands to. */
 let waiting: unknown[] = []
+/** What 2030 expands to: the receipts that belong there and are missing (backend ADR-0194). */
+let waitingReceipts: unknown[] = []
 /** What the proposal of the catch-up run answers. */
 let pending: Record<string, unknown> = {}
 /** What the catch-up run answers. */
@@ -56,6 +58,23 @@ function auth(permissions: string[], modules: string[] = ['ACCOUNTING']): AuthSt
 
 const READER = auth([ACCOUNTING_RIGHTS.read])
 const POSTER = auth([ACCOUNTING_RIGHTS.read, ACCOUNTING_RIGHTS.post])
+/** Reads the books and the receipts behind 2030. */
+const CLERK = auth([ACCOUNTING_RIGHTS.read, 'INVOICE_READ'])
+
+/** A receipt as the 2030 ledger lists it: «Eingang» and its id, positive on the credit side. */
+function receiptSource(over: Record<string, unknown> = {}) {
+  return {
+    sourceKind: 'ADVANCE',
+    sourceId: 77,
+    reference: 'Eingang 77',
+    day: '2026-08-20',
+    amount: 500,
+    partner: 'Muster AG',
+    bookable: true,
+    label: 'Zahlungseingang',
+    ...over,
+  }
+}
 
 function stubFetch() {
   vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
@@ -94,6 +113,8 @@ function stubFetch() {
       body = attention
     } else if (url.includes('entries-without-source')) {
       body = orphans
+    } else if (url.includes('/ERHALTENE_ANZAHLUNGEN/sources-without-entry')) {
+      body = waitingReceipts
     } else if (url.includes('sources-without-entry')) {
       body = waiting
     } else if (url.includes('/reconciliation')) {
@@ -111,6 +132,7 @@ function stubFetch() {
 beforeEach(() => {
   asked = []
   posted = []
+  waitingReceipts = []
   pending = {
     from: '2026-07-01',
     total: 2,
@@ -254,6 +276,24 @@ async function open(summary: string) {
   )
   if (expansion === undefined) {
     throw new Error(`keine Aufklappung «${summary}»`)
+  }
+  await act(async () => {
+    expansion.open = true
+    expansion.dispatchEvent(new Event('toggle'))
+  })
+  await settle()
+}
+
+/**
+ * Opens the expansion with that summary under the n-th collective account, counted from zero:
+ * 1100 is the first, 2030 the second.
+ */
+async function openNth(summary: string, index: number) {
+  const expansion = Array.from(container.querySelectorAll('details')).filter(
+    (node) => node.querySelector('summary')?.textContent === summary,
+  )[index]
+  if (expansion === undefined) {
+    throw new Error(`keine ${index + 1}. Aufklappung «${summary}»`)
   }
   await act(async () => {
     expansion.open = true
@@ -497,6 +537,132 @@ describe('ReconciliationPage', () => {
 
     expect(text()).toContain('2 Belege')
     expect(text()).toContain('zusammen 955.10 auf dem Sammelkonto')
+  })
+
+  /**
+   * <b>Receipts wait in the same register, and are summed apart.</b> A document moves 1100 on
+   * the debit side, a receipt 2030 on the credit side; one sum over both would describe no
+   * account (backend ADR-0194). Both kinds travel to the run with their kind.
+   */
+  it('reconciliationPageSumsDocumentsAndReceiptsApartTest', async () => {
+    pending = {
+      from: '2026-07-01',
+      total: 2,
+      rows: [
+        {
+          sourceKind: 'DOCUMENT',
+          sourceId: 31,
+          reference: 'RE-2026-0412',
+          day: '2026-08-18',
+          amount: 1080.1,
+          partner: 'Druckerei Meier AG',
+          bookable: true,
+          label: 'Rechnung',
+        },
+        receiptSource(),
+      ],
+    }
+    await render(POSTER, '/buchhaltung/abstimmung?ansicht=nicht-gebucht')
+
+    expect(text()).toContain('Belege und Zahlungseingänge ohne Buchung')
+    await click(boxLabelled('Rechnung RE-2026-0412 markieren'))
+    await click(boxLabelled('Zahlungseingang Eingang 77 markieren'))
+    await click(button('Nachbuchen (2)'))
+
+    expect(text()).toContain('1 Beleg, zusammen 1’080.10 auf dem Sammelkonto der Debitoren.')
+    expect(text()).toContain(
+      '1 Zahlungseingang, zusammen 500.00 auf dem Konto der erhaltenen Anzahlungen.',
+    )
+    expect(text()).not.toContain('1’580.10')
+    expect(text()).toContain('bei einem Zahlungseingang die Valuta')
+
+    await click(button('Jetzt nachbuchen'))
+
+    expect(posted[0].body).toEqual({
+      sources: [
+        { sourceKind: 'DOCUMENT', sourceId: 31 },
+        { sourceKind: 'ADVANCE', sourceId: 77 },
+      ],
+    })
+  })
+
+  /**
+   * A receipt recorded without its money account cannot be caught up: it shows the reason and
+   * takes no tick — its account is named in the receipt.
+   */
+  it('reconciliationPageShowsAReceiptWithoutAccountWithItsReasonTest', async () => {
+    const reason =
+      'Der Zahlungseingang wurde ohne Geldkonto erfasst. In der Liste der Zahlungseingänge «Geldkonto nachtragen» wählen.'
+    pending = {
+      from: '2026-07-01',
+      total: 1,
+      rows: [receiptSource({ bookable: false, reason })],
+    }
+    await render(POSTER, '/buchhaltung/abstimmung?ansicht=nicht-gebucht')
+
+    expect(text()).toContain(reason)
+    expect(boxLabelled('Zahlungseingang Eingang 77 markieren')).toBeUndefined()
+  })
+
+  /** With the module off, the register reads both ledgers that book themselves. */
+  it('reconciliationPageWithTheModuleOffListsBothLedgersTest', async () => {
+    waitingReceipts = [receiptSource()]
+
+    await render(
+      auth([ACCOUNTING_RIGHTS.read, ACCOUNTING_RIGHTS.post], []),
+      '/buchhaltung/abstimmung?ansicht=nicht-gebucht',
+    )
+
+    expect(text()).toContain('RE-2026-0412')
+    expect(text()).toContain('Eingang 77')
+    expect(asked.some((url) => url.includes('/DEBITOR_SAMMEL/sources-without-entry'))).toBe(true)
+    expect(
+      asked.some((url) => url.includes('/ERHALTENE_ANZAHLUNGEN/sources-without-entry')),
+    ).toBe(true)
+  })
+
+  /**
+   * Without a day, the expansion of 2030 says what it lists — every receipt in the currency of
+   * the books —, as the one of 1100 says it of the documents.
+   */
+  it('reconciliationPageExpansionOfTheAdvancesWithoutADayTest', async () => {
+    attention = { ...attention, postingStartsOn: null }
+    await render()
+
+    await openNth('Belege ohne Buchung', 1)
+
+    expect(text()).toContain(
+      'Es ist noch kein Stichtag bestätigt — deshalb wird nichts gebucht, und jeder Zahlungseingang in der Buchführungswährung steht hier.',
+    )
+  })
+
+  /**
+   * Receipts waiting on 2030 come with the way to heal them: the money account is named in the
+   * receipt, and whoever may read the receipts gets the link there.
+   */
+  it('reconciliationPageExpansionOfTheAdvancesLeadsToTheReceiptsTest', async () => {
+    waitingReceipts = [receiptSource()]
+    await render(CLERK)
+
+    await openNth('Belege ohne Buchung', 1)
+
+    expect(text()).toContain('Eingang 77')
+    expect(text()).toContain('sein Geldkonto wird im Eingang nachgetragen')
+    const link = Array.from(container.querySelectorAll('a')).find(
+      (candidate) => candidate.textContent === 'Zu den Zahlungseingängen',
+    )
+    expect(link?.getAttribute('href')).toBe('/zahlungen')
+  })
+
+  /** Without the right to read the receipts, the sentence stands and the link does not. */
+  it('reconciliationPageExpansionOfTheAdvancesWithoutTheReceiptRightTest', async () => {
+    waitingReceipts = [receiptSource()]
+    await render(READER)
+
+    await openNth('Belege ohne Buchung', 1)
+
+    expect(text()).toContain('sein Geldkonto wird im Eingang nachgetragen')
+    expect(text()).not.toContain('Zu den Zahlungseingängen')
   })
 
   /** Skipped and failed records stand in the result with their sentence. */

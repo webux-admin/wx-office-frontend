@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
+import { NOT_AN_ACCOUNT_NUMBER } from './moneyAccount'
 import {
+  ADVANCE_WITHOUT_ACCOUNT,
   MAX_NOTE_LENGTH,
+  REFUND_WITHOUT_ACCOUNT,
   advanceComplaint,
   creditUseComplaint,
   emptyAdvance,
@@ -74,6 +77,21 @@ describe('advanceComplaint', () => {
     expect(advanceComplaint(advance({ note: 'N'.repeat(MAX_NOTE_LENGTH + 1) }), true, TODAY))
       .toContain(String(MAX_NOTE_LENGTH))
   })
+
+  /**
+   * <b>Where the prepayment books, its money account is required</b> — the same rule as an
+   * ordinary receipt, or 2030 would miss what the credits hold (backend ADR-0194).
+   */
+  it('advanceComplaintWithoutTheMoneyAccountTest', () => {
+    expect(advanceComplaint(advance(), true, TODAY, true)).toBe(ADVANCE_WITHOUT_ACCOUNT)
+    expect(advanceComplaint(advance({ ledgerAccount: '1020' }), true, TODAY, true)).toBeNull()
+    expect(advanceComplaint(advance(), true, TODAY, false)).toBeNull()
+  })
+
+  it('advanceComplaintWithABrokenMoneyAccountTest', () => {
+    expect(advanceComplaint(advance({ ledgerAccount: '10 20' }), true, TODAY))
+      .toBe(NOT_AN_ACCOUNT_NUMBER)
+  })
 })
 
 // --- creditUseComplaint ----------------------------------------------------
@@ -108,6 +126,25 @@ describe('creditUseComplaint', () => {
   it('creditUseComplaintWithoutABookingDateTest', () => {
     expect(creditUseComplaint(use({ bookingDate: '' }), 500, TODAY))
       .toContain('Buchungsdatum')
+  })
+
+  /**
+   * <b>A refund that books names the account the money left from</b>, or 2030 keeps a debt
+   * that was paid (backend ADR-0194).
+   */
+  it('creditUseComplaintWithoutTheMoneyAccountTest', () => {
+    expect(creditUseComplaint(use(), 500, TODAY, true)).toBe(REFUND_WITHOUT_ACCOUNT)
+    expect(creditUseComplaint(use({ ledgerAccount: '1020' }), 500, TODAY, true)).toBeNull()
+    expect(creditUseComplaint(use(), 500, TODAY, false)).toBeNull()
+  })
+
+  /** A release moves no money, so no account is asked — not even a broken one. */
+  it('creditUseComplaintOnAReleaseTest', () => {
+    expect(creditUseComplaint(use({ reason: 'RELEASE_UNCLAIMED' }), 500, TODAY, true))
+      .toBeNull()
+    expect(
+      creditUseComplaint(use({ reason: 'RELEASE_UNCLAIMED', ledgerAccount: 'Bank' }), 500, TODAY),
+    ).toBeNull()
   })
 })
 
@@ -167,13 +204,15 @@ describe('toAdvancePayload', () => {
   })
 
   /**
-   * The field that decides whether the prepayment reaches the ledger at all.
+   * The account the prepayment books from, trimmed.
    *
-   * <p>Empty is a real answer and not a missing one: recorded and not booked. Nothing is
+   * <p>Empty travels as nothing: where the prepayment books, the complaint has refused it
+   * before, and where it does not, nothing is booked anyway (backend ADR-0194). Nothing is
    * guessed from the payment account printed on an invoice.
    */
   it('toAdvancePayloadWithALedgerAccountTest', () => {
     expect(toAdvancePayload(advance({ ledgerAccount: '1020' }), 42).ledgerAccount).toBe('1020')
+    expect(toAdvancePayload(advance({ ledgerAccount: ' 1020 ' }), 42).ledgerAccount).toBe('1020')
     expect(toAdvancePayload(advance(), 42).ledgerAccount).toBeUndefined()
   })
 })
@@ -209,6 +248,7 @@ describe('toCreditUsePayload', () => {
    */
   it('toCreditUsePayloadWithALedgerAccountTest', () => {
     expect(toCreditUsePayload(use({ ledgerAccount: '1020' })).ledgerAccount).toBe('1020')
+    expect(toCreditUsePayload(use({ ledgerAccount: ' 1020 ' })).ledgerAccount).toBe('1020')
     expect(toCreditUsePayload(use()).ledgerAccount).toBeUndefined()
     expect(toCreditUsePayload(
       use({ reason: 'RELEASE_UNCLAIMED', ledgerAccount: '1020' })).ledgerAccount)

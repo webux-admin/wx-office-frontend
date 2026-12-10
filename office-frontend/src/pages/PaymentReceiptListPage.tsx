@@ -12,11 +12,13 @@ import { TextField } from '../components/TextField'
 import { useQuickSearch } from '../components/useQuickSearch'
 import { useAuth } from '../auth/useAuth'
 import { RequireTenant } from '../layout/RequireTenant'
+import { attentionKey, pendingSourcesKey } from '../lib/accounting'
 import { formatAmount, formatDate } from '../lib/format'
 import { openItemsKey } from '../lib/openItem'
 import { emptyPage, PAGE_SIZE } from '../lib/paging'
 import {
   PAYMENT_RECEIPT_RIGHTS,
+  RECEIPT_POSTINGS,
   RECEIPT_STATES,
   RECEIPT_STATE_ORDER,
   fetchPaymentReceipt,
@@ -41,6 +43,10 @@ import { PaymentReceiptDialog } from './payment/PaymentReceiptDialog'
  * — one Rechnung is open and a payment comes in for it. This screen is the way for the bank
  * statement — money arrives, and what it belongs to turns out afterwards. Both call the same
  * endpoints (ADR-0037).
+ *
+ * <p><b>A receipt that is missing on 2030 says so in its row.</b> From the changeover day on
+ * every receipt books itself; one recorded without its money account is held up until somebody
+ * who may book names it in the receipt (backend ADR-0194).
  */
 export function PaymentReceiptListPage() {
   return (
@@ -54,6 +60,7 @@ function PaymentReceipts({ tenantId }: { tenantId: number }) {
   const { can } = useAuth()
   const queryClient = useQueryClient()
   const mayRecord = can(PAYMENT_RECEIPT_RIGHTS.record)
+  const mayPost = can(PAYMENT_RECEIPT_RIGHTS.post)
   const invoiceKind = salesDocumentFor('INVOICE')
 
   const search = useQuickSearch()
@@ -96,11 +103,17 @@ function PaymentReceipts({ tenantId }: { tenantId: number }) {
 
   /**
    * After an assignment three lists are stale at once: this one, the open items, and the
-   * invoice list with its «Offen» column.
+   * invoice list with its «Offen» column. A receipt books itself from the changeover day on, so
+   * the books are stale as well — journal, reconciliation, «Nicht gebucht» and the attention
+   * above the drafts —, the same four the catch-up run refreshes (backend ADR-0194).
    */
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: paymentReceiptsKey(tenantId) })
     void queryClient.invalidateQueries({ queryKey: openItemsKey(tenantId) })
+    void queryClient.invalidateQueries({ queryKey: pendingSourcesKey(tenantId) })
+    void queryClient.invalidateQueries({ queryKey: attentionKey(tenantId) })
+    void queryClient.invalidateQueries({ queryKey: ['accounting-reconciliation', tenantId] })
+    void queryClient.invalidateQueries({ queryKey: ['accounting-journal', tenantId] })
     if (invoiceKind) {
       void queryClient.invalidateQueries({
         queryKey: salesDocumentListKey(invoiceKind, tenantId),
@@ -164,9 +177,17 @@ function PaymentReceipts({ tenantId }: { tenantId: number }) {
     {
       key: 'state',
       header: 'Zustand',
-      render: (row) => <Badge tone={toneOf(row.state)}>{RECEIPT_STATES[row.state]}</Badge>,
+      render: (row) => (
+        <span className="flex flex-wrap gap-1">
+          <Badge tone={toneOf(row.state)}>{RECEIPT_STATES[row.state]}</Badge>
+          {row.posting === 'UNPOSTED' && (
+            <Badge tone="danger">{RECEIPT_POSTINGS.UNPOSTED}</Badge>
+          )}
+        </span>
+      ),
     },
   ]
+  const heldUp = shown.content.some((row) => row.posting === 'UNPOSTED')
 
   return (
     <>
@@ -246,6 +267,16 @@ function PaymentReceipts({ tenantId }: { tenantId: number }) {
           />
         </Panel>
 
+        {heldUp && (
+          <p className="text-body text-text-secondary">
+            «{RECEIPT_POSTINGS.UNPOSTED}»: der Eingang gehört auf 2030 «Erhaltene Anzahlungen»,
+            steht aber nicht dort. Er lässt sich erst zuweisen, wenn er gebucht ist —{' '}
+            {mayPost
+              ? 'im Eingang mit «Geldkonto nachtragen».'
+              : 'das Geldkonto trägt nach, wer das Recht «Verbuchen» hat.'}
+          </p>
+        )}
+
         {!mayRecord && (
           <p className="text-body text-text-secondary">
             Zum Erfassen und Zuweisen fehlt das Recht «Zahlung erfassen».
@@ -271,6 +302,7 @@ function PaymentReceipts({ tenantId }: { tenantId: number }) {
           currency={single.data.currency}
           receipt={single.data}
           mayRecord={mayRecord}
+          mayPost={mayPost}
           onClose={() => setOpened(null)}
           onSaved={refresh}
         />

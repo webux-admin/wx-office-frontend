@@ -2865,6 +2865,13 @@ export type CustomerCreditBalance = {
 export type ReceiptState = 'OPEN' | 'PARTIAL' | 'ASSIGNED' | 'REVERSED'
 
 /**
+ * Where a receipt stands against 2030 «Erhaltene Anzahlungen» (backend ADR-0194): booked there,
+ * missing although it belongs there — recorded from the changeover day on without a money
+ * account —, or outside the books (before that day, another currency, no 2030, taken back).
+ */
+export type ReceiptPostingState = 'POSTED' | 'UNPOSTED' | 'NOT_KEPT'
+
+/**
  * Money that arrived, before it belongs to any Rechnung.
  *
  * <p>Append only, like the settlement lines it feeds: a receipt entered wrongly is taken back
@@ -2891,11 +2898,15 @@ export type PaymentReceipt = {
   /** What the bank calls this entry. Empty until a statement import fills it. */
   externalReference?: string
   note?: string
+  /** The account of the chart the money landed on, as it was recorded; absent where none was named. */
+  ledgerAccount?: string
   /** What of it is already spread over Rechnungen. */
   assigned: number
   /** What is left to spread. Never negative — more than arrived cannot be assigned. */
   unassigned: number
   state: ReceiptState
+  /** Where it stands against 2030; absent on an answer that did not ask the books. */
+  posting?: ReceiptPostingState
   /** The settlement lines it produced. Empty on the list, filled on the single receipt. */
   assignments: Payment[]
   /** Set on a counter receipt: the receipt it takes back. */

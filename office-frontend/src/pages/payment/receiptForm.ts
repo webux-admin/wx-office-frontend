@@ -1,6 +1,7 @@
 import { formatAmount, isCompleteIsoDate, parseDecimal, toIsoDate } from '../../lib/format'
 import type { AssignmentBody, RecordReceiptBody } from '../../lib/paymentReceipt'
 import type { OpenItem } from '../../lib/types'
+import { moneyAccountComplaint } from './moneyAccount'
 
 /**
  * The receipt dialog as a piece of state, with the checks it can make itself.
@@ -33,6 +34,8 @@ export type ReceiptForm = {
   payerName: string
   payerReference: string
   note: string
+  /** The account of the chart the money landed on; required where the receipt books. */
+  ledgerAccount: string
   rows: AssignmentRow[]
 }
 
@@ -44,6 +47,10 @@ export const MAX_NAME_LENGTH = 70
 
 /** Longest reference the column holds; a QR reference has 27, a SCOR up to 25. */
 export const MAX_REFERENCE_LENGTH = 40
+
+/** What a receipt that books is told when it names no money account (backend ADR-0194). */
+export const RECEIPT_WITHOUT_ACCOUNT =
+  'Das Geldkonto fehlt: ab dem Stichtag wird jeder Eingang gebucht — Geldkonto an «Erhaltene Anzahlungen».'
 
 /**
  * What a receipt starts as: nothing typed, valued today, in the tenant's currency.
@@ -63,6 +70,7 @@ export function emptyReceipt(currency = 'CHF', today = toIsoDate()): ReceiptForm
     payerName: '',
     payerReference: '',
     note: '',
+    ledgerAccount: '',
     rows: [],
   }
 }
@@ -166,11 +174,19 @@ export function withFoundItem(
  * cannot be handed out — everything beyond that is the backend's, including whether a
  * Rechnung still owes anything at the moment of saving.
  *
- * @param form  what is typed
- * @param today the day the mask runs on, as `yyyy-MM-dd`
+ * <p>The money account is the second: where the receipt books, it cannot be stored without
+ * one, and the mask that knows the books says so before the server has to.
+ *
+ * @param form            what is typed
+ * @param today           the day the mask runs on, as `yyyy-MM-dd`
+ * @param accountRequired whether this receipt books, from `moneyAccountRequired`
  * @returns the German complaint, or `null` when nothing is obviously wrong
  */
-export function receiptComplaint(form: ReceiptForm, today = toIsoDate()): string | null {
+export function receiptComplaint(
+  form: ReceiptForm,
+  today = toIsoDate(),
+  accountRequired = false,
+): string | null {
   const amount = parseDecimal(form.amount)
   if (form.amount.trim() === '' || amount === null) {
     return 'Der Betrag ist keine Zahl, zum Beispiel 1250.00.'
@@ -195,6 +211,10 @@ export function receiptComplaint(form: ReceiptForm, today = toIsoDate()): string
   }
   if (form.note.length > MAX_NOTE_LENGTH) {
     return `Die Notiz fasst höchstens ${MAX_NOTE_LENGTH} Zeichen.`
+  }
+  const account = moneyAccountComplaint(form.ledgerAccount, accountRequired, RECEIPT_WITHOUT_ACCOUNT)
+  if (account !== null) {
+    return account
   }
   for (const row of form.rows) {
     const share = parseDecimal(row.amount)
@@ -225,6 +245,7 @@ export function toReceiptPayload(form: ReceiptForm, partnerId?: number): RecordR
   const payerName = form.payerName.trim()
   const payerReference = form.payerReference.trim()
   const note = form.note.trim()
+  const ledgerAccount = form.ledgerAccount.trim()
   return {
     partnerId,
     payerName: payerName === '' ? undefined : payerName,
@@ -233,6 +254,7 @@ export function toReceiptPayload(form: ReceiptForm, partnerId?: number): RecordR
     valueDate: form.valueDate,
     payerReference: payerReference === '' ? undefined : payerReference,
     note: note === '' ? undefined : note,
+    ledgerAccount: ledgerAccount === '' ? undefined : ledgerAccount,
   }
 }
 

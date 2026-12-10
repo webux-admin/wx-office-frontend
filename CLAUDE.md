@@ -48,7 +48,14 @@ Stand der Module (in dieser Reihenfolge gebaut):
   (ADR-0079 bis ADR-0081, Backend ADR-0155 bis ADR-0157). Wer einen Überschuss **einbehält**,
   bekommt im Ausbuchungsdialog die Valuta der jüngsten Zahlung als Buchungsdatum und eine
   Warnung, wenn das Datum in einem anderen Kalenderquartal liegt; speichern bleibt möglich
-  (ADR-0104, Backend ADR-0193). Der **Kommentar** einer freien Position
+  (ADR-0104, Backend ADR-0193). Zahlungseingang, Vorauszahlung und Rückzahlung nennen ihr
+  **Geldkonto** («Geldkonto»), wo die Buchhaltung läuft — aus dem Kontenplan gewählt mit
+  `ACCOUNTING_READ`, sonst getippt —, und verlangen es, wo die Bücher den Tag halten und das Geld
+  auf ihre Währung lautet (`moneyAccountRequired`; die Rückzahlung nur mit einem Konto auf 2030);
+  ohne die Bücher zu kennen sagt es der Server am Feld. Ein Eingang, der auf 2030 fehlt, trägt in
+  der Liste «fehlt auf 2030» und wird im Eingang mit «Geldkonto nachtragen» gebucht
+  (`ACCOUNTING_POST`); «Nicht gebucht» listet Zahlungseingänge neben den Belegen und summiert im
+  Dialog je Sammelkonto (ADR-0105, Backend ADR-0194). Der **Kommentar** einer freien Position
   und die **Kommentarzeile** sind derselbe Editor wie der Text einer Zeit: formatiert statt Zeichen,
   Leiste oben, Enter macht dort eine neue Zeile; die Positionstabelle zeigt beide so, wie sie
   gedruckt werden (`FormattedText`, ADR-0091, Backend ADR-0170). Ein Beleg mit **mehreren

@@ -1,6 +1,13 @@
 import { api } from './api'
 import { listQuery } from './paging'
-import type { OpenItem, Page, PaymentKind, PaymentReceipt, ReceiptState } from './types'
+import type {
+  OpenItem,
+  Page,
+  PaymentKind,
+  PaymentReceipt,
+  ReceiptPostingState,
+  ReceiptState,
+} from './types'
 
 /**
  * The payment receipts of a tenant: where their screen lives, what rights it runs on, and the
@@ -19,16 +26,20 @@ import type { OpenItem, Page, PaymentKind, PaymentReceipt, ReceiptState } from '
 export const PAYMENT_RECEIPT_PATH = '/zahlungen'
 
 /**
- * The two rights these screens run on.
+ * The rights these screens run on.
  *
  * <p>No right of its own: recording money and assigning it are the responsibility
  * `INVOICE_PAYMENT_RECORD` was created for — both change what the books say is still owed.
  * Whoever may record a payment at the Rechnung does the same thing here by another route
  * (backend ADR-0103).
+ *
+ * <p>Naming the money account of a receipt late is a booking, and it runs on the right of the
+ * catch-up run, `ACCOUNTING_POST` (backend ADR-0194).
  */
 export const PAYMENT_RECEIPT_RIGHTS = {
   read: 'INVOICE_READ',
   record: 'INVOICE_PAYMENT_RECORD',
+  post: 'ACCOUNTING_POST',
 } as const
 
 /** What each state of a receipt is called on screen. */
@@ -37,6 +48,16 @@ export const RECEIPT_STATES: Record<ReceiptState, string> = {
   PARTIAL: 'teilweise',
   ASSIGNED: 'zugewiesen',
   REVERSED: 'storniert',
+}
+
+/**
+ * What each answer of the books about a receipt is called on screen (backend ADR-0194). Only
+ * «fehlt auf 2030» asks for work: the receipt is held up until its money account is named.
+ */
+export const RECEIPT_POSTINGS: Record<ReceiptPostingState, string> = {
+  POSTED: 'gebucht',
+  UNPOSTED: 'fehlt auf 2030',
+  NOT_KEPT: 'ausserhalb der Bücher',
 }
 
 /** The states in the order the filter offers them: the one that needs work first. */
@@ -128,6 +149,11 @@ export type RecordReceiptBody = {
   payerReference?: string
   referenceType?: string
   note?: string
+  /**
+   * The account of the chart the money landed on. Required where the receipt books — from the
+   * changeover day on, in the currency of the books —, and stored for good (backend ADR-0194).
+   */
+  ledgerAccount?: string
 }
 
 /**
@@ -169,6 +195,28 @@ export function assignPaymentReceipt(
   return api.post<PaymentReceipt>(
     `/api/tenants/${tenantId}/payment-receipts/${receiptId}/assignments`,
     { assignments },
+  )
+}
+
+/**
+ * Books a receipt that belongs on 2030 and is missing there, from the money account named now
+ * or when it was recorded, and after it every assignment that waited for it.
+ *
+ * <p>The one way to heal a receipt recorded without its money account: 2030 is barred to hand
+ * entries from the changeover day on (backend ADR-0194).
+ *
+ * @param tenantId      the tenant
+ * @param receiptId     the receipt
+ * @param ledgerAccount the account of the chart the money landed on
+ */
+export function postPaymentReceipt(
+  tenantId: number,
+  receiptId: number,
+  ledgerAccount: string,
+): Promise<PaymentReceipt> {
+  return api.post<PaymentReceipt>(
+    `/api/tenants/${tenantId}/payment-receipts/${receiptId}/posting`,
+    { ledgerAccount },
   )
 }
 

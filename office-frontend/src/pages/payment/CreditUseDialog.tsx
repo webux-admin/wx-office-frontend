@@ -5,6 +5,7 @@ import { Dialog } from '../../components/Dialog'
 import { ErrorNotice } from '../../components/Notice'
 import { SelectField } from '../../components/SelectField'
 import { TextField } from '../../components/TextField'
+import { fieldErrorsOf, isToldByFields } from '../../lib/fieldErrors'
 import { formatAmount, toIsoDate } from '../../lib/format'
 import {
   CREDIT_USE_REASONS,
@@ -15,10 +16,9 @@ import {
   releaseCredit,
 } from '../../lib/customerCredit'
 import type { CreditUseReason, CustomerCredit } from '../../lib/types'
-import { ACCOUNTING_MODULE, ACCOUNTING_RIGHTS } from '../../lib/accounting'
-import { useRunsModule } from '../../lib/modules'
-import { useAuth } from '../../auth/useAuth'
-import { AccountField } from '../accounting/AccountField'
+import { MoneyAccountField } from './MoneyAccountField'
+import { refundAccountRequired } from './moneyAccount'
+import { useAdvancesAssigned, useBooksKept } from './useBooksKept'
 import {
   MAX_IBAN_LENGTH,
   MAX_NOTE_LENGTH,
@@ -39,9 +39,10 @@ import {
  * receipt for a payment that never happened. The database refuses it too.
  *
  * <p><b>The money account goes with the IBAN and is not the same fact.</b> The IBAN says where
- * the money went, the account says out of which of the tenant's own accounts it left — and only
- * the latter decides whether the refund is booked. A release needs neither: it books the
- * advances against income all by itself (backend ADR-0128).
+ * the money went, the account says out of which of the tenant's own accounts it left. From the
+ * changeover day on, in the currency of the books, the refund books and needs its account — a
+ * refund without one would leave 2030 holding money that is gone (backend ADR-0194). A release
+ * needs neither: it books the advances against income all by itself (backend ADR-0128).
  *
  * @param credit  the credit being used up, for the ceiling and the pre-fill
  * @param mode    whether this pays out or releases
@@ -90,12 +91,13 @@ export function CreditUseDialog({
     },
   })
 
-  const complaint = creditUseComplaint(form, credit.remaining, today)
   const isRefund = mode === 'refund'
-  const { can } = useAuth()
-  const runs = useRunsModule()
-  // Both, not just the right: without the module there is no chart to pick from.
-  const booksHere = runs(ACCOUNTING_MODULE) && can(ACCOUNTING_RIGHTS.read)
+  const kept = useBooksKept(tenantId)
+  const advancesAssigned = useAdvancesAssigned(tenantId, isRefund && kept.picks)
+  const accountRequired =
+    isRefund &&
+    refundAccountRequired(form.bookingDate, credit.currency, kept.books, advancesAssigned)
+  const complaint = creditUseComplaint(form, credit.remaining, today, accountRequired)
 
   return (
     <Dialog
@@ -165,16 +167,16 @@ export function CreditUseDialog({
         {/* Only on a refund, and only where this tenant keeps books here. A release moves
             nothing in a bank — it books 2030 against income by itself — so there is no money
             account to name. The IBAN above is a different fact: it says where the money went,
-            this says out of which of the tenant's own accounts (backend ADR-0128). */}
-        {isRefund && booksHere && (
-          <AccountField
-            label="Geldkonto"
+            this says out of which of the tenant's own accounts (backend ADR-0194). */}
+        {isRefund && kept.shown && (
+          <MoneyAccountField
             tenantId={tenantId}
-            accountType="ASSET"
+            picks={kept.picks}
             value={form.ledgerAccount}
             onChange={(number) => setForm({ ...form, ledgerAccount: number })}
-            emptyLabel="– nicht buchen –"
-            tooltip="Von welchem Konto das Geld abging. Die Gegenseite ist 2030 «Erhaltene Anzahlungen». Leer heisst: erfassen und nicht buchen."
+            required={accountRequired}
+            error={fieldErrorsOf(save.error).ledgerAccount}
+            tooltip="Von welchem Konto das Geld abging. Die Gegenseite ist 2030 «Erhaltene Anzahlungen». Ab dem Stichtag wird die Rückzahlung gebucht und braucht ihr Geldkonto."
           />
         )}
 
@@ -201,7 +203,10 @@ export function CreditUseDialog({
             {complaint}
           </p>
         )}
-        {save.error !== null && <ErrorNotice error={save.error} />}
+        {save.error !== null &&
+          !isToldByFields(save.error, isRefund && kept.shown ? ['ledgerAccount'] : []) && (
+            <ErrorNotice error={save.error} />
+          )}
       </div>
     </Dialog>
   )

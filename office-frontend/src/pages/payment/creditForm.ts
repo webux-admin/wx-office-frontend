@@ -1,6 +1,7 @@
 import { formatAmount, isCompleteIsoDate, parseDecimal, toIsoDate } from '../../lib/format'
 import type { CreditUseBody, RecordAdvanceBody } from '../../lib/customerCredit'
 import type { CreditUseReason } from '../../lib/types'
+import { moneyAccountComplaint } from './moneyAccount'
 
 /**
  * The customer credit dialogs as pieces of state, with the checks they can make themselves.
@@ -20,7 +21,10 @@ export type AdvanceForm = {
   valueDate: string
   payerName: string
   payerReference: string
-  /** The account of the chart the money landed on; empty means «nicht buchen». */
+  /**
+   * The account of the chart the money landed on. Required where the prepayment books; empty
+   * only where nothing is booked anyway (backend ADR-0194).
+   */
   ledgerAccount: string
   note: string
 }
@@ -33,7 +37,7 @@ export type CreditUseForm = {
   /** The day it was decided, `yyyy-MM-dd`. */
   bookingDate: string
   refundIban: string
-  /** The account of the chart the money left from; only a refund uses it. */
+  /** The account of the chart the money left from; only a refund uses it, and needs it where it books. */
   ledgerAccount: string
   note: string
 }
@@ -43,6 +47,14 @@ export const MAX_NOTE_LENGTH = 500
 
 /** Longest IBAN there is, in its printed form. */
 export const MAX_IBAN_LENGTH = 34
+
+/** What a prepayment that books is told when it names no money account (backend ADR-0194). */
+export const ADVANCE_WITHOUT_ACCOUNT =
+  'Das Geldkonto fehlt: ab dem Stichtag wird die Vorauszahlung gebucht — Geldkonto an «Erhaltene Anzahlungen».'
+
+/** What a refund that books is told when it names no money account (backend ADR-0194). */
+export const REFUND_WITHOUT_ACCOUNT =
+  'Das Geldkonto fehlt: ab dem Stichtag wird die Rückzahlung gebucht — «Erhaltene Anzahlungen» an Geldkonto.'
 
 /**
  * What a prepayment starts as: nothing typed, valued today.
@@ -87,13 +99,14 @@ export function proposedUse(reason: CreditUseReason, remaining: number | undefin
 /**
  * Checks what can be checked before a prepayment is sent.
  *
- * @param form  what is typed
- * @param hasPartner whether a customer was chosen
- * @param today the day the mask runs on, as `yyyy-MM-dd`
+ * @param form            what is typed
+ * @param hasPartner      whether a customer was chosen
+ * @param today           the day the mask runs on, as `yyyy-MM-dd`
+ * @param accountRequired whether this prepayment books, from `moneyAccountRequired`
  * @returns the German complaint, or `null` when nothing is obviously wrong
  */
 export function advanceComplaint(form: AdvanceForm, hasPartner: boolean,
-                                 today = toIsoDate()): string | null {
+                                 today = toIsoDate(), accountRequired = false): string | null {
   if (!hasPartner) {
     // A prepayment is money the tenant owes somebody. A debt without a creditor is not a
     // fact anybody can act on (backend ADR-0104).
@@ -118,21 +131,23 @@ export function advanceComplaint(form: AdvanceForm, hasPartner: boolean,
   if (form.note.length > MAX_NOTE_LENGTH) {
     return `Die Notiz fasst höchstens ${MAX_NOTE_LENGTH} Zeichen.`
   }
-  return null
+  return moneyAccountComplaint(form.ledgerAccount, accountRequired, ADVANCE_WITHOUT_ACCOUNT)
 }
 
 /**
  * Checks what can be checked before a refund or a release is sent.
  *
- * <p>The one rule worth spelling out on screen is that more than is left cannot go out.
+ * <p>The one rule worth spelling out on screen is that more than is left cannot go out. The
+ * money account counts only on a refund: a release moves no money.
  *
- * @param form      what is typed
- * @param remaining what is still owed on the credit
- * @param today     the day the mask runs on, as `yyyy-MM-dd`
+ * @param form            what is typed
+ * @param remaining       what is still owed on the credit
+ * @param today           the day the mask runs on, as `yyyy-MM-dd`
+ * @param accountRequired whether a refund on this day books, from `moneyAccountRequired`
  * @returns the German complaint, or `null` when nothing is obviously wrong
  */
 export function creditUseComplaint(form: CreditUseForm, remaining: number | undefined,
-                                   today = toIsoDate()): string | null {
+                                   today = toIsoDate(), accountRequired = false): string | null {
   const amount = parseDecimal(form.amount)
   if (form.amount.trim() === '' || amount === null) {
     return 'Der Betrag ist keine Zahl, zum Beispiel 400.00.'
@@ -155,7 +170,9 @@ export function creditUseComplaint(form: CreditUseForm, remaining: number | unde
   if (form.note.length > MAX_NOTE_LENGTH) {
     return `Die Notiz fasst höchstens ${MAX_NOTE_LENGTH} Zeichen.`
   }
-  return null
+  return form.reason.startsWith('REFUND_')
+    ? moneyAccountComplaint(form.ledgerAccount, accountRequired, REFUND_WITHOUT_ACCOUNT)
+    : null
 }
 
 /**
@@ -170,6 +187,7 @@ export function toAdvancePayload(form: AdvanceForm, partnerId: number): RecordAd
   const payerName = form.payerName.trim()
   const payerReference = form.payerReference.trim()
   const note = form.note.trim()
+  const ledgerAccount = form.ledgerAccount.trim()
   return {
     partnerId,
     payerName: payerName === '' ? undefined : payerName,
@@ -177,7 +195,7 @@ export function toAdvancePayload(form: AdvanceForm, partnerId: number): RecordAd
     currency: form.currency.trim().toUpperCase(),
     valueDate: form.valueDate,
     payerReference: payerReference === '' ? undefined : payerReference,
-    ledgerAccount: form.ledgerAccount === '' ? undefined : form.ledgerAccount,
+    ledgerAccount: ledgerAccount === '' ? undefined : ledgerAccount,
     note: note === '' ? undefined : note,
   }
 }
@@ -194,6 +212,7 @@ export function toAdvancePayload(form: AdvanceForm, partnerId: number): RecordAd
 export function toCreditUsePayload(form: CreditUseForm): CreditUseBody {
   const refundIban = form.refundIban.trim()
   const note = form.note.trim()
+  const ledgerAccount = form.ledgerAccount.trim()
   const isRefund = form.reason.startsWith('REFUND_')
   return {
     reason: form.reason,
@@ -202,7 +221,7 @@ export function toCreditUsePayload(form: CreditUseForm): CreditUseBody {
     refundIban: isRefund && refundIban !== '' ? refundIban : undefined,
     // Only a refund names a money account: a release books against income by itself, and the
     // server would have nothing to do with one here (backend ADR-0128).
-    ledgerAccount: isRefund && form.ledgerAccount !== '' ? form.ledgerAccount : undefined,
+    ledgerAccount: isRefund && ledgerAccount !== '' ? ledgerAccount : undefined,
     note: note === '' ? undefined : note,
   }
 }

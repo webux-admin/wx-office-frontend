@@ -1,6 +1,8 @@
 # ADR-0080 — Die Gutschrift nach der Gegenlese: Vorschlag vom Server, Guthaben zurückzahlen, Belege statt Rechnungen
 
-- **Status:** Angenommen
+- **Status:** Angenommen, Entscheidung 3 ergänzt durch
+  [ADR-0105](ADR-0105-geldkonto-geht-mit-dem-geld.md) (die Summe im Dialog «Nachbuchen» steht je
+  Sammelkonto, seit Zahlungseingänge im Register stehen)
 - **Datum:** 2026-11-23
 - **Verhältnis:** Präzisiert [ADR-0079](ADR-0079-gutschrift-aus-der-rechnung.md) (Entscheidung 2:
   was der Dialog vorbelegt). Löst den Punkt «Rückzahlung aus der Rechnungsmaske» aus Backend

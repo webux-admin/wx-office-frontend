@@ -4,10 +4,12 @@ import {
   NO_POSTING_START_SENTENCE,
   PENDING_SOURCES_LIMIT,
   catchUpResultText,
+  chosenGroups,
   chosenSources,
   chosenTotal,
   fetchPendingSources,
   documentCountText,
+  receiptCountText,
   pendingSourceKey,
   runCatchUp,
   type PendingSource,
@@ -2489,6 +2491,56 @@ describe('the catch-up run', () => {
     expect(documentCountText(12)).toBe('12 Belege')
     expect(documentCountText(1)).toBe('1 Beleg')
     expect(documentCountText(0)).toBe('0 Belege')
+  })
+
+  it('receiptCountTextTest', () => {
+    expect(receiptCountText(3)).toBe('3 Zahlungseingänge')
+    expect(receiptCountText(1)).toBe('1 Zahlungseingang')
+    expect(receiptCountText(0)).toBe('0 Zahlungseingänge')
+  })
+
+  /** A receipt waits under the kind every receipt books as (backend ADR-0194). */
+  const receipt = (sourceId: number, amount: number): PendingSource => ({
+    ...row(sourceId, amount),
+    sourceKind: 'ADVANCE',
+    reference: `Eingang ${sourceId}`,
+  })
+
+  /**
+   * <b>One group per collective account, never one sum across both</b> (backend ADR-0194): the
+   * documents on the receivables, the receipts on the advances, each with its own sum and in
+   * the order the kinds first appear.
+   */
+  it('chosenGroupsTest', () => {
+    const groups = chosenGroups([row(1, 1080.1), receipt(77, 500), row(2, 250.35)])
+
+    expect(groups).toEqual([
+      { count: '2 Belege', total: 1330.45, account: 'auf dem Sammelkonto der Debitoren' },
+      {
+        count: '1 Zahlungseingang',
+        total: 500,
+        account: 'auf dem Konto der erhaltenen Anzahlungen',
+      },
+    ])
+  })
+
+  /** Documents alone read as they always did; a Gutschrift keeps its minus within its group. */
+  it('chosenGroupsWithDocumentsOnlyTest', () => {
+    expect(chosenGroups([row(1, 1250), row(2, -125)])).toEqual([
+      { count: '2 Belege', total: 1125, account: 'auf dem Sammelkonto der Debitoren' },
+    ])
+  })
+
+  /** A receipt first puts its group first. */
+  it('chosenGroupsWithAReceiptFirstTest', () => {
+    expect(chosenGroups([receipt(77, 500), row(1, 100)]).map((group) => group.count)).toEqual([
+      '1 Zahlungseingang',
+      '1 Beleg',
+    ])
+  })
+
+  it('chosenGroupsWithNothingTickedTest', () => {
+    expect(chosenGroups([])).toEqual([])
   })
 
   it('catchUpResultTextTest', () => {
