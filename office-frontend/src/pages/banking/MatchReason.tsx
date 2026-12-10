@@ -1,6 +1,7 @@
 import { Badge } from '../../components/Badge'
+import { chargeProofSentence } from '../../lib/clearing'
 import { CONFIDENCE_HINTS, CONFIDENCE_NAMES, CONFIDENCE_TONES, reasonChips } from '../../lib/matching'
-import type { MatchProposal } from '../../lib/types'
+import type { ChargeProof, MatchProposal } from '../../lib/types'
 
 /**
  * Why the cascade thinks a payment belongs to an invoice.
@@ -37,7 +38,30 @@ export function MatchReason({
       {!compact && (
         <p className="text-body text-text-secondary">{proposal.reason}</p>
       )}
+      {!compact && proposal.chargeProof !== undefined && (
+        <ChargeProofLine proof={proposal.chargeProof} currencyCode={proposal.currencyCode} />
+      )}
     </div>
+  )
+}
+
+/**
+ * Where the statement proves the bank charges a proposal leaves open: `Chrgs` or `InstdAmt`.
+ *
+ * <p>Named, not implied: a difference without this proof is an underpayment the customer still
+ * owes, and the two look alike in the amount alone (backend ADR-0199).
+ */
+export function ChargeProofLine({
+  proof,
+  currencyCode,
+}: {
+  proof: ChargeProof
+  currencyCode: string
+}) {
+  return (
+    <p className="text-small text-text-secondary" data-testid="charge-proof">
+      {chargeProofSentence(proof, currencyCode)}
+    </p>
   )
 }
 

@@ -276,6 +276,16 @@ Stand der Module (in dieser Reihenfolge gebaut):
   und der Vorschlag einen Klick darunter, und ein getippter Kurs fragt die Vorschau nach 400 ms neu ab
   (`lib/issueRate.ts`). Die Mandantenmaske setzt die **Umrechnungsmethode** neben der Abrechnungsart
   (ADR-0101, Backend ADR-0189). ✅ umgesetzt
+- **Ausgleich mit Bankspesen** — trägt eine Zeile des Klärungskorbs `chargeProof` (der camt-Auszug
+  belegt mit `Chrgs` oder `InstdAmt`, dass eine Bank genau den Rest der Rechnung behalten hat), steht
+  im Feld «Zuordnung» der Knopf **«Ausgleich mit Bankspesen CHF 5.00»** mit dem Satz, wo der Beleg
+  steht (`pages/banking/ChargesSettlement`); er schreibt Zahlung und Ausbuchung «Bankspesen» in einem
+  Schritt (`assignWithCharges`). Nur mit beiden Rechten `INVOICE_PAYMENT_RECORD` und
+  `INVOICE_WRITE_OFF` und nur bei **einem** Vorschlag (`offersChargesSettlement`); ohne Beleg bleibt
+  die Differenz eine Unterzahlung und die Zuordnung wie bisher. Den Beleg nennt `ChargeProofLine` in
+  `MatchReason` und unter «Vorschläge» für jeden, der den Korb liest, der Chip heisst «Bankspesen laut
+  Chrgs» statt «Restbetrag offen»; ein `409` zeigt den Satz des Backends (ADR-0110, Backend
+  ADR-0199). ✅ umgesetzt
 - **Bankauszug und Integrität** — ein eingelesener Auszug (`/bankauszuege/:id`) nennt unter «Was
   eingelesen wurde» sein **Siegel**: Nummer in der Siegelkette und Zeitpunkt, mit einem Hinweis,
   dass eine Datei von vorher erst ab diesem Zeitpunkt belegt ist; ohne Siegel «-». Die Prüfung

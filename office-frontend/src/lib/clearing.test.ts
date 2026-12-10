@@ -1,17 +1,22 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   CLEARING_PATH,
   CLEARING_RIGHTS,
   DUNNING_WARNING_DAYS,
   OUTCOME_NAMES,
+  assignWithCharges,
+  chargeProofSentence,
+  chargesSettlementLabel,
   conflictsKey,
   mayBook,
+  offersChargesSettlement,
   remainderOf,
   shouldWarnDunning,
   worklistCountKey,
   worklistKey,
 } from './clearing'
-import type { WorklistCount } from './types'
+import { formatAmount } from './format'
+import type { WorklistCount, WorklistRow } from './types'
 
 function count(over: Partial<WorklistCount> = {}): WorklistCount {
   return {
@@ -20,6 +25,30 @@ function count(over: Partial<WorklistCount> = {}): WorklistCount {
     oldestValueDate: '2026-08-01',
     unassignedAmount: 3240.55,
     currencyCode: 'CHF',
+    ...over,
+  }
+}
+
+/** 103.10 arrived on an invoice of 108.10, and Chrgs on the statement say the bank kept 5.00. */
+function row(over: Partial<WorklistRow> = {}): WorklistRow {
+  return {
+    id: 42,
+    importId: 7,
+    accountIban: 'CH4431999123000889012',
+    amount: 103.1,
+    currencyCode: 'CHF',
+    valueDate: '2026-12-03',
+    referenceType: 'NONE',
+    referenceValid: false,
+    state: 'NEW',
+    toCheck: false,
+    bestDocumentId: 11,
+    bestDocumentNumber: 'RE-2026-0418',
+    bestConfidence: 'MITTEL',
+    bestRemainder: 5,
+    proposalCount: 1,
+    safe: false,
+    chargeProof: { amount: 5, source: 'CHRGS' },
     ...over,
   }
 }
@@ -143,5 +172,124 @@ describe('cache keys', () => {
 
   it('conflictsKeyTest', () => {
     expect(conflictsKey(4, 9)).toEqual(['banking-dunning-conflicts', 4, 9])
+  })
+})
+
+/** Settling a movement with the bank charges the statement proves (backend ADR-0199). */
+describe('offersChargesSettlement', () => {
+  it('offersChargesSettlementTest', () => {
+    expect(offersChargesSettlement(row(), true, true)).toBe(true)
+  })
+
+  /** No proof, no offer: the same 5.00 short is an underpayment and stays open. */
+  it('offersChargesSettlementWithoutProofTest', () => {
+    expect(offersChargesSettlement(row({ chargeProof: undefined }), true, true)).toBe(false)
+  })
+
+  /** Recording payments is not the right to write charges off — and the other way round. */
+  it('offersChargesSettlementWithoutBothRightsTest', () => {
+    expect(offersChargesSettlement(row(), true, false)).toBe(false)
+    expect(offersChargesSettlement(row(), false, true)).toBe(false)
+  })
+
+  /** Several proposals: nothing is chosen, so nothing is settled in one click either. */
+  it('offersChargesSettlementWithSeveralProposalsTest', () => {
+    expect(offersChargesSettlement(row({ proposalCount: 2 }), true, true)).toBe(false)
+  })
+
+  it('offersChargesSettlementWithoutAnInvoiceTest', () => {
+    expect(offersChargesSettlement(row({ bestDocumentId: undefined }), true, true)).toBe(false)
+  })
+
+  it('offersChargesSettlementOnAnAssignedMovementTest', () => {
+    expect(offersChargesSettlement(row({ state: 'MATCHED' }), true, true)).toBe(false)
+  })
+
+  it('theChargesWantTheWriteOffRightTest', () => {
+    expect(CLEARING_RIGHTS.writeOff).toBe('INVOICE_WRITE_OFF')
+    expect(CLEARING_RIGHTS.writeOff).not.toBe(CLEARING_RIGHTS.assign)
+  })
+})
+
+describe('chargesSettlementLabel', () => {
+  it('chargesSettlementLabelTest', () => {
+    expect(chargesSettlementLabel({ amount: 5, source: 'CHRGS' }, 'CHF')).toBe(
+      'Ausgleich mit Bankspesen CHF 5.00',
+    )
+  })
+
+  /** One rappen and a four-digit amount: both to the rappen, with the Swiss separator. */
+  it('chargesSettlementLabelAtTheEdgesTest', () => {
+    expect(chargesSettlementLabel({ amount: 0.01, source: 'INSTD_AMT' }, 'EUR')).toBe(
+      'Ausgleich mit Bankspesen EUR 0.01',
+    )
+    expect(chargesSettlementLabel({ amount: 1250, source: 'CHRGS' }, 'CHF')).toBe(
+      `Ausgleich mit Bankspesen CHF ${formatAmount(1250)}`,
+    )
+  })
+})
+
+describe('chargeProofSentence', () => {
+  it('chargeProofSentenceTest', () => {
+    expect(chargeProofSentence({ amount: 5, source: 'CHRGS' }, 'CHF')).toBe(
+      'Der Bankauszug weist CHF 5.00 Bankspesen aus, im Betrag enthalten (Chrgs).',
+    )
+  })
+
+  it('chargeProofSentenceByTheInstructedAmountTest', () => {
+    const sentence = chargeProofSentence({ amount: 7.5, source: 'INSTD_AMT' }, 'CHF')
+
+    expect(sentence).toContain('CHF 7.50 mehr')
+    expect(sentence).toContain('(InstdAmt)')
+  })
+})
+
+describe('assignWithCharges', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('assignWithChargesTest', async () => {
+    const sent: { url: string; method?: string; body: unknown }[] = []
+    vi.stubGlobal('document', { cookie: '' })
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+      sent.push({
+        url,
+        method: init?.method,
+        body: typeof init?.body === 'string' ? JSON.parse(init.body) : null,
+      })
+      return Promise.resolve(
+        new Response(
+          JSON.stringify([
+            { id: 1, documentId: 11, amount: 103.1, currencyCode: 'CHF' },
+            { id: 2, documentId: 11, amount: 5, currencyCode: 'CHF' },
+          ]),
+          { status: 201 },
+        ),
+      )
+    })
+
+    const written = await assignWithCharges(4, 42, 11)
+
+    expect(sent).toEqual([
+      {
+        url: '/api/tenants/4/banking/transactions/42/assignment-with-charges',
+        method: 'POST',
+        body: { documentId: 11 },
+      },
+    ])
+    expect(written.map((line) => line.amount)).toEqual([103.1, 5])
+  })
+
+  /** The proof no longer explains the rest: the server's sentence reaches the mask. */
+  it('assignWithChargesRefusedTest', async () => {
+    vi.stubGlobal('document', { cookie: '' })
+    vi.stubGlobal('fetch', () =>
+      Promise.resolve(
+        new Response(JSON.stringify({ detail: 'nur was sie auf den Rappen erklären' }), {
+          status: 409,
+        }),
+      ),
+    )
+
+    await expect(assignWithCharges(4, 42, 11)).rejects.toThrow('auf den Rappen')
   })
 })

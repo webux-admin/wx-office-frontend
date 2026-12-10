@@ -18,6 +18,8 @@ import { ACCOUNTING_MODULE, ACCOUNTING_RIGHTS } from '../lib/accounting'
 import { BANKING_MODULE, referenceLabel } from '../lib/banking'
 import { useRunsModule } from '../lib/modules'
 import { AccountBookingDialog } from './banking/AccountBookingDialog'
+import { ChargesSettlement } from './banking/ChargesSettlement'
+import { ChargeProofLine } from './banking/MatchReason'
 import { CONFIDENCE_NAMES, CONFIDENCE_TONES } from '../lib/matching'
 import {
   CLEARING_RIGHTS,
@@ -29,6 +31,7 @@ import {
   fetchWorklistCount,
   mayBook,
   markToCheck,
+  offersChargesSettlement,
   remainderOf,
   runMatch,
   withdrawAssignment,
@@ -74,6 +77,8 @@ function Clearing({ tenantId }: { tenantId: number }) {
   const queryClient = useQueryClient()
   const mayAssign = can(CLEARING_RIGHTS.assign)
   const mayRun = can(CLEARING_RIGHTS.run)
+  // Settling with bank charges writes a write-off as well, so it wants that right too.
+  const mayWriteOff = can(CLEARING_RIGHTS.writeOff)
 
   const [onlyToCheck, setOnlyToCheck] = useState(false)
   const [confidence, setConfidence] = useState<'' | Confidence>('')
@@ -431,6 +436,22 @@ function Clearing({ tenantId }: { tenantId: number }) {
                     <ErrorNotice error={assign.error} />
                   </div>
                 )}
+                {offersChargesSettlement(open, mayAssign, mayWriteOff) && (
+                  <ChargesSettlement
+                    key={open.id}
+                    tenantId={tenantId}
+                    row={open}
+                    onSettled={(written) => {
+                      setAnnouncement(
+                        `${written.length} Ausgleichszeilen gebucht, Bankspesen ausgebucht`,
+                      )
+                      setOpenId(null)
+                      setLines([])
+                      void queryClient.invalidateQueries({ queryKey: worklistKey(tenantId) })
+                      void queryClient.invalidateQueries({ queryKey: worklistCountKey(tenantId) })
+                    }}
+                  />
+                )}
               </Panel>
 
               <Panel padded={false} title="Woher der Vorschlag kommt">
@@ -449,6 +470,14 @@ function Clearing({ tenantId }: { tenantId: number }) {
                     <p className="pb-5 text-body text-text-secondary">
                       {open.bestReason ?? 'Die Kaskade hat zu diesem Eingang nichts gefunden.'}
                     </p>
+                  )}
+                  {tab === 'vorschlaege' && open.chargeProof !== undefined && (
+                    <div className="-mt-3 pb-5">
+                      <ChargeProofLine
+                        proof={open.chargeProof}
+                        currencyCode={open.currencyCode}
+                      />
+                    </div>
                   )}
                   {tab === 'offene' && (
                     <p className="pb-5 text-body text-text-secondary">

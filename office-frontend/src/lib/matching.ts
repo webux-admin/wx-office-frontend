@@ -1,6 +1,7 @@
 import { api } from './api'
 import type {
   AmountMatch,
+  ChargeSource,
   Confidence,
   LearnedAccount,
   MatchProposal,
@@ -118,6 +119,15 @@ export const AMOUNT_ORDER: AmountMatch[] = [
 export const CONFIDENCE_ORDER: Confidence[] = ['HOCH', 'MITTEL', 'TIEF']
 
 /**
+ * The camt element each source of a charge proof stands in, as the statement names it — so
+ * whoever reads the proposal can find the proof in the file (backend ADR-0199).
+ */
+export const CHARGE_SOURCE_ELEMENTS: Record<ChargeSource, string> = {
+  CHRGS: 'Chrgs',
+  INSTD_AMT: 'InstdAmt',
+}
+
+/**
  * The short labels shown beside a proposal.
  *
  * <p>One chip per fact the cascade actually used — that is what makes a proposal readable
@@ -135,7 +145,10 @@ export function reasonChips(proposal: MatchProposal): string[] {
     chips.push(`Name ${proposal.nameScore.toFixed(2).replace('.', ',')}`)
   }
   if (proposal.referenceMatch === 'MEHRDEUTIG') chips.push('mehrdeutig')
-  if (proposal.remainder !== 0) {
+  if (proposal.chargeProof !== undefined) {
+    // The rest is the bank's charges, proven on the statement — not an underpayment.
+    chips.push(`Bankspesen laut ${CHARGE_SOURCE_ELEMENTS[proposal.chargeProof.source]}`)
+  } else if (proposal.remainder !== 0) {
     chips.push(proposal.remainder > 0 ? 'Restbetrag offen' : 'Überzahlung')
   }
   if (proposal.reviewRequired) chips.push('Prüfung nötig')

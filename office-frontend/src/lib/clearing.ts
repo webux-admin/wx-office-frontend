@@ -1,8 +1,11 @@
 import { api } from './api'
 import { queryStringOf } from './banking'
+import { formatAmount } from './format'
+import { CHARGE_SOURCE_ELEMENTS } from './matching'
 import type {
   AssignedPayment,
   AssignmentBody,
+  ChargeProof,
   Confidence,
   DunningConflict,
   MatchRunProposal,
@@ -28,11 +31,15 @@ export const CLEARING_PATH = '/zahlungen/klaerung'
  * <p>The collective action carries one of its own: a run moves many amounts at once, and
  * unlike a single assignment nobody looks at every figure. The same reading the write-off run
  * and the dunning run already follow (backend ADR-0109).
+ *
+ * <p>Settling with bank charges writes a write-off beside the payment, so it wants the
+ * write-off right as well — and no right of its own (backend ADR-0199).
  */
 export const CLEARING_RIGHTS = {
   read: 'BANK_STATEMENT_READ',
   assign: 'INVOICE_PAYMENT_RECORD',
   run: 'BANKING_MATCH_RUN',
+  writeOff: 'INVOICE_WRITE_OFF',
 } as const
 
 /**
@@ -111,6 +118,60 @@ export function mayBook(remainder: number, restHandled: boolean): boolean {
 }
 
 /**
+ * Whether the basket offers to settle a movement together with its bank charges.
+ *
+ * <p><b>Only with proof.</b> The server sends `chargeProof` only where the camt statement proves
+ * the charges and they are exactly what the invoice leaves open; without it the difference is an
+ * underpayment and stays open (backend ADR-0199). Only where the cascade had one answer, as the
+ * prefill has it, and only with both rights: the step writes a payment and a write-off.
+ *
+ * @param row         the movement
+ * @param mayAssign   whether the user records payments
+ * @param mayWriteOff whether the user writes receivables off
+ * @returns whether the button is shown
+ */
+export function offersChargesSettlement(
+  row: WorklistRow,
+  mayAssign: boolean,
+  mayWriteOff: boolean,
+): boolean {
+  return (
+    mayAssign &&
+    mayWriteOff &&
+    row.state === 'NEW' &&
+    row.chargeProof !== undefined &&
+    row.bestDocumentId !== undefined &&
+    row.proposalCount === 1
+  )
+}
+
+/**
+ * @param proof        the proven charges
+ * @param currencyCode the currency of the movement
+ * @returns the label of the button: «Ausgleich mit Bankspesen CHF 5.00»
+ */
+export function chargesSettlementLabel(proof: ChargeProof, currencyCode: string): string {
+  return `Ausgleich mit Bankspesen ${currencyCode} ${formatAmount(proof.amount)}`
+}
+
+/**
+ * What the statement proves about the charges, in one sentence that names the camt element —
+ * so whoever settles can find it in the file.
+ *
+ * @param proof        the proven charges
+ * @param currencyCode the currency of the movement
+ * @returns the sentence
+ */
+export function chargeProofSentence(proof: ChargeProof, currencyCode: string): string {
+  const amount = `${currencyCode} ${formatAmount(proof.amount)}`
+  const element = CHARGE_SOURCE_ELEMENTS[proof.source]
+  return proof.source === 'CHRGS'
+    ? `Der Bankauszug weist ${amount} Bankspesen aus, im Betrag enthalten (${element}).`
+    : `Der Auftrag lautete auf ${amount} mehr, als gutgeschrieben wurde (${element}): ` +
+        'so viel haben die Banken behalten.'
+}
+
+/**
  * @param tenantId the tenant
  * @returns cache key of the basket
  */
@@ -177,6 +238,26 @@ export function assignTransaction(
   return api.post<AssignedPayment[]>(
     `/api/tenants/${tenantId}/banking/transactions/${transactionId}/assignment`,
     body,
+  )
+}
+
+/**
+ * Assigns one bank movement to its invoice and writes off the bank charges the statement
+ * proves, in one transaction: both lines or neither.
+ *
+ * <p>The server checks the proof again under the lock of the movement and answers 409 where it
+ * no longer explains what the invoice leaves open (backend ADR-0199).
+ *
+ * @returns the two settlement lines: the payment, then the charges
+ */
+export function assignWithCharges(
+  tenantId: number,
+  transactionId: number,
+  documentId: number,
+): Promise<AssignedPayment[]> {
+  return api.post<AssignedPayment[]>(
+    `/api/tenants/${tenantId}/banking/transactions/${transactionId}/assignment-with-charges`,
+    { documentId },
   )
 }
 

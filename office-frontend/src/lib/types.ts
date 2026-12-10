@@ -3767,6 +3767,24 @@ export type Confidence = 'HOCH' | 'MITTEL' | 'TIEF'
 export type MatchStatus = 'OFFEN' | 'ANGENOMMEN' | 'VERWORFEN' | 'ZURUECKGEZOGEN'
 
 /**
+ * Where on the camt statement bank charges stand: `Chrgs` on an entry of one item, or an
+ * `InstdAmt` above what was credited (backend ADR-0199).
+ */
+export type ChargeSource = 'CHRGS' | 'INSTD_AMT'
+
+/**
+ * Bank charges the statement proves for a movement.
+ *
+ * @remarks Only ever present where they are exactly what the invoice leaves open after the
+ * movement, to the rappen. A difference without this proof is an underpayment and stays open.
+ */
+export type ChargeProof = {
+  /** What the banks kept, in the currency of the movement. */
+  amount: number
+  source: ChargeSource
+}
+
+/**
  * One assignment proposal.
  *
  * @remarks The `reason` is the point of this record, not the numbers beside it.
@@ -3799,6 +3817,8 @@ export type MatchProposal = {
   status: MatchStatus
   /** High confidence, no review flag, nothing left over. */
   safe: boolean
+  /** The bank charges that are exactly the remainder, where the statement proves them. */
+  chargeProof?: ChargeProof
 }
 
 /** One line of the confidence catalogue. */
@@ -3897,6 +3917,8 @@ export type WorklistRow = {
   proposalCount: number
   /** High confidence, no review flag, nothing left over. */
   safe: boolean
+  /** The bank charges that are exactly the best remainder, where the statement proves them. */
+  chargeProof?: ChargeProof
 }
 
 /**

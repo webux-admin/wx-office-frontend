@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   AMOUNT_NAMES,
   AMOUNT_ORDER,
+  CHARGE_SOURCE_ELEMENTS,
   CONFIDENCE_HINTS,
   CONFIDENCE_NAMES,
   CONFIDENCE_ORDER,
@@ -75,6 +76,31 @@ describe('reasonChips', () => {
   /** An unknown step number must not produce an empty chip. */
   it('reasonChipsWithAnUnknownStageTest', () => {
     expect(reasonChips(proposal({ stage: 99 }))).toEqual([])
+  })
+
+  /**
+   * A rest the statement proves as bank charges names its proof instead of «Restbetrag offen»:
+   * it is the bank's fee, not an underpayment (backend ADR-0199).
+   */
+  it('reasonChipsWithProvenChargesTest', () => {
+    const chips = reasonChips(
+      proposal({ stage: 5, remainder: 5, chargeProof: { amount: 5, source: 'CHRGS' } }),
+    )
+
+    expect(chips).toContain('Bankspesen laut Chrgs')
+    expect(chips).not.toContain('Restbetrag offen')
+  })
+
+  it('reasonChipsWithChargesByTheInstructedAmountTest', () => {
+    expect(
+      reasonChips(proposal({ remainder: 7.5, chargeProof: { amount: 7.5, source: 'INSTD_AMT' } })),
+    ).toContain('Bankspesen laut InstdAmt')
+  })
+})
+
+describe('CHARGE_SOURCE_ELEMENTS', () => {
+  it('everyChargeSourceNamesItsElementTest', () => {
+    expect(CHARGE_SOURCE_ELEMENTS).toEqual({ CHRGS: 'Chrgs', INSTD_AMT: 'InstdAmt' })
   })
 })
 
