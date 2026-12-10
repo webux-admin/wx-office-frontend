@@ -6,10 +6,11 @@ import { Badge } from '../components/Badge'
 import { Button } from '../components/Button'
 import { DataTable, type Column } from '../components/DataTable'
 import { Dialog } from '../components/Dialog'
-import { EmptyState, ErrorNotice, LoadingBlock } from '../components/Notice'
+import { EmptyState, ErrorNotice, LoadingBlock, WarningNotice } from '../components/Notice'
 import { PageHeader } from '../components/PageHeader'
 import { Panel } from '../components/Panel'
 import { SelectField } from '../components/SelectField'
+import { Tabs } from '../components/Tabs'
 import { TextField } from '../components/TextField'
 import { useAuth } from '../auth/useAuth'
 import { RequireTenant } from '../layout/RequireTenant'
@@ -18,6 +19,7 @@ import { formatDate, formatPercent, parseDecimal, toIsoDate } from '../lib/forma
 import { originState } from '../lib/origin'
 import type { Tenant, VatCategory, VatRatePeriod, VatRates } from '../lib/types'
 import { useCatalogueLabel } from '../masterdata/useMasterData'
+import { VatCollectedConsideration } from './vat/VatCollectedConsideration'
 
 /** The tenant mask is opened from here to change the settings, and comes back here. */
 const ORIGIN = originState('/mehrwertsteuer', 'Mehrwertsteuer')
@@ -31,6 +33,9 @@ const ORIGIN = originState('/mehrwertsteuer', 'Mehrwertsteuer')
  * date of supply, without touching any product. What a tenant does decide — whether it is
  * liable at all and by which method it accounts — belongs to the tenant mask and is only
  * repeated here, next to the rates it applies to.
+ *
+ * <p>The register «Vereinnahmte Entgelte» reads settlement lines of invoices, so it needs
+ * `INVOICE_READ` and is left out without it (backend ADR-0195).
  */
 export function VatPage() {
   return (
@@ -51,10 +56,15 @@ const NO_RATES =
 /** One rate as the table lists it: the category code and its percentage on the chosen day. */
 type RateRow = { code: string; rate: number | undefined }
 
+/** The registers of the page. */
+type VatTab = 'rates' | 'collected'
+
 function Vat({ tenantId }: { tenantId: number }) {
   const { can } = useAuth()
   const categoryLabel = useCatalogueLabel(tenantId, 'vat-category')
   const [dateOfSupply, setDateOfSupply] = useState(toIsoDate())
+  const mayReadInvoices = can('INVOICE_READ')
+  const [tab, setTab] = useState<VatTab>('rates')
 
   // An emptied field leaves the parameter out rather than sending an empty one: without it the
   // backend answers for today, which is what an empty field means here.
@@ -97,41 +107,61 @@ function Vat({ tenantId }: { tenantId: number }) {
         subtitle="Welcher Satz auf eine Belegzeile kommt, und wo die Einstellungen dahinter liegen."
       />
 
-      <div className="grid max-w-[51.25rem] gap-6 px-8 pb-12">
-        <Panel title="Sätze zum Leistungsdatum" padded={false}>
-          <div className="border-b border-line-subtle p-5">
-            <TextField
-              label="Leistungsdatum"
-              type="date"
-              value={dateOfSupply}
-              onChange={(event) => setDateOfSupply(event.target.value)}
-              tooltip="Massgebend ist das Datum der Leistung, nicht das Datum des Belegs."
-              className="max-w-[15rem]"
-            />
-          </div>
-
-          <DataTable
-            columns={columns}
-            rows={rows}
-            keyOf={(row) => row.code}
-            loading={rates.isPending}
-            error={rates.error}
-            empty={<EmptyState title="Keine Sätze" description={NO_RATES} />}
+      {mayReadInvoices && (
+        <div className="px-8">
+          <Tabs
+            tabs={[
+              { id: 'rates', label: 'Sätze' },
+              { id: 'collected', label: 'Vereinnahmte Entgelte' },
+            ]}
+            active={tab}
+            onChange={setTab}
+            label="Mehrwertsteuer"
           />
+        </div>
+      )}
 
-          <p className="border-t border-line-subtle px-5 py-3.5 text-small text-text-tertiary">
-            Die Bezeichnung einer MwSt-Behandlung lässt sich unter{' '}
-            <Link to="/feste-werte" className="text-accent-text hover:underline">
-              Feste Werte
-            </Link>{' '}
-            anpassen.
-          </p>
-        </Panel>
+      {mayReadInvoices && tab === 'collected' ? (
+        <div className="grid max-w-[64rem] gap-6 px-8 pb-12">
+          <VatCollectedConsideration tenantId={tenantId} categoryLabel={categoryLabel} />
+        </div>
+      ) : (
+        <div className="grid max-w-[51.25rem] gap-6 px-8 pb-12">
+          <Panel title="Sätze zum Leistungsdatum" padded={false}>
+            <div className="border-b border-line-subtle p-5">
+              <TextField
+                label="Leistungsdatum"
+                type="date"
+                value={dateOfSupply}
+                onChange={(event) => setDateOfSupply(event.target.value)}
+                tooltip="Massgebend ist das Datum der Leistung, nicht das Datum des Belegs."
+                className="max-w-[15rem]"
+              />
+            </div>
 
-        <VatRateChanges tenantId={tenantId} categoryLabel={categoryLabel} />
+            <DataTable
+              columns={columns}
+              rows={rows}
+              keyOf={(row) => row.code}
+              loading={rates.isPending}
+              error={rates.error}
+              empty={<EmptyState title="Keine Sätze" description={NO_RATES} />}
+            />
 
-        {can('TENANT_READ') && <VatSettings tenantId={tenantId} />}
-      </div>
+            <p className="border-t border-line-subtle px-5 py-3.5 text-small text-text-tertiary">
+              Die Bezeichnung einer MwSt-Behandlung lässt sich unter{' '}
+              <Link to="/feste-werte" className="text-accent-text hover:underline">
+                Feste Werte
+              </Link>{' '}
+              anpassen.
+            </p>
+          </Panel>
+
+          <VatRateChanges tenantId={tenantId} categoryLabel={categoryLabel} />
+
+          {can('TENANT_READ') && <VatSettings tenantId={tenantId} />}
+        </div>
+      )}
     </>
   )
 }
@@ -418,6 +448,7 @@ function VatRateChanges({
 /** How this tenant accounts for the tax, read from the tenant and shown without a way to edit. */
 function VatSettings({ tenantId }: { tenantId: number }) {
   const methodLabel = useCatalogueLabel(tenantId, 'vat-method')
+  const basisLabel = useCatalogueLabel(tenantId, 'vat-accounting-basis')
 
   const tenant = useQuery({
     // Same key as the tenant mask, which reads the id from the route as a string: one entry in
@@ -428,11 +459,12 @@ function VatSettings({ tenantId }: { tenantId: number }) {
 
   const vat = tenant.data?.vat
   const liable = vat?.vatLiable === true
+  const collected = liable && vat?.vatAccountingBasis === 'COLLECTED_CONSIDERATION'
 
   return (
     <Panel
       title="Abrechnung dieses Mandanten"
-      description="Was der Mandant selbst entscheidet: ob er abrechnet und nach welcher Methode."
+      description="Was der Mandant selbst entscheidet: ob er abrechnet, nach welcher Methode und wann die Steuer entsteht."
     >
       {tenant.isPending && <LoadingBlock label="Einstellungen werden geladen" />}
       {tenant.error !== null && <ErrorNotice error={tenant.error} />}
@@ -453,11 +485,32 @@ function VatSettings({ tenantId }: { tenantId: number }) {
                 </span>
               </SettingRow>
             )}
+            {/* «Abrechnungsart», not «Abrechnungsmethode»: when the tax claim arises
+                (MWSTG Art. 39), not how it is worked out — the tenant mask uses the same word. */}
+            <SettingRow label="Abrechnungsart">
+              {liable ? basisLabel(vat?.vatAccountingBasis) : '-'}
+            </SettingRow>
+            {liable && vat?.vatAccountingBasisFrom && (
+              <SettingRow label="Abrechnungsart gilt ab">
+                {formatDate(vat.vatAccountingBasisFrom)}
+              </SettingRow>
+            )}
             <SettingRow label="Steuerpflichtig ab">{formatDate(vat?.vatLiableFrom)}</SettingRow>
             <SettingRow label="UID">
               <span className="font-mono text-small">{tenant.data.uid ?? '-'}</span>
             </SettingRow>
           </div>
+
+          {/* The invoice books its tax when it is issued, whatever the basis (backend ADR-0195,
+              finding B1): under collected consideration account 2200 runs ahead of what is due. */}
+          {collected && (
+            <div className="mt-4">
+              <WarningNotice>
+                Konto 2200 zeigt die Steuer auf den fakturierten Entgelten, nicht auf den
+                vereinnahmten. Deklariert wird aus dem Register «Vereinnahmte Entgelte».
+              </WarningNotice>
+            </div>
+          )}
 
           <p className="mt-4 text-small text-text-tertiary">
             Geändert werden diese Angaben in der{' '}

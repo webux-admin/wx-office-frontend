@@ -2955,6 +2955,64 @@ export type WriteOffReason =
 /** How a tenant settles its VAT: on agreed or on collected consideration (MWSTG Art. 39). */
 export type VatAccountingBasis = 'AGREED_CONSIDERATION' | 'COLLECTED_CONSIDERATION'
 
+/** How the report of collected consideration groups its days. */
+export type ReportPeriod = 'MONTH' | 'QUARTER' | 'HALF_YEAR' | 'YEAR'
+
+/**
+ * What payments collected per period, currency, VAT category and rate, and what kept
+ * overpayments added — the source of the declaration on collected consideration (MWSTG Art. 40
+ * Abs. 2, backend ADR-0195). In the currency of the invoices, never converted.
+ */
+export type CollectedConsideration = {
+  from: string
+  to: string
+  period: ReportPeriod
+  /** One row per period and group, oldest period first. */
+  rows: CollectedConsiderationRow[]
+}
+
+/** One period and one group of the collected consideration. */
+export type CollectedConsiderationRow = {
+  /** The first day of the period, cut at the first day of the report. */
+  periodStart: string
+  /** The last day of the period, cut at the last day of the report. */
+  periodEnd: string
+  currencyCode: string
+  vatCategory: VatCategory
+  vatRate: number
+  /** What the settlement lines collected, tax included. */
+  collectedGross: number
+  collectedNet: number
+  collectedVat: number
+  /** What kept overpayments added, tax included. */
+  keptGross: number
+  keptNet: number
+  keptVat: number
+  /** Collected and kept together, tax included. */
+  totalGross: number
+  /** The tax of both together. */
+  totalVat: number
+}
+
+/** What customers owed per currency, VAT category and rate on one day (MWSTV Art. 106). */
+export type ReceivablesByRate = {
+  on: string
+  rows: ReceivablesByRateRow[]
+}
+
+/** What was owed under one group on that day. */
+export type ReceivablesByRateRow = {
+  currencyCode: string
+  vatCategory: VatCategory
+  vatRate: number
+  /** Owed, tax included. */
+  gross: number
+  net: number
+  vat: number
+  /** How many open invoices have a share in it. */
+  invoices: number
+}
+
 /**
  * Which rate of the ESTV converts a foreign currency into francs (MWSTV Art. 45 Abs. 3): the daily
  * selling rate of the invoice date, or the monthly average of its month (backend ADR-0189).

@@ -55,7 +55,12 @@ Stand der Module (in dieser Reihenfolge gebaut):
   ohne die Bücher zu kennen sagt es der Server am Feld. Ein Eingang, der auf 2030 fehlt, trägt in
   der Liste «fehlt auf 2030» und wird im Eingang mit «Geldkonto nachtragen» gebucht
   (`ACCOUNTING_POST`); «Nicht gebucht» listet Zahlungseingänge neben den Belegen und summiert im
-  Dialog je Sammelkonto (ADR-0105, Backend ADR-0194). Der **Kommentar** einer freien Position
+  Dialog je Sammelkonto (ADR-0105, Backend ADR-0194). «Mehrwertsteuer» zeigt die
+  **Abrechnungsart** und bei vereinnahmten Entgelten die Warnung, dass 2200 die Steuer auf dem
+  Fakturierten zeigt; mit `INVOICE_READ` trägt die Seite das Register **«Vereinnahmte Entgelte»**
+  (`pages/vat/`) mit dem Bericht je Periode und Satz samt Einbehalten und dem Debitorenbestand je
+  Satz zu einem Stichtag — je Währung, nicht umgerechnet, nichts im Browser nachgerechnet
+  (ADR-0106, Backend ADR-0195). Der **Kommentar** einer freien Position
   und die **Kommentarzeile** sind derselbe Editor wie der Text einer Zeit: formatiert statt Zeichen,
   Leiste oben, Enter macht dort eine neue Zeile; die Positionstabelle zeigt beide so, wie sie
   gedruckt werden (`FormattedText`, ADR-0091, Backend ADR-0170). Ein Beleg mit **mehreren

@@ -5,7 +5,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthState } from '../auth/authContext'
-import type { VatRatePeriod } from '../lib/types'
+import type {
+  CollectedConsideration,
+  ReceivablesByRate,
+  VatAccountingBasis,
+  VatRatePeriod,
+} from '../lib/types'
 import { VatPage } from './VatPage'
 
 // React refuses to run act() without this flag; jsdom has no bundler that would set it.
@@ -21,36 +26,88 @@ const PERIODS: VatRatePeriod[] = [
   { id: 4, category: 'REDUCED', validFrom: '2024-01-01', rate: 2.6 },
 ]
 
-/** A session that may read products and maintain the rates. */
-const SESSION: AuthState = {
-  user: {
-    userId: 1,
-    username: 'muster',
-    activeTenantId: TENANT,
-    superuser: false,
-    tenants: [],
-    permissions: ['PRODUCT_READ', 'VAT_RATE_WRITE'],
-  },
-  loading: false,
-  signIn: () => Promise.reject(new Error('nicht gebraucht')),
-  completeSecondFactor: () => Promise.reject(new Error('nicht gebraucht')),
-  sendSecondFactorCode: () => Promise.resolve(),
-  adoptSession: () => {},
-  signOut: () => Promise.resolve(),
-  switchTenant: () => Promise.resolve(),
-  refresh: () => Promise.resolve(),
-  can: (permission: string) => ['PRODUCT_READ', 'VAT_RATE_WRITE'].includes(permission),
+/** What may read products and maintain the rates, and nothing else. */
+const RATES_ONLY = ['PRODUCT_READ', 'VAT_RATE_WRITE']
+
+/** A session holding exactly these permissions. */
+function sessionWith(permissions: string[]): AuthState {
+  return {
+    user: {
+      userId: 1,
+      username: 'muster',
+      activeTenantId: TENANT,
+      superuser: false,
+      tenants: [],
+      permissions,
+    },
+    loading: false,
+    signIn: () => Promise.reject(new Error('nicht gebraucht')),
+    completeSecondFactor: () => Promise.reject(new Error('nicht gebraucht')),
+    sendSecondFactorCode: () => Promise.resolve(),
+    adoptSession: () => {},
+    signOut: () => Promise.resolve(),
+    switchTenant: () => Promise.resolve(),
+    refresh: () => Promise.resolve(),
+    can: (permission: string) => permissions.includes(permission),
+  }
+}
+
+/** The issue's invoice, half paid in the third quarter: 1'081.00 at 8.1 % and 513.00 at 2.6 %. */
+const COLLECTED: CollectedConsideration = {
+  from: '2026-01-01',
+  to: '2026-12-31',
+  period: 'QUARTER',
+  rows: [
+    {
+      periodStart: '2026-07-01',
+      periodEnd: '2026-09-30',
+      currencyCode: 'CHF',
+      vatCategory: 'STANDARD',
+      vatRate: 8.1,
+      collectedGross: 540.5,
+      collectedNet: 500,
+      collectedVat: 40.5,
+      keptGross: 0.5,
+      keptNet: 0.46,
+      keptVat: 0.04,
+      totalGross: 541,
+      totalVat: 40.54,
+    },
+  ],
+}
+
+/** The other half, still owed at the end of September. */
+const RECEIVABLES: ReceivablesByRate = {
+  on: '2026-09-30',
+  rows: [
+    {
+      currencyCode: 'CHF',
+      vatCategory: 'REDUCED',
+      vatRate: 2.6,
+      gross: 256.5,
+      net: 250,
+      vat: 6.5,
+      invoices: 1,
+    },
+  ],
 }
 
 let container: HTMLDivElement
 let root: Root
 /** Every write the page sent: method and body per request. */
 let written: { url: string; method: string; body: unknown }[]
+/** Every read the page sent, in order. */
+let requested: string[]
+/** How the stubbed tenant settles its VAT. */
+let basis: VatAccountingBasis
 
 function stubFetch() {
   written = []
+  requested = []
+  basis = 'AGREED_CONSIDERATION'
   vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET'
+    if (method === 'GET') requested.push(url)
     if (method !== 'GET') {
       written.push({
         url,
@@ -62,9 +119,22 @@ function stubFetch() {
       ? PERIODS
       : url.includes('/vat-rates')
         ? { STANDARD: 8.1, REDUCED: 2.6, ACCOMMODATION: 3.8 }
-        : url.includes('/catalogues')
-          ? {}
-          : {}
+        : url.includes('/vat/collected')
+          ? COLLECTED
+          : url.includes('/vat/receivables')
+            ? RECEIVABLES
+            : url.endsWith(`/api/tenants/${TENANT}`)
+              ? {
+                  id: TENANT,
+                  uid: 'CHE-116.281.710',
+                  vat: {
+                    vatLiable: true,
+                    vatMethod: 'EFFECTIVE',
+                    vatAccountingBasis: basis,
+                    vatAccountingBasisFrom: '2026-01-01',
+                  },
+                }
+              : {}
     return Promise.resolve(
       new Response(JSON.stringify(body), {
         status: 200,
@@ -87,12 +157,12 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-async function render() {
+async function render(permissions: string[] = RATES_ONLY) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   await act(async () => {
     root.render(
       <MemoryRouter>
-        <AuthContext.Provider value={SESSION}>
+        <AuthContext.Provider value={sessionWith(permissions)}>
           <QueryClientProvider client={client}>
             <VatPage />
           </QueryClientProvider>
@@ -107,6 +177,25 @@ async function settle() {
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 0))
   })
+}
+
+/** Settles until the condition holds: a full run keeps the event loop busy for longer. */
+async function settleUntil(condition: () => boolean) {
+  for (let attempt = 0; attempt < 50 && !condition(); attempt++) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    })
+  }
+}
+
+/** Opens the register and waits until both reports are on screen. */
+async function openCollected() {
+  click(buttonByText('Vereinnahmte Entgelte'))
+  await settleUntil(
+    () =>
+      container.textContent?.includes('540.50') === true &&
+      container.textContent?.includes('256.50') === true,
+  )
 }
 
 const buttons = () => [...container.querySelectorAll('button')]
@@ -126,6 +215,24 @@ function fill(input: HTMLInputElement, value: string) {
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
 }
+
+function choose(select: HTMLSelectElement, value: string) {
+  Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set?.call(select, value)
+  act(() => {
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+}
+
+/** The input under a visible label. */
+function inputLabelled(text: string): HTMLInputElement {
+  const label = [...container.querySelectorAll('label')].find(
+    (candidate) => candidate.textContent?.trim().startsWith(text),
+  )
+  expect(label).toBeDefined()
+  return document.getElementById(label?.htmlFor ?? '') as HTMLInputElement
+}
+
+const HINT = 'Konto 2200 zeigt die Steuer auf den fakturierten Entgelten'
 
 describe('VatPage', () => {
   it('vatPageListsTheRateTimelineTest', async () => {
@@ -175,5 +282,69 @@ describe('VatPage', () => {
     expect(written).toHaveLength(1)
     expect(written[0].method).toBe('DELETE')
     expect(written[0].url).toContain('/vat-rates/periods/3')
+  })
+
+  it('vatPageShowsTheAccountingBasisTest', async () => {
+    await render([...RATES_ONLY, 'TENANT_READ'])
+
+    expect(container.textContent).toContain('Abrechnungsart')
+    expect(container.textContent).toContain('Abrechnungsart gilt ab')
+    expect(container.textContent).not.toContain(HINT)
+  })
+
+  it('vatPageWarnsUnderCollectedConsiderationTest', async () => {
+    basis = 'COLLECTED_CONSIDERATION'
+
+    await render([...RATES_ONLY, 'TENANT_READ'])
+
+    expect(container.textContent).toContain(HINT)
+    expect(container.textContent).toContain('Deklariert wird aus dem Register «Vereinnahmte Entgelte»')
+  })
+
+  it('vatPageWithoutInvoiceReadHasNoCollectedRegisterTest', async () => {
+    await render()
+
+    expect(container.querySelector('[role="tablist"]')).toBeNull()
+    expect(requested.some((url) => url.includes('/vat/'))).toBe(false)
+  })
+
+  it('vatPageListsTheCollectedConsiderationTest', async () => {
+    await render([...RATES_ONLY, 'INVOICE_READ'])
+
+    await openCollected()
+
+    const year = new Date().getFullYear()
+    expect(requested).toContain(
+      `/api/tenants/${TENANT}/vat/collected?from=${year}-01-01&to=${year}-12-31&period=QUARTER`,
+    )
+    expect(requested.some((url) => url.includes('/vat/receivables?on='))).toBe(true)
+    expect(container.textContent).toContain('01.07.2026 – 30.09.2026')
+    expect(container.textContent).toContain('540.50')
+    expect(container.textContent).toContain('40.54')
+    expect(container.textContent).toContain('256.50')
+    expect(container.textContent).not.toContain('Satzänderungen')
+  })
+
+  it('vatPageAsksForAnotherPeriodTest', async () => {
+    await render([...RATES_ONLY, 'INVOICE_READ'])
+    await openCollected()
+
+    choose(container.querySelector('select') as HTMLSelectElement, 'MONTH')
+    await settleUntil(() => requested.some((url) => url.includes('period=MONTH')))
+
+    expect(requested.at(-1)).toContain('period=MONTH')
+  })
+
+  it('vatPageRefusesARangeTurnedRoundTest', async () => {
+    await render([...RATES_ONLY, 'INVOICE_READ'])
+    await openCollected()
+    const before = requested.length
+
+    fill(inputLabelled('Von'), '2026-10-01')
+    fill(inputLabelled('Bis'), '2026-09-30')
+    await settleUntil(() => container.textContent?.includes('Der letzte Tag liegt vor dem ersten') === true)
+
+    expect(container.textContent).toContain('Der letzte Tag liegt vor dem ersten')
+    expect(requested.slice(before).some((url) => url.includes('to=2026-09-30'))).toBe(false)
   })
 })
