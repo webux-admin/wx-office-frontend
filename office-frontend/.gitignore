@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# End-to-end tests: run state with sessions, results, report (e2e/support/environment.mjs)
+/e2e/.state/
+/e2e/.results/
+/e2e/.report/

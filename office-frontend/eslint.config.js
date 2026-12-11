@@ -6,7 +6,8 @@ import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist']),
+  // Output, not source: the build, and the run state, results and report of the E2E tests.
+  globalIgnores(['dist', 'e2e/.state', 'e2e/.results', 'e2e/.report']),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [

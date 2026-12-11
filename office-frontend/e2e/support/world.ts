@@ -1,0 +1,62 @@
+import { readFileSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+import { STATE_DIR } from './environment.mjs'
+
+/** A user the setup created, with the password the tests sign in with. */
+export type SeededUser = {
+  username: string
+  password: string
+  displayName: string
+}
+
+/**
+ * Everything the setup created for one run, by role in the scenarios.
+ *
+ * <p>Every run creates a tenant of its own. The tests therefore never depend on what else
+ * the database holds, and two runs against the same backend do not see each other's data.
+ */
+export type World = {
+  runId: string
+  tenant: { id: number; code: string; name: string }
+  users: {
+    /** Role «Administrator»; the browser sessions of most tests belong to them. */
+    admin: SeededUser
+    /** Role «Nur lesen», for the scenarios about rights. */
+    reader: SeededUser
+    /**
+     * Role «Administrator», signed in and out by the login scenarios only.
+     *
+     * <p>A user of its own because a wrong password counts towards the lock after five
+     * attempts, and that lock must never reach the user every other test works as.
+     */
+    signIn: SeededUser
+  }
+  /** A company customer with an address, ready to be invoiced. */
+  customer: { id: number; number: string; name: string; town: string }
+  /** Goods at the standard rate with a base price. */
+  product: { id: number; number: string; name: string; price: number }
+}
+
+const WORLD_FILE = path.join(STATE_DIR, 'world.json')
+
+let cached: World | undefined
+
+/**
+ * The data of the current run.
+ *
+ * <p>Read on first use inside a test, never at import: Playwright loads every test file before
+ * the setup project has written the file.
+ */
+export function world(): World {
+  cached ??= JSON.parse(readFileSync(WORLD_FILE, 'utf8')) as World // written by seed.setup.ts
+  return cached
+}
+
+export function saveWorld(value: World): void {
+  writeFileSync(WORLD_FILE, JSON.stringify(value, null, 2))
+}
+
+/** The stored browser session of a seeded user, for `test.use({ storageState })`. */
+export function sessionFile(user: keyof World['users']): string {
+  return path.join(STATE_DIR, `session-${user}.json`)
+}

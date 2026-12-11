@@ -11,7 +11,10 @@
     "seed": "node scripts/seed.mjs",
     "typecheck": "tsc -b --noEmit",
     "check": "npm run lint && npm run typecheck && npm run test && npm run build",
-    "test": "vitest run"
+    "test": "vitest run",
+    "e2e": "playwright test",
+    "e2e:backend": "node e2e/support/start-backend.mjs",
+    "e2e:report": "playwright show-report e2e/.report"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.101.4",
@@ -23,6 +26,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.65.2",
     "@tailwindcss/vite": "^4.3.3",
     "@types/node": "^24.13.3",
     "@types/react": "^19.2.17",

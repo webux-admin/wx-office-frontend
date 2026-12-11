@@ -1,0 +1,123 @@
+# E2E-Testszenarien
+
+Was die End-to-End-Tests prüfen: ein echter Browser (Chromium) gegen das echte Backend auf einer
+Datenbank, die nur der Lauf kennt. Aufbau und Gründe in
+[ADR-0112](adr/ADR-0112-e2e-tests-mit-playwright.md). Ein neues Szenario wird zuerst hier
+beschrieben, dann in `office-frontend/e2e/` umgesetzt; die Kennung (A1, B2 …) steht im Testtitel.
+
+## Starten
+
+```bash
+npm run e2e          # baut und startet Backend und Datenbank, startet Vite, führt alles aus
+npm run e2e:backend  # nur Backend und Datenbank, bleibt offen — spätere Läufe sparen den Start
+npm run e2e:report   # öffnet den Bericht des letzten Laufs
+npx playwright test -g "D1"   # ein Szenario
+```
+
+Voraussetzungen: Docker, Java 25, das Backend-Repository unter `../../wx-office` (sonst
+`E2E_BACKEND_DIR`). `E2E_SKIP_BUILD=1` überspringt den Gradle-Bau, wenn das Jar aktuell ist.
+
+## Die Welt eines Laufs
+
+Das Setup-Projekt `seed.setup.ts` legt vor allen Szenarien über die REST-API an:
+
+| Was | Wert |
+|---|---|
+| Mandant | «E2E Haustechnik GmbH ‹runId›», MWST-pflichtig (effektiv, vereinbarte Entgelte), QR-IBAN mit QR-Referenz |
+| Nummernkreise | OF, AU, LS, RE, GS des laufenden Jahres, vierstellig |
+| Benutzer | Administrator «Erika Tester», «Nur lesen» «Lea Leser», ein Administrator nur für die Anmeldetests |
+| Kunde | «Meier Haustechnik AG ‹runId›», Industriestrasse 7, 5600 Lenzburg |
+| Produkt | «Wärmepumpe WP-450 ‹runId›», Ware, Stück, Normalsatz, Grundpreis 1'250.00 CHF |
+
+Jedes Szenario legt an, was es ändert, unter einem eigenen Namen. Kein Szenario hängt von einem
+anderen ab.
+
+## A. Anmeldung und Sitzung
+
+Ohne gespeicherte Sitzung, als Benutzer nur für diese Tests — ein falsches Passwort zählt zur
+Sperre nach fünf Versuchen.
+
+| | Szenario | Schritte | Erwartung |
+|---|---|---|---|
+| A1 | Anmelden führt auf die Übersicht des eigenen Mandanten | Benutzername und Passwort eingeben, «Anmelden» | Seite «Übersicht», in der Seitenleiste «Mandant · ‹Name›» und der Benutzername |
+| A2 | Ein falsches Passwort wird abgewiesen, ohne zu verraten, was falsch war | Richtiger Name, falsches Passwort | Meldung «Benutzername oder Passwort stimmt nicht.», bleibt auf `/anmelden`, Passwortfeld leer, Name bleibt |
+| A3 | Ohne Sitzung führt eine geschützte Adresse auf die Anmeldung | `/kunden` ohne Sitzung öffnen | Weiterleitung auf `/anmelden` |
+| A4 | Abmelden beendet die Sitzung auch auf dem Server | Anmelden, «Abmelden» | Zurück auf `/anmelden`; `GET /api/auth/me` antwortet `401`; `/kunden` führt wieder zur Anmeldung |
+
+## B. Kunden
+
+Als Administrator des Laufs.
+
+| | Szenario | Schritte | Erwartung |
+|---|---|---|---|
+| B1 | Kunde erfassen: Nummer wird vergeben, Liste und Schnellsuche finden ihn | «Kunde erfassen», Firmenname **Taste für Taste**, Rechtsform GmbH, Adresse 3800 Interlaken, «Speichern» | Zurück in der Liste; die Suche nach dem Namen findet genau eine Zeile mit fünfstelliger Nummer und «3800 Interlaken» |
+| B2 | Ohne Pflichtfelder wird nicht gespeichert, die Fehler stehen am Feld | Leere Maske speichern | Firmenname und Rechtsform `aria-invalid`, mit den Sätzen «Ohne Namen lässt sich der Kunde nicht speichern.» und «Eine Firma braucht eine Rechtsform.» |
+| B3 | Eine UID mit falscher Prüfziffer weist das Backend am Feld ab | Vollständiger Kunde mit UID `CHE-123.456.789` (Prüfziffer wäre 8) | UID-Feld `aria-invalid` mit «Keine gültige Schweizer UID»; der Kunde ist nicht angelegt |
+| B4 | Wer eine Eingabe verlassen will, wird gefragt | Firmenname tippen, Escape; «Weiter bearbeiten»; Escape, «Verwerfen» | Frage «Änderungen verwerfen?»; die Eingabe ist vollständig erhalten; danach zurück in der Liste |
+
+B1 und B4 schützen vor dem verschluckten ersten Tastendruck (ADR-0112, Kontext): ohne die
+Behebung liest B4 «alb erfasst AG» statt «Halb erfasst AG», und B1 findet den Kunden unter seinem
+Namen nicht.
+
+## C. Produkte
+
+| | Szenario | Schritte | Erwartung |
+|---|---|---|---|
+| C1 | Dienstleistung mit Stundenpreis erfassen und über die Nummer finden | Art Dienstleistung, eigene Artikelnummer, Einheit Stunde, Grundpreis 118, «Speichern» | Die Suche nach der Nummer findet eine Zeile mit Bezeichnung, «Dienstleistung», «Std», «Normalsatz», «118.00» |
+| C2 | Eine Artikelnummer gibt es im Mandanten nur einmal | Neues Produkt mit der Nummer des Produkts der Welt | Artikelnummer `aria-invalid` mit «Diese Artikelnummer ist bereits vergeben.»; bleibt auf `/produkte/neu` |
+
+## D. Rechnung
+
+Jede geprüfte Zahl hat das Backend gerechnet: 3 × 1'250.00 CHF zu 8.1 %.
+
+### D1 Rechnung vom Entwurf über das Ausstellen bis zur Zahlung
+
+Ein Ablauf in fünf Schritten (`test.step`), weil jeder auf dem vorigen aufbaut:
+
+1. **Entwurf anlegen** — «Rechnung erfassen», Kunde wählen. Belegart «RE · Rechnung», die Adresse
+   des Kunden steht da. «Entwurf anlegen» führt auf «Entwurf ‹n›» ohne Positionen.
+2. **Position aus dem Katalog** — «Aus Katalog», Produkt wählen. Der Dialog zeigt «Einzelpreis
+   1'250.00» aus der Preisfindung des Backends, keine Fehlermeldung. Menge 3, «Hinzufügen». Die
+   Zeile zeigt «3 Stk», «8.1 %», 3'750.00; Netto 3'750.00, MwSt 303.75, Total CHF 4'053.75.
+3. **Ausstellen** — Überschrift wird zur Nummer `RE-JJJJ-nnnn`, Marke «Finalisiert», Satz
+   «Ausgestellte Belege ändern sich nicht mehr.», Belegdatum gesperrt, «Aus Katalog» weg,
+   «Stornieren» da.
+4. **Teilzahlung** — Register «Zahlungen»: offen 4'053.75. «Zahlung erfassen» schlägt 4053.75 vor;
+   3000 mit Notiz «Teilzahlung» (Taste für Taste). Ausgeglichen 3'000.00, offen 1'053.75, die
+   Zahlung steht in der Liste.
+5. **Restzahlung** — Der Dialog schlägt 1053.75 vor. Danach offen 0.00 und Marke «ausgeglichen».
+
+Schritt 2 schützt vor dem falschen Preispfad (ADR-0112, Kontext), Schritt 4 vor dem verschluckten
+ersten Tastendruck in einem Dialog.
+
+### D2 Eine Gutschrift aus der Rechnung mindert den offenen Posten
+
+1. Rechnung über 3 Stück anlegen und ausstellen (der Weg von D1, mit weniger Prüfungen).
+2. Register «Gutschriften», «Gutschrift erstellen…»: der Dialog nennt die Rechnung und «Noch
+   gutschreibbar: 4'053.75 CHF von 4'053.75 CHF». Position wählen, Menge 1, «Gutschrift erstellen».
+   Führt auf «Gutschrift (Entwurf)» mit Total 1'351.25.
+3. «Ausstellen»: Überschrift «Gutschrift GS-JJJJ-nnnn».
+4. Zurück zur Rechnung, Register «Zahlungen»: ausgeglichen 1'351.25, offen 2'702.50, die Gutschrift
+   steht als Zeile mit 1'351.25.
+
+## E. Rechte
+
+Als Benutzer mit der Rolle «Nur lesen».
+
+| | Szenario | Schritte | Erwartung |
+|---|---|---|---|
+| E1 | «Nur lesen» sieht die Kunden, aber nichts zum Erfassen | `/kunden` öffnen | Der Kunde der Welt steht in der Liste, «Kunde erfassen» fehlt |
+| E2 | «Nur lesen» öffnet einen Kunden nur zum Lesen | Den Kunden der Welt öffnen | Name und Felder sichtbar, Firmenname gesperrt, kein «Speichern» |
+| E3 | Das Backend weist das Schreiben ohne Recht ab, auch an der Maske vorbei | `POST …/partners` mit gültigem CSRF-Token direkt an die API | `403`; die Suche findet den Kunden nicht |
+
+E3 ist der eigentliche Schutz: die Maske blendet nur aus, was ohnehin scheitern würde.
+
+## Noch nicht abgedeckt
+
+Bewusst offen, als Kandidaten für die nächsten Szenarien:
+
+- Der Belegfluss Offerte → Auftrag → Lieferschein → Rechnung.
+- Zeiterfassung und Abrechnen in einen Rechnungsentwurf (braucht das Modul im Mandanten).
+- Bankauszug einlesen (camt.053) und Zahlung im Klärungskorb zuordnen.
+- Mahnwesen (im Mandanten der Welt abgeschaltet), Postausgang und Buchhaltung.
+- Zweiter Faktor bei der Anmeldung.

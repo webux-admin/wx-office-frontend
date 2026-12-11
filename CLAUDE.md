@@ -314,7 +314,8 @@ Stand der Module (in dieser Reihenfolge gebaut):
 - React Router 7, TanStack Query 5
 - Tailwind CSS 4 (`@tailwindcss/vite`, Tokens über `@theme`)
 - Motion (`motion/react`) für Animationen, `lucide-react` für Icons
-- ESLint 10 mit `typescript-eslint`, Vitest für Tests
+- ESLint 10 mit `typescript-eslint`, Vitest für Tests, Playwright für End-to-End-Tests
+  ([ADR-0112](docs/adr/ADR-0112-e2e-tests-mit-playwright.md))
 
 ## Das Backend gehört dazu
 
@@ -488,6 +489,13 @@ src/
   was der Benutzer sieht und anklickt.
 - Netzwerkzugriffe werden auf `fetch`-Ebene abgefangen, nicht durch Mocken von `lib/api.ts` —
   sonst testet niemand mehr die Behandlung von 401 und CSRF.
+- **End-to-End-Tests** unter `e2e/` laufen mit Playwright im echten Browser gegen das echte
+  Backend auf einer Wegwerf-Datenbank, mit einem eigenen Mandanten je Lauf
+  ([ADR-0112](docs/adr/ADR-0112-e2e-tests-mit-playwright.md)). Die Szenarien stehen in
+  [e2e-testszenarien.md](docs/e2e-testszenarien.md) — ein neues zuerst dort, dann im Code.
+  Gewählt wird über Rolle und Beschriftung mit `exact`, getippt Taste für Taste, wo ein Fehler
+  nur beim echten Tippen auftritt. Sie gehören nicht zu `npm run check`, sind dort aber
+  typgeprüft und gelintet; wer einen abgedeckten Ablauf ändert, lässt `npm run e2e` laufen.
 
 ## 8. Arbeitsweise (verbindlicher Ablauf)
 
@@ -523,6 +531,9 @@ npm run test       # Vitest, einmalig (im Wachmodus: npx vitest)
 npm run build      # Typprüfung und Produktionsbuild
 npm run check      # lint + typecheck + test + build — das gilt vor jedem Commit
 npm run seed       # füllt eine leere Backend-Datenbank mit Beispieldaten
+npm run e2e        # End-to-End-Tests: Backend auf Wegwerf-Datenbank (:8083), Vite (:5174)
+npm run e2e:backend  # nur Backend und Wegwerf-Datenbank, bleibt für weitere Läufe offen
+npm run e2e:report   # Bericht des letzten E2E-Laufs
 ```
 
 ### Backend starten
