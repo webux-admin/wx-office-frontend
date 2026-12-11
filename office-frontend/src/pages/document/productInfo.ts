@@ -183,11 +183,11 @@ export function useResolvedPrice(
   return useQuery({
     queryKey: ['resolved-price', tenantId, partnerId, productId, quantity],
     queryFn: () =>
-      // No date is sent: the resolution asks what a customer pays today, and a price does not
-      // yet have a period it applies in. Once prices carry one, this call gains the date of
-      // supply -- the same day that already decides the VAT rate just above.
+      // No date is sent: the resolution then asks what a customer pays today. The path is the
+      // one the backend moved the resolution to when prices got their periods (backend commit
+      // 2275434); the old /partners/{id}/prices/{productId} answers 405.
       api.get<ResolvedPrice>(
-        `/api/tenants/${tenantId}/partners/${partnerId}/prices/${productId}` +
+        `/api/tenants/${tenantId}/partners/${partnerId}/products/${productId}/price` +
           `?quantity=${quantity}`,
       ),
     enabled: productId !== undefined,

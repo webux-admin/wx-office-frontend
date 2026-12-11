@@ -68,7 +68,7 @@ function stubFetch() {
         availabilityStatus,
       )
     }
-    if (url.includes('/prices/')) {
+    if (url.includes('/price?')) {
       return json({
         productId: 7,
         partnerId: PARTNER,

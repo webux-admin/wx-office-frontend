@@ -137,9 +137,9 @@ function stubFetch() {
     if (url.includes('/inventory/availability')) {
       return json(url.includes('productIds=') ? [] : AVAILABILITY)
     }
-    // Matched on the customer's price list, not on "/price": the route is
-    // /partners/{id}/prices/{productId}, and "/products/" below would swallow it otherwise.
-    if (url.includes('/prices/')) {
+    // The resolved price, /partners/{id}/products/{productId}/price?quantity=… — matched before
+    // "/products/" below, which would swallow it otherwise.
+    if (url.includes('/price?')) {
       const body = priceRefused
         ? { detail: 'Dafür fehlt die Berechtigung.' }
         : { productId: 7, partnerId: PARTNER, price: 120, origin: 'PARTNER', includesVat: false }
