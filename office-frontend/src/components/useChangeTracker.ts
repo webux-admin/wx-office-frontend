@@ -11,13 +11,20 @@ import { useCallback, useState, type SyntheticEvent } from 'react'
  * <p>Fields inside a dialog over the mask are left out: a dialog saves on its own, and what was
  * typed there says nothing about the mask behind it.
  *
+ * <p>The handlers listen as the event bubbles, never in the capture phase. A browser runs
+ * pending microtasks between the capture and the bubble listener of a real keystroke, and
+ * React renders the state set in the capture phase right there — before the field's own
+ * `onChange` has seen the key. The controlled field is reset to its old value, the change is
+ * gone, and the first key typed into a mask was lost. jsdom runs no microtasks between the
+ * listeners, so only the end-to-end tests could see it.
+ *
  * @returns `changed`, the handlers to spread as `track`, and `reset` for after a save
  */
 export function useChangeTracker(): {
   changed: boolean
   track: {
-    onInputCapture: (event: SyntheticEvent) => void
-    onChangeCapture: (event: SyntheticEvent) => void
+    onInput: (event: SyntheticEvent) => void
+    onChange: (event: SyntheticEvent) => void
   }
   reset: () => void
 } {
@@ -31,7 +38,7 @@ export function useChangeTracker(): {
 
   return {
     changed,
-    track: { onInputCapture: note, onChangeCapture: note },
+    track: { onInput: note, onChange: note },
     reset: () => setChanged(false),
   }
 }

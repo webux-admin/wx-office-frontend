@@ -191,7 +191,9 @@ export function Dialog({
   }, [open, initialFocus, context])
 
   // Anything typed, ticked or picked inside the box counts as a change. A dialog opened from
-  // inside this one is its own business: its fields say nothing about this box.
+  // inside this one is its own business: its fields say nothing about this box. Noted as the
+  // event bubbles, not in the capture phase, for the reason in useChangeTracker: state set in
+  // the capture phase renders before the field's onChange and swallows the first key.
   const noteChange = (event: SyntheticEvent) => {
     const target = event.target as HTMLElement
     if (target.closest('[role="dialog"]') !== panel.current) return
@@ -243,8 +245,8 @@ export function Dialog({
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby={titleId}
-                onInputCapture={noteChange}
-                onChangeCapture={noteChange}
+                onInput={noteChange}
+                onChange={noteChange}
                 initial={{ opacity: 0, y: 10, scale: 0.985 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: 6, scale: 0.99 }}
