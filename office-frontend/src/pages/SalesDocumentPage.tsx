@@ -25,6 +25,7 @@ import {
   stockReversalLabel,
 } from '../lib/inventory'
 import {
+  DUNNING_MODULE,
   dunningLevelLabel,
   dunningNoticesKey,
   feeInvoicesToCheck,
@@ -611,11 +612,15 @@ function DocumentMask({
 
   // How far this Rechnung has been chased. Asked for the one document rather than read from
   // a column: the dunning level lives in another module's table, and no module reads
-  // another's (backend ADR-0096).
+  // another's (backend ADR-0096). Only where the tenant runs the dunning: switched off, the
+  // backend keeps the level to itself and answers 409. What stays readable then are the
+  // issued reminders, in the register (backend ADR-0092).
+  const runsDunning = runsModule(user?.tenants, user?.activeTenantId, DUNNING_MODULE)
   const dunning = useQuery({
     queryKey: ['dunning-states', tenantId, document.id],
     queryFn: () => fetchDunningStates(tenantId, [document.id]),
-    enabled: kind.receivable && document.status !== 'DRAFT' && can('DUNNING_READ'),
+    enabled:
+      runsDunning && kind.receivable && document.status !== 'DRAFT' && can('DUNNING_READ'),
   })
   const dunningLine = dunningLevelLabel(dunning.data?.[0])
 
@@ -1181,9 +1186,10 @@ function DocumentMask({
             documentNumber={document.documentNumber}
             partnerId={document.partnerId}
             partnerName={document.recipient?.name ?? `Kunde ${document.partnerId}`}
-            mayIssue={can('DUNNING_RUN')}
-            mayWithdraw={can('DUNNING_WITHDRAW')}
-            mayBlock={can('DUNNING_WRITE')}
+            running={runsDunning}
+            mayIssue={runsDunning && can('DUNNING_RUN')}
+            mayWithdraw={runsDunning && can('DUNNING_WITHDRAW')}
+            mayBlock={runsDunning && can('DUNNING_WRITE')}
           />
         )}
 

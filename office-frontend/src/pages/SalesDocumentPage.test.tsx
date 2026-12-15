@@ -1548,4 +1548,47 @@ describe('SalesDocumentPage', () => {
     expect(sent.some((entry) => entry.url.includes('/dunning/notices'))).toBe(false)
     expect(text()).not.toContain('Gebührenrechnung prüfen')
   })
+
+  // --- the register «Mahnungen» with the module switched on and off (backend ADR-0092) ---
+
+  const DUNNING_ALL = ['INVOICE_READ', 'DUNNING_READ', 'DUNNING_RUN', 'DUNNING_WITHDRAW',
+    'DUNNING_WRITE']
+
+  /** Where the tenant runs the dunning, the level is asked for and every action is offered. */
+  it('salesDocumentPageAsksTheDunningLevelWhereTheModuleRunsTest', async () => {
+    sessionState = sessionWith(DUNNING_ALL, ['DUNNING'])
+    invoiceState = issuedInvoice()
+    dunningNoticesState = [FEE_NOTICE]
+
+    await render('/rechnungen/42')
+    await press('Mahnungen')
+
+    expect(sent.some((entry) => entry.url.includes('/dunning/states?documentId=42'))).toBe(true)
+    expect(sent.some((entry) => entry.url.includes('/dunning/blocks?'))).toBe(true)
+    expect(buttonNamed('Jetzt mahnen')).toBeDefined()
+    expect(buttonNamed('Diese Rechnung')).toBeDefined()
+    expect(buttonNamed('Zurückziehen')).toBeDefined()
+  })
+
+  /**
+   * Switched off, the backend answers level and stops with 409: neither is asked for, and
+   * nothing is offered that it would refuse. The reminders that went out stay readable.
+   */
+  it('salesDocumentPageShowsOnlyIssuedRemindersWhereTheModuleIsOffTest', async () => {
+    sessionState = sessionWith(DUNNING_ALL)
+    invoiceState = issuedInvoice()
+    dunningNoticesState = [FEE_NOTICE]
+
+    await render('/rechnungen/42')
+    await press('Mahnungen')
+
+    expect(sent.some((entry) => entry.url.includes('/dunning/states'))).toBe(false)
+    expect(sent.some((entry) => entry.url.includes('/dunning/blocks'))).toBe(false)
+    expect(text()).toContain('MA-2026-0001')
+    expect(text()).toContain('Das Mahnwesen ist für diesen Mandanten abgeschaltet')
+    expect(text()).not.toContain('Kein Mahnstopp')
+    for (const label of ['Jetzt mahnen', 'Diese Rechnung', 'Ganzer Kunde', 'Zurückziehen']) {
+      expect(() => buttonNamed(label)).toThrow()
+    }
+  })
 })

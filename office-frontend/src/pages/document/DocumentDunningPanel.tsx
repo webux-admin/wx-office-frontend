@@ -25,6 +25,7 @@ import {
   withdrawDunningNotice,
 } from '../../lib/dunning'
 import { showFile } from '../../lib/files'
+import { MODULE_PATH } from '../../lib/modules'
 import { OUTBOX_PATH } from '../../lib/outbox'
 import { formatAmount, formatDate, formatDateTime } from '../../lib/format'
 import type { DunningBlock, DunningNotice, OutboxSummary } from '../../lib/types'
@@ -44,9 +45,14 @@ import type { DunningBlock, DunningNotice, OutboxSummary } from '../../lib/types
  * <p>The dunning stop lives here too: «warum wird hier nicht gemahnt» is asked at the
  * invoice, and it is the same register that answers «was ist hinausgegangen».
  *
- * @param mayIssue    whether the user holds `DUNNING_RUN`
- * @param mayWithdraw whether the user holds `DUNNING_WITHDRAW`
- * @param mayBlock    whether the user holds `DUNNING_WRITE`
+ * <p>Where the tenant has switched the dunning off, the register still lists the reminders
+ * that went out — they are business correspondence — but asks for no stop and offers nothing
+ * to do: the backend answers both with 409 (backend ADR-0092).
+ *
+ * @param running     whether the tenant runs the dunning module
+ * @param mayIssue    whether the user holds `DUNNING_RUN` and the tenant runs the module
+ * @param mayWithdraw whether the user holds `DUNNING_WITHDRAW` and the tenant runs the module
+ * @param mayBlock    whether the user holds `DUNNING_WRITE` and the tenant runs the module
  */
 export function DocumentDunningPanel({
   tenantId,
@@ -54,6 +60,7 @@ export function DocumentDunningPanel({
   documentNumber,
   partnerId,
   partnerName,
+  running,
   mayIssue,
   mayWithdraw,
   mayBlock,
@@ -61,6 +68,7 @@ export function DocumentDunningPanel({
   tenantId: number
   documentId: number
   documentNumber?: string
+  running: boolean
   mayIssue: boolean
   mayWithdraw: boolean
   mayBlock: boolean
@@ -85,6 +93,7 @@ export function DocumentDunningPanel({
   const stops = useQuery({
     queryKey: dunningBlocksKey(tenantId, partnerId, documentId),
     queryFn: () => fetchDunningBlocks(tenantId, partnerId, documentId),
+    enabled: running,
   })
 
   const refresh = () => {
@@ -173,7 +182,16 @@ export function DocumentDunningPanel({
       >
         {stops.error !== null && <ErrorNotice error={stops.error} />}
         {liftStop.error !== null && <ErrorNotice error={liftStop.error} />}
-        {standing.length === 0 ? (
+        {!running ? (
+          <p className="text-body text-text-secondary">
+            Das Mahnwesen ist für diesen Mandanten abgeschaltet: Es wird nicht gemahnt, und ein
+            Mahnstopp lässt sich nicht setzen. Eingeschaltet wird es unter{' '}
+            <Link className="text-accent-text underline-offset-2 hover:underline" to={MODULE_PATH}>
+              Systemeinstellungen → Module
+            </Link>
+            .
+          </p>
+        ) : standing.length === 0 ? (
           <p className="text-body text-text-secondary">
             Kein Mahnstopp. Diese Rechnung wird gemahnt, sobald sie an der Reihe ist.
           </p>
