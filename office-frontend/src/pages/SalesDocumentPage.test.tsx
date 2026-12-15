@@ -1549,6 +1549,32 @@ describe('SalesDocumentPage', () => {
     expect(text()).not.toContain('Gebührenrechnung prüfen')
   })
 
+  // --- starting a document by its address ------------------------------------------
+
+  /** With the right to write, `/neu` opens the mask that starts one. */
+  it('salesDocumentPageOpensTheNewMaskWithTheRightToWriteTest', async () => {
+    sessionState = sessionWith(['INVOICE_READ', 'INVOICE_WRITE'])
+
+    await render('/rechnungen/neu')
+
+    expect(text()).not.toContain('Keine Berechtigung')
+    expect(sent.some((entry) => entry.url.includes('/document-types'))).toBe(true)
+  })
+
+  /**
+   * Without it the address leads to a refusal that names the right, not to a mask the backend
+   * would turn down on «Erstellen».
+   */
+  it('salesDocumentPageRefusesTheNewMaskWithoutTheRightToWriteTest', async () => {
+    sessionState = sessionWith(['INVOICE_READ'])
+
+    await render('/rechnungen/neu')
+
+    expect(text()).toContain('Keine Berechtigung')
+    expect(text()).toContain('INVOICE_WRITE')
+    expect(sent.some((entry) => entry.url.includes('/document-types'))).toBe(false)
+  })
+
   // --- the register «Mahnungen» with the module switched on and off (backend ADR-0092) ---
 
   const DUNNING_ALL = ['INVOICE_READ', 'DUNNING_READ', 'DUNNING_RUN', 'DUNNING_WITHDRAW',

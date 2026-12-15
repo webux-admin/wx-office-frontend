@@ -6,7 +6,7 @@ import { Badge } from '../components/Badge'
 import { Button } from '../components/Button'
 import { SplitButton } from '../components/SplitButton'
 import { Dialog } from '../components/Dialog'
-import { ErrorNotice, LoadingBlock, WarningNotice } from '../components/Notice'
+import { ErrorNotice, ForbiddenNotice, LoadingBlock, WarningNotice } from '../components/Notice'
 import { FormMask } from '../components/FormMask'
 import { Tabs } from '../components/Tabs'
 import { TextField } from '../components/TextField'
@@ -163,6 +163,7 @@ export function SalesDocumentPage({ kind }: { kind: SalesDocumentKind }) {
 
 function DocumentLoader({ tenantId, kind }: { tenantId: number; kind: SalesDocumentKind }) {
   const { id } = useParams()
+  const { can } = useAuth()
 
   // The kind belongs in the key. Without it the invoice mask would show the order that was
   // looked at before it, because both ask under the same number.
@@ -172,7 +173,16 @@ function DocumentLoader({ tenantId, kind }: { tenantId: number; kind: SalesDocum
     enabled: id !== 'neu',
   })
 
-  if (id === 'neu') return <NewDocumentMask tenantId={tenantId} kind={kind} />
+  // The list draws no «neu» button without the right to write, but the address can still be
+  // typed or bookmarked. A mask that the backend would refuse on «Erstellen» is a dead end,
+  // so it says up front which right is missing.
+  if (id === 'neu') {
+    return can(kind.rights.write) ? (
+      <NewDocumentMask tenantId={tenantId} kind={kind} />
+    ) : (
+      <ForbiddenNotice permission={kind.rights.write} />
+    )
+  }
   if (document.isPending) return <LoadingBlock label={`${kind.singular} wird geladen`} />
   if (document.error) {
     return (
