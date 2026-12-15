@@ -86,11 +86,14 @@ const TENANTS = [
     uid: 'CHE-116.281.710',
     commercialRegisterName: 'Webux GmbH',
     // MWSTG Art. 39: a liable tenant needs its accounting basis; agreed is the ordinary case.
+    // MWSTV Art. 45: it also names how foreign currencies are converted; the daily rate is the
+    // default of the backend (ADR-0189).
     vat: {
       vatLiable: true,
       vatMethod: 'EFFECTIVE',
       vatLiableFrom: '2020-01-01',
       vatAccountingBasis: 'AGREED_CONSIDERATION',
+      vatExchangeRateMethod: 'DAILY_RATE',
     },
     address: {
       street: 'Bahnhofstrasse',
@@ -128,6 +131,7 @@ const TENANTS = [
       vatMethod: 'EFFECTIVE',
       vatLiableFrom: '2018-07-01',
       vatAccountingBasis: 'AGREED_CONSIDERATION',
+      vatExchangeRateMethod: 'DAILY_RATE',
     },
     address: {
       street: 'Seestrasse',
