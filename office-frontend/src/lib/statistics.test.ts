@@ -2,13 +2,28 @@ import { describe, expect, it } from 'vitest'
 import {
   COMPARISON_OPTIONS,
   DEFAULT_CHOICE,
+  DEFAULT_INVOICE_LIST,
   GROUPING_OPTIONS,
+  INVOICE_STATE_LABELS,
+  INVOICE_STATE_OPTIONS,
+  NO_INVOICE_IN_STATE,
   PERIOD_OPTIONS,
   STATISTICS_ACCESS,
+  STATISTICS_INVOICES_PATH,
   STATISTICS_PATH,
+  comparedCountText,
   creditNoteCountText,
+  daysToPaymentText,
   directionOf,
+  formatDays,
+  invoiceCountOf,
   invoiceCountText,
+  invoiceListChoiceOf,
+  invoiceListKey,
+  invoiceListUrl,
+  invoiceSearchOf,
+  invoiceSummaryKey,
+  invoiceSummaryUrl,
   isAskable,
   moneyText,
   nothingInvoiced,
@@ -21,6 +36,7 @@ import {
   sectionShort,
   signedAmount,
   signedCount,
+  signedDays,
   spanText,
   statisticsChoiceOf,
   statisticsGroupingOf,
@@ -28,9 +44,16 @@ import {
   statisticsRegisters,
   statisticsSearchOf,
   trendRowName,
+  type InvoiceListChoice,
   type StatisticsChoice,
 } from './statistics'
-import type { SalesTrendSection, StatisticsPeriod } from './types'
+import type {
+  ComparedFigure,
+  InvoiceStateChoice,
+  InvoiceSummaryInCurrency,
+  SalesTrendSection,
+  StatisticsPeriod,
+} from './types'
 
 const params = (search: string) => new URLSearchParams(search)
 
@@ -259,10 +282,357 @@ describe('salesOverviewUrl', () => {
 describe('statisticsRegisters', () => {
   /** The link of a register carries the period on. */
   it('statisticsRegistersTest', () => {
-    expect(statisticsRegisters('?zeitraum=letzter-monat')).toEqual([
-      { href: '/statistik?zeitraum=letzter-monat', label: 'Übersicht' },
+    expect(statisticsRegisters('?zeitraum=letzter-monat&vergleich=vorperiode')).toEqual([
+      { href: '/statistik?zeitraum=letzter-monat&vergleich=vorperiode', label: 'Übersicht' },
+      {
+        href: '/statistik/rechnungen?zeitraum=letzter-monat&vergleich=vorperiode',
+        label: 'Rechnungen',
+      },
     ])
-    expect(statisticsRegisters('')).toEqual([{ href: '/statistik', label: 'Übersicht' }])
+  })
+
+  /** The plain address stays plain. */
+  it('statisticsRegistersWithoutAChoiceTest', () => {
+    expect(statisticsRegisters('')).toEqual([
+      { href: '/statistik', label: 'Übersicht' },
+      { href: '/statistik/rechnungen', label: 'Rechnungen' },
+    ])
+    expect(STATISTICS_INVOICES_PATH).toBe('/statistik/rechnungen')
+  })
+
+  /** Named days travel too, with their comparison. */
+  it('statisticsRegistersWithNamedDaysTest', () => {
+    const search =
+      '?zeitraum=frei&von=2026-03-10&bis=2026-03-24&vergleich=frei&vergleichVon=2025-03-10'
+
+    expect(statisticsRegisters(search).map(({ href }) => href)).toEqual([
+      `/statistik${search}`,
+      `/statistik/rechnungen${search}`,
+    ])
+  })
+
+  /**
+   * What a register chose for itself stays behind: the size of a section says nothing to the
+   * list, and a state or a page says nothing to the trend.
+   */
+  it('statisticsRegistersLeaveTheChoicesOfARegisterBehindTest', () => {
+    const search =
+      '?zeitraum=letzter-monat&einteilung=woche&zustand=offen&seite=3&sortierung=offen-ab&waehrung=EUR&kunde=42'
+
+    expect(statisticsRegisters(search).map(({ href }) => href)).toEqual([
+      '/statistik?zeitraum=letzter-monat',
+      '/statistik/rechnungen?zeitraum=letzter-monat',
+    ])
+  })
+})
+
+const LISTED: InvoiceListChoice = {
+  state: 'OVERDUE',
+  page: 2,
+  sort: 'openAmount,desc',
+  currency: 'EUR',
+  partnerId: 42,
+}
+
+describe('invoiceListChoiceOf', () => {
+  it('invoiceListChoiceOfTest', () => {
+    expect(
+      invoiceListChoiceOf(
+        params('zustand=ueberfaellig&seite=3&sortierung=offen-ab&waehrung=EUR&kunde=42'),
+      ),
+    ).toEqual(LISTED)
+  })
+
+  /** The plain address is all invoices, the newest first, on the first page. */
+  it('invoiceListChoiceOfAnEmptyAddressTest', () => {
+    expect(invoiceListChoiceOf(params(''))).toEqual(DEFAULT_INVOICE_LIST)
+    expect(DEFAULT_INVOICE_LIST).toEqual({
+      state: 'ALL',
+      page: 0,
+      sort: 'documentDate,desc',
+      currency: undefined,
+      partnerId: undefined,
+    })
+  })
+
+  it('invoiceListChoiceOfEveryStateTest', () => {
+    const read = (word: string) => invoiceListChoiceOf(params(`zustand=${word}`)).state
+
+    expect(['alle', 'offen', 'teilbezahlt', 'ueberfaellig', 'bezahlt'].map(read)).toEqual([
+      'ALL',
+      'OPEN',
+      'PARTLY_PAID',
+      'OVERDUE',
+      'PAID',
+    ])
+  })
+
+  it('invoiceListChoiceOfEverySortTest', () => {
+    const read = (word: string) => invoiceListChoiceOf(params(`sortierung=${word}`)).sort
+
+    expect(
+      ['datum-auf', 'nummer-ab', 'kunde-auf', 'betrag-ab', 'offen-auf', 'faellig-ab'].map(read),
+    ).toEqual([
+      'documentDate,asc',
+      'documentNumber,desc',
+      'partnerName,asc',
+      'totalGross,desc',
+      'openAmount,asc',
+      'dueDate,desc',
+    ])
+  })
+
+  /** The address counts pages from 1, the server from 0. */
+  it('invoiceListChoiceOfTheFirstPageTest', () => {
+    expect(invoiceListChoiceOf(params('seite=1')).page).toBe(0)
+    expect(invoiceListChoiceOf(params('seite=2')).page).toBe(1)
+  })
+
+  /** A currency typed in small letters is the same currency. */
+  it('invoiceListChoiceOfALowerCaseCurrencyTest', () => {
+    expect(invoiceListChoiceOf(params('waehrung=eur')).currency).toBe('EUR')
+  })
+
+  /** What the screen does not know is read as nothing chosen — never sent on to be refused. */
+  it('invoiceListChoiceOfAnUnknownWordTest', () => {
+    expect(
+      invoiceListChoiceOf(
+        params('zustand=storniert&seite=0&sortierung=name-ab&waehrung=FRANKEN&kunde=-4'),
+      ),
+    ).toEqual(DEFAULT_INVOICE_LIST)
+    expect(invoiceListChoiceOf(params('seite=abc&kunde=1.5&sortierung=offen')).page).toBe(0)
+    expect(invoiceListChoiceOf(params('sortierung=offen-quer')).sort).toBe('documentDate,desc')
+    expect(invoiceListChoiceOf(params('kunde=0')).partnerId).toBeUndefined()
+  })
+})
+
+describe('invoiceSearchOf', () => {
+  it('invoiceSearchOfTest', () => {
+    expect(
+      invoiceSearchOf({ ...DEFAULT_CHOICE, period: 'LAST_MONTH' }, LISTED).toString(),
+    ).toBe('zeitraum=letzter-monat&kunde=42&waehrung=EUR&zustand=ueberfaellig&sortierung=offen-ab&seite=3')
+  })
+
+  /** What is the default is left out, so the address of the register stays the plain one. */
+  it('invoiceSearchOfTheDefaultsTest', () => {
+    expect(invoiceSearchOf(DEFAULT_CHOICE, DEFAULT_INVOICE_LIST).toString()).toBe('')
+  })
+
+  /** What was written is read back the same. */
+  it('invoiceSearchOfIsReadBackTest', () => {
+    const choices: InvoiceListChoice[] = [
+      LISTED,
+      DEFAULT_INVOICE_LIST,
+      { ...DEFAULT_INVOICE_LIST, state: 'PAID', sort: 'partnerName,asc' },
+      { ...DEFAULT_INVOICE_LIST, page: 1, sort: 'documentDate,asc' },
+    ]
+
+    for (const list of choices) {
+      const written = invoiceSearchOf(NAMED, list)
+      expect(invoiceListChoiceOf(written)).toEqual(list)
+      expect(statisticsChoiceOf(written)).toEqual(NAMED)
+    }
+  })
+
+  /** A sort the screen has no word for is not written at all. */
+  it('invoiceSearchOfAnUnknownSortTest', () => {
+    expect(
+      invoiceSearchOf(DEFAULT_CHOICE, { ...DEFAULT_INVOICE_LIST, sort: 'settled,asc' }).toString(),
+    ).toBe('')
+  })
+})
+
+describe('invoiceSummaryUrl', () => {
+  it('invoiceSummaryUrlTest', () => {
+    expect(invoiceSummaryUrl(4, { ...DEFAULT_CHOICE, period: 'LAST_MONTH' }, 42)).toBe(
+      '/api/tenants/4/statistics/invoices/summary?period=LAST_MONTH&compare=PREVIOUS_YEAR&partnerId=42',
+    )
+  })
+
+  it('invoiceSummaryUrlWithoutACustomerTest', () => {
+    expect(invoiceSummaryUrl(4, DEFAULT_CHOICE, undefined)).toBe(
+      '/api/tenants/4/statistics/invoices/summary?period=THIS_FISCAL_YEAR&compare=PREVIOUS_YEAR',
+    )
+  })
+
+  /** One answer per question: another period, customer or tenant is another key. */
+  it('invoiceSummaryKeyTest', () => {
+    const key = invoiceSummaryKey(4, DEFAULT_CHOICE, undefined)
+
+    expect(invoiceSummaryKey(4, { ...DEFAULT_CHOICE }, undefined)).toEqual(key)
+    expect(invoiceSummaryKey(5, DEFAULT_CHOICE, undefined)).not.toEqual(key)
+    expect(invoiceSummaryKey(4, DEFAULT_CHOICE, 42)).not.toEqual(key)
+    expect(invoiceSummaryKey(4, { ...DEFAULT_CHOICE, compare: 'NONE' }, undefined)).not.toEqual(key)
+  })
+})
+
+describe('invoiceListUrl', () => {
+  it('invoiceListUrlTest', () => {
+    expect(invoiceListUrl(4, { ...DEFAULT_CHOICE, period: 'LAST_MONTH' }, LISTED, 'EUR')).toBe(
+      '/api/tenants/4/statistics/invoices?period=LAST_MONTH&compare=PREVIOUS_YEAR'
+        + '&state=OVERDUE&partnerId=42&currency=EUR&page=2&size=50&sort=openAmount%2Cdesc',
+    )
+  })
+
+  /** The list always names its state, page and order, and the currency of the block on screen. */
+  it('invoiceListUrlOfTheDefaultsTest', () => {
+    expect(invoiceListUrl(4, DEFAULT_CHOICE, DEFAULT_INVOICE_LIST, 'CHF')).toBe(
+      '/api/tenants/4/statistics/invoices?period=THIS_FISCAL_YEAR&compare=PREVIOUS_YEAR'
+        + '&state=ALL&currency=CHF&page=0&size=50&sort=documentDate%2Cdesc',
+    )
+  })
+
+  /** Another state, page, order, currency or customer is another answer. */
+  it('invoiceListKeyTest', () => {
+    const key = invoiceListKey(4, DEFAULT_CHOICE, DEFAULT_INVOICE_LIST, 'CHF')
+    const other = (change: Partial<InvoiceListChoice>, currency = 'CHF') =>
+      invoiceListKey(4, DEFAULT_CHOICE, { ...DEFAULT_INVOICE_LIST, ...change }, currency)
+
+    expect(other({})).toEqual(key)
+    expect(other({ state: 'OPEN' })).not.toEqual(key)
+    expect(other({ page: 1 })).not.toEqual(key)
+    expect(other({ sort: 'dueDate,asc' })).not.toEqual(key)
+    expect(other({ partnerId: 42 })).not.toEqual(key)
+    expect(other({}, 'EUR')).not.toEqual(key)
+    expect(invoiceListKey(5, DEFAULT_CHOICE, DEFAULT_INVOICE_LIST, 'CHF')).not.toEqual(key)
+    // Not the key of the figures: a new page must not throw the tiles away.
+    expect(key).not.toEqual(invoiceSummaryKey(4, DEFAULT_CHOICE, undefined))
+  })
+})
+
+const count = (value: number): ComparedFigure => ({ value })
+
+const COUNTED: InvoiceSummaryInCurrency = {
+  currencyCode: 'CHF',
+  invoices: count(12),
+  gross: count(12500),
+  states: {
+    paid: { invoices: count(7), gross: count(7000) },
+    partlyPaid: { invoices: count(2), gross: count(2500) },
+    open: { invoices: count(3), gross: count(3000) },
+  },
+  settled: count(8200),
+  settledByMoney: count(8000),
+  credited: count(150),
+  writtenOff: count(50),
+  open: count(4300),
+  owingInvoices: count(5),
+  overdue: count(1300),
+  overdueInvoices: count(4),
+  overpaid: count(0),
+  overpaidInvoices: count(0),
+  paymentDays: {
+    invoices: count(7),
+    average: count(23.5),
+    median: count(19),
+    onTime: count(5),
+    onTimePercent: count(71.4),
+  },
+}
+
+describe('invoiceCountOf', () => {
+  /** Every state with the figure the server counted for it. */
+  it('invoiceCountOfTest', () => {
+    const states: InvoiceStateChoice[] = ['ALL', 'OPEN', 'PARTLY_PAID', 'OVERDUE', 'PAID']
+
+    expect(states.map((state) => invoiceCountOf(COUNTED, state))).toEqual([12, 3, 2, 4, 7])
+  })
+
+  /** Paid, partly paid and open are all of them; overdue is a slice across. */
+  it('invoiceCountOfTheThreeStatesTest', () => {
+    const of = (state: InvoiceStateChoice) => invoiceCountOf(COUNTED, state) ?? 0
+
+    expect(of('PAID') + of('PARTLY_PAID') + of('OPEN')).toBe(of('ALL'))
+  })
+
+  it('invoiceCountOfWithoutAValueTest', () => {
+    expect(invoiceCountOf({ ...COUNTED, overdueInvoices: {} }, 'OVERDUE')).toBeUndefined()
+  })
+})
+
+describe('the states of an invoice', () => {
+  /** The selection in the order of the issue, each with its word. */
+  it('invoiceStateOptionsTest', () => {
+    expect(INVOICE_STATE_OPTIONS.map(({ label }) => label)).toEqual([
+      'Alle',
+      'Offen',
+      'Teilbezahlt',
+      'Überfällig',
+      'Bezahlt',
+    ])
+    expect(INVOICE_STATE_LABELS).toEqual({
+      PAID: 'Bezahlt',
+      PARTLY_PAID: 'Teilbezahlt',
+      OPEN: 'Offen',
+    })
+  })
+
+  /** Every state says what its empty list means. */
+  it('noInvoiceInStateTest', () => {
+    expect(NO_INVOICE_IN_STATE.ALL).toBe('Im Zeitraum wurde keine Rechnung ausgestellt.')
+    for (const { value } of INVOICE_STATE_OPTIONS) {
+      expect(NO_INVOICE_IN_STATE[value]).toMatch(/^.+\.$/)
+    }
+  })
+})
+
+describe('formatDays', () => {
+  it('formatDaysTest', () => {
+    expect(formatDays(23.5)).toBe('23.5')
+  })
+
+  /** Always one decimal, so a column of days lines up. */
+  it('formatDaysOfAWholeNumberTest', () => {
+    expect(formatDays(19)).toBe('19.0')
+    expect(formatDays(0)).toBe('0.0')
+    expect(formatDays(1250)).toBe('1’250.0')
+  })
+
+  it('signedDaysTest', () => {
+    expect(signedDays(2.5)).toBe('+2.5')
+    expect(signedDays(-1)).toBe('-1.0')
+    expect(signedDays(0)).toBe('0.0')
+  })
+})
+
+describe('daysToPaymentText', () => {
+  it('daysToPaymentTextTest', () => {
+    expect(daysToPaymentText(12)).toBe('nach 12 Tagen')
+  })
+
+  it('daysToPaymentTextOfOneDayTest', () => {
+    expect(daysToPaymentText(1)).toBe('nach 1 Tag')
+  })
+
+  /** Paid on the day of the invoice, or before it: the server never sends less than 0. */
+  it('daysToPaymentTextOfTheSameDayTest', () => {
+    expect(daysToPaymentText(0)).toBe('am selben Tag')
+  })
+})
+
+describe('comparedCountText', () => {
+  it('comparedCountTextTest', () => {
+    expect(
+      comparedCountText({ value: 12, comparison: 9, change: 3 }, true, invoiceCountText),
+    ).toBe('12 Rechnungen, im Vergleich 9 (+3)')
+    expect(
+      comparedCountText({ value: 1, comparison: 4, change: -3 }, true, invoiceCountText),
+    ).toBe('1 Rechnung, im Vergleich 4 (-3)')
+  })
+
+  /** Without a comparison the count stands alone, whatever the figure carries. */
+  it('comparedCountTextWithoutAComparisonTest', () => {
+    expect(comparedCountText({ value: 12, comparison: 9, change: 3 }, false, invoiceCountText)).toBe(
+      '12 Rechnungen',
+    )
+    expect(comparedCountText({ value: 12 }, true, invoiceCountText)).toBe('12 Rechnungen')
+  })
+
+  it('comparedCountTextOfNothingTest', () => {
+    expect(comparedCountText({}, false, invoiceCountText)).toBe('Keine Rechnung')
+    expect(comparedCountText({ value: 0, comparison: 0, change: 0 }, true, invoiceCountText)).toBe(
+      'Keine Rechnung, im Vergleich 0 (0)',
+    )
   })
 })
 

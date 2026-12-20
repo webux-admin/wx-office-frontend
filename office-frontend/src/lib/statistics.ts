@@ -1,8 +1,12 @@
 import { formatAmount, formatCount, formatDate, isCompleteIsoDate, swissNumberFormat } from './format'
 import type { LicensedModuleCode } from './modules'
+import { PAGE_SIZE } from './paging'
 import { monthLabel } from './subscription'
 import type {
   ComparedFigure,
+  InvoiceStateChoice,
+  InvoiceStateKey,
+  InvoiceSummaryInCurrency,
   SalesTrendRow,
   SalesTrendSection,
   StatisticsComparison,
@@ -24,6 +28,9 @@ import { isoWeek } from './week'
 
 /** Path of the screen within the application. */
 export const STATISTICS_PATH = '/statistik'
+
+/** Path of the register «Rechnungen». */
+export const STATISTICS_INVOICES_PATH = `${STATISTICS_PATH}/rechnungen`
 
 /** The module a tenant switches the statistics on with. */
 export const STATISTICS_MODULE: LicensedModuleCode = 'STATISTICS'
@@ -115,13 +122,21 @@ export const RUNNING_LABELS: Record<StatisticsGrouping, string> = {
 
 /**
  * The registers of the screen. Each is a screen with an address of its own, and each link carries
- * the period on, so a change of register keeps the question.
+ * the period and its comparison on, so a change of register keeps the question.
+ *
+ * <p>Only those: what a register chose for itself — the size of a section, a state, a page — says
+ * nothing to the next one and stays behind.
  *
  * @param search the search part of the address as it stands, with its `?`, or empty
  * @returns the registers in their order
  */
 export function statisticsRegisters(search: string): { href: string; label: string }[] {
-  return [{ href: `${STATISTICS_PATH}${search}`, label: 'Übersicht' }]
+  const period = statisticsSearchOf(statisticsChoiceOf(new URLSearchParams(search)), undefined)
+  const carried = period.size === 0 ? '' : `?${period.toString()}`
+  return [
+    { href: `${STATISTICS_PATH}${carried}`, label: 'Übersicht' },
+    { href: `${STATISTICS_INVOICES_PATH}${carried}`, label: 'Rechnungen' },
+  ]
 }
 
 // --- the address -------------------------------------------------------------------------
@@ -135,6 +150,11 @@ const PARAM = {
   compareFrom: 'vergleichVon',
   compareTo: 'vergleichBis',
   groupBy: 'einteilung',
+  state: 'zustand',
+  page: 'seite',
+  sort: 'sortierung',
+  currency: 'waehrung',
+  partner: 'kunde',
 } as const
 
 const PERIOD_PARAMS: Record<StatisticsPeriod, string> = {
@@ -234,6 +254,119 @@ export function statisticsSearchOf(
   return params
 }
 
+// --- the address of the register «Rechnungen» --------------------------------------------
+
+/**
+ * What the register «Rechnungen» holds beside the period: the state, the page, the order, the
+ * currency and the customer the list is narrowed to.
+ */
+export type InvoiceListChoice = {
+  state: InvoiceStateChoice
+  /** Zero based, as the server counts; the address shows it from 1. */
+  page: number
+  /** `field,direction` with the keys of the endpoint. */
+  sort: string
+  /** The currency somebody chose; `undefined` takes the first one of the answer. */
+  currency: string | undefined
+  /** The customer a link from another register narrowed the question to. */
+  partnerId: number | undefined
+}
+
+/** The order of the list where nothing is chosen: the newest invoice first. */
+export const DEFAULT_INVOICE_SORT = 'documentDate,desc'
+
+/** What the register shows where the address names nothing. */
+export const DEFAULT_INVOICE_LIST: InvoiceListChoice = {
+  state: 'ALL',
+  page: 0,
+  sort: DEFAULT_INVOICE_SORT,
+  currency: undefined,
+  partnerId: undefined,
+}
+
+const STATE_PARAMS: Record<InvoiceStateChoice, string> = {
+  ALL: 'alle',
+  OPEN: 'offen',
+  PARTLY_PAID: 'teilbezahlt',
+  OVERDUE: 'ueberfaellig',
+  PAID: 'bezahlt',
+}
+
+/** The fields the list sorts by, as the endpoint names them, and their word in the address. */
+const SORT_PARAMS: Record<string, string> = {
+  documentDate: 'datum',
+  documentNumber: 'nummer',
+  partnerName: 'kunde',
+  totalGross: 'betrag',
+  openAmount: 'offen',
+  dueDate: 'faellig',
+}
+
+const DIRECTION_PARAMS = { asc: 'auf', desc: 'ab' } as const
+
+function sortOf(value: string | null): string {
+  if (value === null) return DEFAULT_INVOICE_SORT
+  const cut = value.lastIndexOf('-')
+  const field = keyOf(SORT_PARAMS, value.slice(0, cut))
+  const direction = keyOf(DIRECTION_PARAMS, value.slice(cut + 1))
+  return field === undefined || direction === undefined
+    ? DEFAULT_INVOICE_SORT
+    : `${field},${direction}`
+}
+
+function sortParamOf(sort: string): string | undefined {
+  const [field, direction] = sort.split(',')
+  const word = SORT_PARAMS[field]
+  if (word === undefined) return undefined
+  return `${word}-${direction === 'desc' ? DIRECTION_PARAMS.desc : DIRECTION_PARAMS.asc}`
+}
+
+/** A whole number above 0 as the address writes it, `undefined` for anything else. */
+function positiveOf(value: string | null): number | undefined {
+  if (value === null || !/^[1-9][0-9]{0,8}$/.test(value)) return undefined
+  return Number(value)
+}
+
+/**
+ * Reads what the register «Rechnungen» holds out of the address.
+ *
+ * <p>Forgiving like {@link statisticsChoiceOf}: a word the screen does not know is read as
+ * nothing chosen, so an address typed by hand never ends in a refusal of the server.
+ *
+ * @param params the search part of the address
+ * @returns the state, page, order, currency and customer; the default where nothing is named
+ */
+export function invoiceListChoiceOf(params: URLSearchParams): InvoiceListChoice {
+  const currency = params.get(PARAM.currency)
+  return {
+    state: keyOf(STATE_PARAMS, params.get(PARAM.state)) ?? DEFAULT_INVOICE_LIST.state,
+    page: (positiveOf(params.get(PARAM.page)) ?? 1) - 1,
+    sort: sortOf(params.get(PARAM.sort)),
+    currency:
+      currency !== null && /^[A-Za-z]{3}$/.test(currency) ? currency.toUpperCase() : undefined,
+    partnerId: positiveOf(params.get(PARAM.partner)),
+  }
+}
+
+/**
+ * Writes the period and what the register «Rechnungen» holds into the address. What is the
+ * default is left out.
+ *
+ * @param choice the period and its comparison
+ * @param list the state, page, order, currency and customer
+ * @returns the search part of the address
+ */
+export function invoiceSearchOf(choice: StatisticsChoice, list: InvoiceListChoice): URLSearchParams {
+  const params = statisticsSearchOf(choice, undefined)
+  if (list.partnerId !== undefined) params.set(PARAM.partner, String(list.partnerId))
+  if (list.currency !== undefined) params.set(PARAM.currency, list.currency)
+  if (list.state !== DEFAULT_INVOICE_LIST.state) params.set(PARAM.state, STATE_PARAMS[list.state])
+  const sort = list.sort === DEFAULT_INVOICE_SORT ? undefined : sortParamOf(list.sort)
+  if (sort !== undefined) params.set(PARAM.sort, sort)
+  if (list.page > 0) params.set(PARAM.page, String(list.page + 1))
+  return params
+}
+
 // --- the request -------------------------------------------------------------------------
 
 /**
@@ -297,6 +430,97 @@ export function salesOverviewKey(
   groupBy: StatisticsGrouping | undefined,
 ): readonly unknown[] {
   return ['statistics', tenantId, 'sales', statisticsRangeQuery(choice).toString(), groupBy ?? 'auto']
+}
+
+/**
+ * @param tenantId the tenant
+ * @param choice the period and its comparison
+ * @param partnerId the customer the figures are narrowed to, `undefined` for all
+ * @returns address of the invoices of the period by state
+ */
+export function invoiceSummaryUrl(
+  tenantId: number,
+  choice: StatisticsChoice,
+  partnerId: number | undefined,
+): string {
+  const params = statisticsRangeQuery(choice)
+  if (partnerId !== undefined) params.set('partnerId', String(partnerId))
+  return `/api/tenants/${tenantId}/statistics/invoices/summary?${params.toString()}`
+}
+
+/**
+ * @param tenantId the tenant
+ * @param choice the period and its comparison
+ * @param partnerId the customer the figures are narrowed to
+ * @returns cache key of the invoices by state for that question
+ */
+export function invoiceSummaryKey(
+  tenantId: number,
+  choice: StatisticsChoice,
+  partnerId: number | undefined,
+): readonly unknown[] {
+  return [
+    'statistics',
+    tenantId,
+    'invoice-summary',
+    statisticsRangeQuery(choice).toString(),
+    partnerId ?? 'all',
+  ]
+}
+
+/**
+ * The query of the list of invoices: the period, the filters, the page and the order.
+ *
+ * @param choice the period and its comparison
+ * @param list the state, page, order and customer
+ * @param currency the currency of the block on screen
+ * @returns the query as the endpoint reads it
+ */
+function invoiceListQuery(
+  choice: StatisticsChoice,
+  list: InvoiceListChoice,
+  currency: string,
+): URLSearchParams {
+  const params = statisticsRangeQuery(choice)
+  params.set('state', list.state)
+  if (list.partnerId !== undefined) params.set('partnerId', String(list.partnerId))
+  params.set('currency', currency)
+  params.set('page', String(list.page))
+  params.set('size', String(PAGE_SIZE))
+  params.set('sort', list.sort)
+  return params
+}
+
+/**
+ * @param tenantId the tenant
+ * @param choice the period and its comparison
+ * @param list the state, page, order and customer
+ * @param currency the currency of the block on screen: the list holds what the figures count
+ * @returns address of one page of the invoices of the period
+ */
+export function invoiceListUrl(
+  tenantId: number,
+  choice: StatisticsChoice,
+  list: InvoiceListChoice,
+  currency: string,
+): string {
+  return `/api/tenants/${tenantId}/statistics/invoices?${invoiceListQuery(choice, list, currency).toString()}`
+}
+
+/**
+ * @param tenantId the tenant
+ * @param choice the period and its comparison
+ * @param list the state, page, order and customer
+ * @param currency the currency of the block on screen
+ * @returns cache key of that page of the list
+ */
+export function invoiceListKey(
+  tenantId: number,
+  choice: StatisticsChoice,
+  list: InvoiceListChoice,
+  currency: string,
+): readonly unknown[] {
+  return ['statistics', tenantId, 'invoices', invoiceListQuery(choice, list, currency).toString()]
 }
 
 /** The parameters of a statistic that show a refusal of the backend at their own field. */
@@ -495,4 +719,109 @@ export function trendRowName(row: SalesTrendRow, groupBy: StatisticsGrouping): s
  */
 export function moneyText(currencyCode: string, value: number): string {
   return `${currencyCode} ${formatAmount(value)}`
+}
+
+// --- the invoices by state ---------------------------------------------------------------
+
+/** The states the list is narrowed to, in the order the selection shows them. */
+export const INVOICE_STATE_OPTIONS: readonly { value: InvoiceStateChoice; label: string }[] = [
+  { value: 'ALL', label: 'Alle' },
+  { value: 'OPEN', label: 'Offen' },
+  { value: 'PARTLY_PAID', label: 'Teilbezahlt' },
+  { value: 'OVERDUE', label: 'Überfällig' },
+  { value: 'PAID', label: 'Bezahlt' },
+]
+
+/** What a state is called beside an invoice. */
+export const INVOICE_STATE_LABELS: Record<InvoiceStateKey, string> = {
+  PAID: 'Bezahlt',
+  PARTLY_PAID: 'Teilbezahlt',
+  OPEN: 'Offen',
+}
+
+/** What the list says where no invoice of the period is in the chosen state. */
+export const NO_INVOICE_IN_STATE: Record<InvoiceStateChoice, string> = {
+  ALL: 'Im Zeitraum wurde keine Rechnung ausgestellt.',
+  OPEN: 'Keine Rechnung des Zeitraums ist offen.',
+  PARTLY_PAID: 'Keine Rechnung des Zeitraums ist teilbezahlt.',
+  OVERDUE: 'Keine Rechnung des Zeitraums ist überfällig.',
+  PAID: 'Keine Rechnung des Zeitraums ist bezahlt.',
+}
+
+/**
+ * How many invoices of the period the list holds for a state — the figure of the server, which
+ * counts with the expression the list filters by.
+ *
+ * @param block the figures of one currency
+ * @param state the state the list is narrowed to
+ * @returns the number of invoices, `undefined` where the server sent none
+ */
+export function invoiceCountOf(
+  block: InvoiceSummaryInCurrency,
+  state: InvoiceStateChoice,
+): number | undefined {
+  switch (state) {
+    case 'ALL':
+      return block.invoices.value
+    case 'OPEN':
+      return block.states.open.invoices.value
+    case 'PARTLY_PAID':
+      return block.states.partlyPaid.invoices.value
+    case 'OVERDUE':
+      return block.overdueInvoices.value
+    case 'PAID':
+      return block.states.paid.invoices.value
+  }
+}
+
+const DAYS = swissNumberFormat({ minimumFractionDigits: 1, maximumFractionDigits: 1 })
+
+const SIGNED_DAYS = swissNumberFormat({
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+  signDisplay: 'exceptZero',
+})
+
+/**
+ * @param days an average or a median of days
+ * @returns «23.5», always with one decimal
+ */
+export function formatDays(days: number): string {
+  return DAYS.format(days)
+}
+
+/**
+ * @param change by how many days a payment duration is above or below its comparison
+ * @returns «+2.5», «-1.0», «0.0»
+ */
+export function signedDays(change: number): string {
+  return SIGNED_DAYS.format(change)
+}
+
+/**
+ * @param days whole days from the invoice date to the day an invoice was paid
+ * @returns «am selben Tag», «nach 1 Tag», «nach 12 Tagen»
+ */
+export function daysToPaymentText(days: number): string {
+  if (days === 0) return 'am selben Tag'
+  return days === 1 ? 'nach 1 Tag' : `nach ${formatCount(days)} Tagen`
+}
+
+/**
+ * A count beside the one of the comparison, for the line under an amount.
+ *
+ * @param figure the count
+ * @param compared whether the statistic was asked with a comparison
+ * @param text writes the count, for example {@link invoiceCountText}
+ * @returns «12 Rechnungen», with a comparison «12 Rechnungen, im Vergleich 9 (+3)»
+ */
+export function comparedCountText(
+  figure: ComparedFigure,
+  compared: boolean,
+  text: (count: number) => string,
+): string {
+  const own = text(figure.value ?? 0)
+  if (!compared || figure.comparison === undefined) return own
+  const change = figure.change === undefined ? '' : ` (${signedCount(figure.change)})`
+  return `${own}, im Vergleich ${formatCount(figure.comparison)}${change}`
 }

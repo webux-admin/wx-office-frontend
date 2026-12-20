@@ -671,6 +671,111 @@ export type SalesTrendSection = {
   invoices: number
 }
 
+/** Where an invoice stands today: every invoice is in exactly one (backend ADR-0208). */
+export type InvoiceStateKey = 'PAID' | 'PARTLY_PAID' | 'OPEN'
+
+/**
+ * What the list of the invoices of a period is narrowed to. `OVERDUE` is a slice across the
+ * states — open or partly paid, and past the due day —, not a fourth state.
+ */
+export type InvoiceStateChoice = 'ALL' | 'OPEN' | 'PARTLY_PAID' | 'OVERDUE' | 'PAID'
+
+/**
+ * The customer a statistic is narrowed to (backend `InvoicedCustomerDto`). The name is the one on
+ * their newest invoice and is missing where the tenant never invoiced them.
+ */
+export type InvoicedCustomer = {
+  id: number
+  name?: string
+}
+
+/** The invoices in one state: how many, and what they come to with VAT. */
+export type InvoiceStateFigures = {
+  invoices: ComparedFigure
+  gross: ComparedFigure
+}
+
+/**
+ * The invoices of a period by where they stand today (backend `InvoiceSummaryDto`).
+ *
+ * <p>The state is today's, for the comparison too: a period looked at again tomorrow shows what
+ * was paid until then.
+ */
+export type InvoiceSummary = {
+  range: StatisticsRange
+  /** Set where the statistic was asked for one customer. */
+  partner?: InvoicedCustomer
+  /** One entry per currency of the invoices, never added up; empty without an invoice. */
+  currencies: InvoiceSummaryInCurrency[]
+}
+
+/** The invoices of a period in one document currency, with VAT. */
+export type InvoiceSummaryInCurrency = {
+  currencyCode: string
+  invoices: ComparedFigure
+  gross: ComparedFigure
+  states: {
+    paid: InvoiceStateFigures
+    partlyPaid: InvoiceStateFigures
+    open: InvoiceStateFigures
+  }
+  /** Everything that settled the invoices: money, credit notes and write-offs together. */
+  settled: ComparedFigure
+  /** Paid with money, a voucher or a customer credit. */
+  settledByMoney: ComparedFigure
+  credited: ComparedFigure
+  writtenOff: ComparedFigure
+  /** What the invoices still owe; never below 0.00. */
+  open: ComparedFigure
+  owingInvoices: ComparedFigure
+  overdue: ComparedFigure
+  overdueInvoices: ComparedFigure
+  /** What was paid above the total, 0.00 or below; stands apart and is not set off. */
+  overpaid: ComparedFigure
+  overpaidInvoices: ComparedFigure
+  paymentDays: {
+    /** How many invoices the days are taken from. */
+    invoices: ComparedFigure
+    /** Days from the invoice date to the day it was paid; no value without a paid invoice. */
+    average: ComparedFigure
+    median: ComparedFigure
+    onTime: ComparedFigure
+    /** The share paid by the due day, in per cent. */
+    onTimePercent: ComparedFigure
+  }
+}
+
+/** The invoices of a period as a list (backend `InvoiceListDto`). */
+export type InvoiceList = {
+  range: StatisticsRange
+  partner?: InvoicedCustomer
+  state: InvoiceStateChoice
+  /** Set where the list was asked for one currency. */
+  currencyCode?: string
+  invoices: Page<PeriodInvoiceRow>
+}
+
+/** One invoice of a period with where it stands today. */
+export type PeriodInvoiceRow = {
+  documentId: number
+  documentNumber: string
+  documentDate: string
+  partnerId: number
+  partnerNumber: string
+  partnerName: string
+  dueDate?: string
+  currencyCode: string
+  totalGross: number
+  settled: number
+  /** What is left to pay; below 0.00 for an overpaid invoice. */
+  open: number
+  state: InvoiceStateKey
+  overdue: boolean
+  /** The value date since which the invoice has been covered; missing while it is not. */
+  paidOn?: string
+  daysToPayment?: number
+}
+
 // --- invoice statistics --------------------------------------------------------
 
 /**

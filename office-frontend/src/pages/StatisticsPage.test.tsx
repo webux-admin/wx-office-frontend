@@ -240,15 +240,17 @@ describe('StatisticsPage', () => {
     expect(tile('Gutschriften')).toContain('1 Gutschrift, im Vergleich 0')
   })
 
-  /** One register for now, as a link that keeps the period. */
+  /** The registers as links that keep the period — and leave the size of a section behind. */
   it('statisticsPageShowsTheRegisterStripTest', async () => {
-    await render('/statistik?zeitraum=letzter-monat')
+    await render('/statistik?zeitraum=letzter-monat&einteilung=woche')
 
     const strip = container.querySelector('nav[aria-label="Statistik"]')
     const links = [...(strip?.querySelectorAll('a') ?? [])]
-    expect(links.map((link) => link.textContent)).toEqual(['Übersicht'])
+    expect(links.map((link) => link.textContent)).toEqual(['Übersicht', 'Rechnungen'])
     expect(links[0].getAttribute('href')).toBe('/statistik?zeitraum=letzter-monat')
     expect(links[0].getAttribute('aria-current')).toBe('page')
+    expect(links[1].getAttribute('href')).toBe('/statistik/rechnungen?zeitraum=letzter-monat')
+    expect(links[1].getAttribute('aria-current')).toBeNull()
   })
 
   /** What «fakturierter Umsatz» means stands on the screen, in the words of the widget. */

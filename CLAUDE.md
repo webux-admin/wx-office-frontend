@@ -357,8 +357,24 @@ Stand der Module (in dieser Reihenfolge gebaut):
   der Server eine schickt), der Verlauf als `BarChart` und als Tabelle mit den Zahlen der Kacheln
   als Summe, der laufende Abschnitt «laufend», je Buchführungswährung ein Block mit Umschalter. Was
   der Server abweist, steht an seinem Feld. Alles ohne React in `lib/statistics.ts` (ADR-0121,
-  Backend ADR-0207). 🚧 im Bau: Register «Übersicht» steht (#182); weitere Register und der Export
-  folgen (#183–#185)
+  Backend ADR-0207). Register **«Rechnungen»** unter `/statistik/rechnungen`
+  (`pages/statistics/InvoicesRegister`): die Rechnungen des Zeitraums nach ihrem **Zustand von
+  heute** — der Satz dazu steht auf dem Bildschirm, mit dem Tag des Servers. Fünf Kacheln:
+  fakturiert, bezahlt (alles Ausgeglichene, darunter Zahlung · gutgeschrieben · ausgebucht), offen
+  (Überzahltes als eigener Satz), überfällig, je mit Anzahl und Abweichung, und die Zahlungsdauer
+  mit Median und Anteil bis zur Fälligkeit — ohne bezahlte Rechnung «Keine bezahlte Rechnung» statt
+  0 Tage. Darunter die Wahl Alle · Offen · Teilbezahlt · Überfällig · Bezahlt mit der **Anzahl des
+  Servers** je Zustand und die Liste, seitenweise und auf dem Server sortiert; die Zeile öffnet die
+  Rechnung und nennt ihr das Register samt Adresse als Herkunft. Ein Zustand ist Wort und Symbol,
+  «Überfällig» steht daneben. Zustand, Seite, Sortierung, Währung und Kunde stehen in der Adresse
+  (`useInvoiceStatisticsAddress`: `zustand`, `seite` ab 1, `sortierung` wie `offen-ab`, `waehrung`,
+  `kunde`), nachsichtig gelesen, und jede Änderung ausser dem Blättern geht auf Seite 1. Die
+  Register-Links tragen **nur den Zeitraum** weiter. Mehrere Belegwährungen: ein Block je Währung
+  mit Umschalter, und die Liste fragt immer mit der Währung des Blocks auf dem Bildschirm — darum
+  wartet sie auf die Summe. `?kunde=` grenzt beides ein und steht als «Nur Rechnungen an …» mit
+  «Kundenfilter entfernen» darüber, der Name vom Server (ADR-0122, Backend ADR-0208). 🚧 im Bau:
+  Register «Übersicht» (#182) und «Rechnungen» (#183) stehen; Kunden und Produkte und der Export
+  folgen (#184, #185)
 
 ## Tech-Stack (nicht ohne Rückfrage ändern)
 

@@ -39,7 +39,7 @@ import {
   TIME_BILLING_PATH,
   TIME_BILLING_PROJECT_ROUTE,
 } from './lib/timeBilling'
-import { STATISTICS_PATH } from './lib/statistics'
+import { STATISTICS_INVOICES_PATH, STATISTICS_PATH } from './lib/statistics'
 import { TIME_EVALUATION_PATH } from './lib/timeEvaluation'
 import { CUSTOMER_CREDIT_PATH } from './lib/customerCredit'
 import { PAYMENT_RECEIPT_PATH } from './lib/paymentReceipt'
@@ -208,6 +208,10 @@ export default function App() {
                 <Route path={SUBSCRIPTION_PATH} element={<SubscriptionRunPage />} />
                 <Route path={MONTHLY_INVOICES_PATH} element={<MonthlyInvoicesPage />} />
                 <Route path={STATISTICS_PATH} element={<StatisticsPage />} />
+                <Route
+                  path={STATISTICS_INVOICES_PATH}
+                  element={<StatisticsPage register="invoices" />}
+                />
 
                 <Route path="/produkte" element={<ProductListPage />} />
                 <Route path="/produkte/:id" element={<ProductPage />} />
