@@ -129,3 +129,30 @@ export async function issueInvoice(page: Page, quantity: number): Promise<string
   await draftDocument(page, '/rechnungen', quantity)
   return issueDraft(page, 'RE')
 }
+
+/**
+ * Records a payment on the invoice on screen, through its register «Zahlungen».
+ *
+ * @param paid the amount as typed, for example `1350.00`
+ */
+export async function recordPayment(page: Page, paid: string): Promise<void> {
+  await page.getByRole('tab', { name: 'Zahlungen' }).click()
+  await page.getByRole('button', { name: 'Zahlung erfassen' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Zahlung erfassen' })
+  await field(dialog, 'Betrag').fill(paid)
+  await dialog.getByRole('button', { name: 'Erfassen' }).click()
+  await expect(dialog).toBeHidden()
+}
+
+/**
+ * Opens «Offene Posten», searches an invoice and checks that nothing of it is open.
+ *
+ * <p>The empty state is what proves the search ran: an invoice missing from a list that has not
+ * answered yet would look the same.
+ */
+export async function expectNothingOpen(page: Page, invoiceNumber: string): Promise<void> {
+  await page.goto('/offene-posten')
+  await field(page, 'Suchen').fill(invoiceNumber)
+  await expect(page.getByRole('heading', { name: 'Nichts offen' })).toBeVisible()
+  await expect(page.getByRole('row', { name: literal(invoiceNumber) })).toHaveCount(0)
+}

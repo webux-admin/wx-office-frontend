@@ -1,5 +1,14 @@
 import { expect, test } from '@playwright/test'
-import { amount, choose, field, figure, issueInvoice, literal } from './support/ui'
+import {
+  amount,
+  choose,
+  expectNothingOpen,
+  field,
+  figure,
+  issueInvoice,
+  literal,
+  panel,
+} from './support/ui'
 import { world } from './support/world'
 
 /**
@@ -128,5 +137,43 @@ test('D2 Eine Gutschrift aus der Rechnung mindert den offenen Posten', async ({ 
     await expect(page.getByRole('row', { name: /Gutschrift GS-\d{4}-\d{4}/ })).toContainText(
       amount("1'351.25"),
     )
+  })
+})
+
+test('D3 Eine stornierte Rechnung bleibt stehen und bekommt einen Gegenbeleg', async ({ page }) => {
+  const reason = 'Falscher Kunde'
+  const invoiceNumber = await issueInvoice(page, 1)
+
+  await test.step('Stornieren verlangt einen Grund', async () => {
+    await page.getByRole('button', { name: 'Stornieren' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Rechnung stornieren' })
+    const confirm = dialog.getByRole('button', { name: 'Stornieren' })
+    await expect(confirm).toBeDisabled()
+
+    await field(dialog, 'Grund').pressSequentially(reason)
+    await confirm.click()
+    await expect(dialog).toBeHidden()
+  })
+
+  await test.step('Die Rechnung behält ihre Nummer und nennt den Grund', async () => {
+    await expect(page.getByRole('heading', { level: 1, name: invoiceNumber })).toBeVisible()
+    await expect(page.getByRole('banner').getByText('Storniert', { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Stornieren' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Zurückstellen' })).toHaveCount(0)
+    await expect(panel(page, 'Verlauf').getByRole('listitem').first()).toContainText(reason)
+  })
+
+  await test.step('Der Gegenbeleg trägt eine eigene Nummer und den negativen Betrag', async () => {
+    await page.getByRole('tab', { name: 'Zusammenhänge' }).click()
+    await page.getByRole('listitem').filter({ hasText: 'Storno' }).getByRole('link').click()
+
+    const heading = page.getByRole('heading', { level: 1, name: /^RE-\d{4}-\d{4}$/ })
+    await expect(heading).not.toHaveText(invoiceNumber)
+    await expect(heading).toBeVisible()
+    await expect(page.getByRole('row', { name: /^Total CHF/ })).toContainText(/[-−]1.351\.25/)
+  })
+
+  await test.step('Es ist nichts mehr offen', async () => {
+    await expectNothingOpen(page, invoiceNumber)
   })
 })

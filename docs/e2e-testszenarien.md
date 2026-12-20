@@ -100,6 +100,16 @@ ersten Tastendruck in einem Dialog.
 4. Zurück zur Rechnung, Register «Zahlungen»: ausgeglichen 1'351.25, offen 2'702.50, die Gutschrift
    steht als Zeile mit 1'351.25.
 
+### D3 Eine stornierte Rechnung bleibt stehen und bekommt einen Gegenbeleg
+
+1. Rechnung über 1 Stück ausstellen, «Stornieren»: ohne Grund ist der Knopf im Dialog gesperrt.
+   Grund «Falscher Kunde» eintippen (Taste für Taste), bestätigen.
+2. Die Rechnung behält ihre Nummer, Marke «Storniert»; «Stornieren» und «Zurückstellen» sind weg,
+   der jüngste Eintrag im Verlauf nennt den Grund.
+3. Register «Zusammenhänge»: der Storno führt auf den Gegenbeleg mit eigener Nummer und Total
+   −1'351.25.
+4. «Offene Posten» findet die Rechnung nicht mehr.
+
 ## E. Rechte
 
 Als Benutzer mit der Rolle «Nur lesen».
