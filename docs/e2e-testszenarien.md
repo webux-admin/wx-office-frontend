@@ -133,6 +133,28 @@ Der Weg vom Kontoauszug her; D1 erfasst die Zahlung direkt auf der Rechnung.
    «bezahlt» da. Im Register «Zahlungen» ist offen 0.00, Marke «ausgeglichen», die Zeile trägt
    «aus Zahlungseingang».
 
+### D6 Ein kleiner Überschuss wird einbehalten
+
+1. Rechnung über 1'351.25, Zahlung von 1'352.00. Der Dialog sagt «0.75 CHF zu viel. Vorschlag:
+   einbehalten». Danach Marke «überzahlt» und 0.75 «Guthaben des Kunden».
+2. «Einbehalten» öffnet «Ausbuchen» mit dem Grund «Überzahlung einbehalten» und 0.75. Danach
+   ausgeglichen 1'351.25, offen 0.00, Marke «ausgeglichen»; die Zeile «Überzahlung einbehalten»
+   steht mit −0.75 in der Liste.
+
+Schritt 2 schützt vor dem falschen Vorzeichen: die Maske schickte den Einbehalt positiv, und aus
+0.75 Überschuss wurden 1.50.
+
+### D7 Ein grosser Überschuss bleibt Guthaben und wird zurückgezahlt
+
+Über 5.00 CHF lässt sich nichts einbehalten (Vorgabe des Mandanten).
+
+1. Rechnung über 1'351.25. Zahlungseingang über 1'451.25 mit Kunde und eigenem Zahlernamen, der
+   Rechnung nur den vorgeschlagenen offenen Betrag zuweisen; «Noch nicht zugewiesen» 100.00.
+2. *Guthaben*, Register «Eingänge»: der Eingang über 1'451.25 trägt 100.00 Guthaben.
+3. «Zurückzahlen» schlägt 100.00 vor, Grund «Auf Wunsch des Kunden». Danach ist die Zeile weg und
+   steht mit «Verbrauchte mitzeigen» mit 0.00 da, ohne «Zurückzahlen».
+4. Die Rechnung ist genau ausgeglichen, nicht «überzahlt».
+
 ## E. Rechte
 
 Als Benutzer mit der Rolle «Nur lesen».
