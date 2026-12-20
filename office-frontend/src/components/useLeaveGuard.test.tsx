@@ -22,12 +22,15 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-/** A mask with one button; the guard is the only thing under test. */
+/** A mask with a cancel button; the guard is the only thing under test. */
 function Mask({ dirty, abandon }: { dirty: boolean; abandon: () => void }) {
-  const { question } = useLeaveGuard(dirty, abandon)
+  const { leave, question } = useLeaveGuard(dirty, abandon)
   return (
     <>
       <p>Maske</p>
+      <button type="button" onClick={leave}>
+        Abbrechen
+      </button>
       {question}
     </>
   )
@@ -92,5 +95,25 @@ describe('useLeaveGuard', () => {
     })
 
     expect(abandon).toHaveBeenCalledTimes(1)
+  })
+
+  /** A cancel button goes the same way as Escape. */
+  it('leaveFromACancelButtonTest', async () => {
+    const abandon = vi.fn()
+    await render(false, abandon)
+
+    await act(async () => buttonNamed('Abbrechen')?.click())
+
+    expect(abandon).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaveFromACancelButtonAsksWithChangesTest', async () => {
+    const abandon = vi.fn()
+    await render(true, abandon)
+
+    await act(async () => buttonNamed('Abbrechen')?.click())
+
+    expect(document.body.textContent).toContain('Änderungen verwerfen?')
+    expect(abandon).not.toHaveBeenCalled()
   })
 })

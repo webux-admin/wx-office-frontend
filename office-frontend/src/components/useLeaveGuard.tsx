@@ -15,18 +15,28 @@ import { DiscardQuestion } from './Dialog'
  *
  * @param dirty whether something is typed but not saved
  * @param abandon what happens when the changes are thrown away
- * @returns the back-link handler and the question to render inside the page
+ * @returns the back-link handler, the same way out for a cancel button, and the question to
+ *   render inside the page
  */
 export function useLeaveGuard(
   dirty: boolean,
   abandon: () => void,
-): { onBack: (event: MouseEvent<HTMLAnchorElement>) => void; question: ReactNode } {
+): {
+  onBack: (event: MouseEvent<HTMLAnchorElement>) => void
+  leave: () => void
+  question: ReactNode
+} {
   const [asking, setAsking] = useState(false)
+
+  const leave = () => {
+    if (dirty) setAsking(true)
+    else abandon()
+  }
 
   // Read from a ref so the keyboard listener, mounted once, always sees the current answer.
   const cancel = useRef(() => {})
   useEffect(() => {
-    cancel.current = () => (dirty ? setAsking(true) : abandon())
+    cancel.current = leave
   })
 
   useEffect(() => {
@@ -57,5 +67,5 @@ export function useLeaveGuard(
     />
   )
 
-  return { onBack, question }
+  return { onBack, leave, question }
 }

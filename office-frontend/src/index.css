@@ -480,6 +480,39 @@
   }
 }
 
+/*
+ * One column of empty cells behind the widgets while the overview is adjusted (frontend
+ * ADR-0113). Row height and gap come from the grid model, so the cells lie exactly where a widget
+ * can lie.
+ */
+@layer components {
+  .dashboard-cells {
+    background-image: repeating-linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--color-sunken) 70%, transparent) 0 var(--dashboard-row),
+      transparent var(--dashboard-row) calc(var(--dashboard-row) + var(--dashboard-gap))
+    );
+  }
+
+  /* In the dark theme this tone is lighter than a tile, and the empty cells would stand out more
+     than the widgets between them. */
+  :root[data-theme='dark'] .dashboard-cells {
+    opacity: 0.4;
+  }
+
+  /* The tiles of the overview come in one after the other, once, when the page opens. */
+  .dashboard-enter {
+    animation: dashboard-enter 350ms var(--ease-out-expo) calc(var(--widget-index) * 40ms) backwards;
+  }
+}
+
+@keyframes dashboard-enter {
+  from {
+    opacity: 0;
+    transform: translateY(0.75rem);
+  }
+}
+
 @keyframes timer-sweep {
   from {
     stroke-dashoffset: 100;
@@ -497,6 +530,11 @@
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
+  }
+
+  /* Without this the tiles would still wait for their turn, one after the other. */
+  .dashboard-enter {
+    animation: none;
   }
 
   /* A line that stands still says nothing about seconds: there is none. */

@@ -15,7 +15,16 @@ wie in Figma.
 Stand der Module (in dieser Reihenfolge gebaut):
 - **auth** — Anmeldung, Sitzung, Mandantenwechsel, geschützte Routen. ✅ umgesetzt
 - **shell** — Seitenleiste, Kopfzeile, Navigation. ✅ umgesetzt
-- **dashboard** — Übersicht mit Modulkacheln. ✅ umgesetzt
+- **dashboard** — die Übersicht, von jedem Benutzer selbst angeordnet: Widgets auf einem Raster von
+  zwölf Spalten, heute neun Kacheln und drei Listen. Ohne eigene Anordnung gilt der **Standard**,
+  lückenlos gerechnet aus dem, was Recht und Modulschalter erlauben. **«Anpassen»** ist ein eigener
+  Zustand: nur dort sind die Links stumm und Widgets beweglich — Pfeiltasten, Umschalt+Pfeil für die
+  Grösse, dasselbe im Menü am Widget —, jede Änderung wird angesagt, und erst «Fertig» speichert.
+  Verdrängt wird nach unten, Lücken bleiben, und jeder Schritt rechnet vom Stand, bevor das Widget
+  angefasst wurde. Das Modell ohne React liegt in `src/dashboard/`, der **eine Katalog** in
+  `pages/dashboard/catalogue.tsx` (Schlüssel, Recht, Modul, Grössen, Zeichnung); ein **Schlüssel wird
+  nie umbenannt**, und nur ein gezeichnetes Widget fragt den Server. Unter 1024 px dieselben Widgets
+  in Lesereihenfolge, ohne «Anpassen» (ADR-0113, Backend ADR-0201). ✅ umgesetzt
 - **partner** — Kunden und Lieferanten. Pilot der Überarbeitung: Erfassen auf einer Seite —
   Stammdaten mit UID und Pflichtadresse links, die Vorgaben des Mandanten ausgefüllt rechts,
   Kontaktpersonen darunter (ADR-0051, ADR-0053); die Bearbeitungsmaske zeigt eine
@@ -366,6 +375,7 @@ src/
 ├── lib/                      Technikschicht ohne React (api, types, format, theme)
 ├── auth/                     Sitzung, Kontext, geschützte Routen
 ├── components/               wiederverwendbare Bausteine ohne Fachwissen
+├── dashboard/                Raster der Übersicht, Modell ohne React
 ├── layout/                   Rahmen der angemeldeten Anwendung
 └── pages/                    eine Datei pro Route
 ```

@@ -147,6 +147,13 @@ export const ORDER_KIND = listed(
   'orders',
 )
 
+/** The Lieferschein, named on its own for its widget on the overview. */
+export const DELIVERY_NOTE_KIND = listed(
+  kind('DELIVERY_NOTE', '/lieferscheine', 'delivery-notes', 'Lieferschein', 'Lieferscheine',
+    'masculine'),
+  'delivery-notes',
+)
+
 /**
  * The Rechnung, named on its own for the time billing: it writes Rechnungsentwürfe and no other
  * kind, lists the drafts of a customer and leads to the one it wrote (backend ADR-0163).
@@ -167,11 +174,7 @@ export const INVOICE_KIND = listed(
 export const SALES_DOCUMENT_KINDS: ListedSalesDocumentKind[] = [
   OFFER_KIND,
   ORDER_KIND,
-  listed(
-    kind('DELIVERY_NOTE', '/lieferscheine', 'delivery-notes', 'Lieferschein', 'Lieferscheine',
-      'masculine'),
-    'delivery-notes',
-  ),
+  DELIVERY_NOTE_KIND,
   INVOICE_KIND,
 ]
 

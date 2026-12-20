@@ -1,0 +1,246 @@
+import {
+  BellRing,
+  ClipboardList,
+  FileText,
+  ListOrdered,
+  Package,
+  PackageCheck,
+  ReceiptText,
+  Tags,
+  Truck,
+  UserRoundPlus,
+  Users,
+  Warehouse,
+  type LucideIcon,
+} from 'lucide-react'
+import type { ReactNode } from 'react'
+import type { Size, SizeLimits } from '../../dashboard/grid'
+import { BADGE_ROW_REM, listRowsThatFit } from '../../dashboard/listRows'
+import type { StandardWidget } from '../../dashboard/arrangement'
+import { formatCount } from '../../lib/format'
+import { INVENTORY_RIGHTS } from '../../lib/inventory'
+import type { LicensedModuleCode } from '../../lib/modules'
+import { listQuery } from '../../lib/paging'
+import {
+  DELIVERY_NOTE_KIND,
+  INVOICE_KIND,
+  OFFER_KIND,
+  ORDER_KIND,
+  type SalesDocumentKind,
+} from '../../lib/salesDocument'
+import { CountTile, type CountTileContent } from './CountTile'
+import { DueReminders } from './DueReminders'
+import {
+  countQuery,
+  draftsQuery,
+  dueRemindersQuery,
+  priceGroupsQuery,
+  recentOrdersQuery,
+  recentPartnersQuery,
+  type RecordsQuery,
+} from './queries'
+import { RecentOrders } from './RecentOrders'
+import { RecentPartners } from './RecentPartners'
+
+/** Where and how big a widget is drawn. */
+export type WidgetPlace = { tenantId: number; size: Size }
+
+/**
+ * One widget of the overview, with everything the overview has to know about it.
+ *
+ * <p>A widget draws itself in the size it gets, and only what is drawn asks the server: a widget
+ * without its right or its module is never mounted, so it sends no request.
+ */
+export type Widget = {
+  /**
+   * The name it is stored under. **Never changed once it is out:** the server keeps it without
+   * knowing what it means (backend ADR-0201), and a renamed widget is gone from every overview.
+   */
+  key: string
+  /** What it is called on screen. */
+  name: string
+  /** What it shows, for the dialog that adds it. */
+  description: string
+  icon: LucideIcon
+  /** Tiles come first in the standard, lists below them. */
+  kind: StandardWidget['kind']
+  permission: string
+  /** Set where it belongs to a module the tenant may have switched off. */
+  module?: LicensedModuleCode
+  /** The size it starts in. */
+  size: Size
+  limits: SizeLimits
+  /** For a list: what it shows at its starting size. The standard leaves a list without rows out. */
+  records?: (tenantId: number) => RecordsQuery
+  draw: (place: WidgetPlace) => ReactNode
+}
+
+/** Three columns by two rows: four tiles stand side by side, as they always have. */
+const TILE: Pick<Widget, 'kind' | 'size' | 'limits'> = {
+  kind: 'tile',
+  size: { width: 3, height: 2 },
+  limits: { min: { width: 2, height: 1 }, max: { width: 6, height: 4 } },
+}
+
+/** Half the width and six rows of records. */
+const LIST: Pick<Widget, 'kind' | 'size' | 'limits'> = {
+  kind: 'list',
+  size: { width: 6, height: 4 },
+  limits: { min: { width: 4, height: 2 }, max: { width: 12, height: 12 } },
+}
+
+/** A tile with one number on it. */
+function tile(
+  content: CountTileContent,
+  rest: Pick<Widget, 'key' | 'description' | 'permission' | 'module'>,
+): Widget {
+  return {
+    ...TILE,
+    ...rest,
+    name: content.label,
+    icon: content.icon,
+    draw: (place) => <CountTile content={content} {...place} />,
+  }
+}
+
+/** The tile of one kind of document: how many drafts are waiting. */
+function draftsTile(
+  key: string,
+  kind: SalesDocumentKind,
+  look: { icon: LucideIcon; tone: string },
+): Widget {
+  return tile(
+    {
+      ...look,
+      label: kind.plural,
+      href: kind.path,
+      query: draftsQuery(kind),
+      detail: (count) => `${formatCount(count)} Entwürfe`,
+    },
+    { key, description: 'Anzahl Entwürfe', permission: kind.rights.read },
+  )
+}
+
+/**
+ * Every widget of the overview, in the order of the standard: the sale, the master data, then the
+ * lists.
+ *
+ * <p>The one place a widget is named. A module without a controller has none: a number nobody
+ * computed is worse than no tile at all.
+ */
+export const WIDGETS: readonly Widget[] = [
+  draftsTile('offers', OFFER_KIND, { icon: FileText, tone: 'bg-module-offerten' }),
+  // The Auftrag has no colour named after it and takes the one nothing else claims, rather than
+  // a second copy of a neighbour's.
+  draftsTile('orders', ORDER_KIND, { icon: ClipboardList, tone: 'bg-module-system' }),
+  draftsTile('deliveryNotes', DELIVERY_NOTE_KIND, {
+    icon: PackageCheck,
+    tone: 'bg-module-lieferscheine',
+  }),
+  draftsTile('invoices', INVOICE_KIND, { icon: ReceiptText, tone: 'bg-module-rechnungen' }),
+  tile(
+    {
+      label: 'Kunden',
+      icon: Users,
+      tone: 'bg-module-kunden',
+      href: '/kunden',
+      query: countQuery(
+        'partners',
+        listQuery({ role: 'customer', activeOnly: true, size: 1 }),
+      ),
+      detail: (count) => `${formatCount(count)} aktiv`,
+    },
+    { key: 'customers', description: 'Anzahl aktive Kunden', permission: 'PARTNER_READ' },
+  ),
+  tile(
+    {
+      // Not the Lieferschein colour: two squares in one view wearing it would read as one thing
+      // split in two.
+      label: 'Lieferanten',
+      icon: Truck,
+      tone: 'bg-module-zahlungen',
+      href: '/lieferanten',
+      query: countQuery(
+        'partners',
+        listQuery({ role: 'supplier', activeOnly: true, size: 1 }),
+      ),
+      detail: (count) => `${formatCount(count)} aktiv`,
+    },
+    { key: 'suppliers', description: 'Anzahl aktive Lieferanten', permission: 'PARTNER_READ' },
+  ),
+  tile(
+    {
+      label: 'Produkte',
+      icon: Package,
+      tone: 'bg-module-produkte',
+      href: '/produkte',
+      query: countQuery('products', listQuery({ activeOnly: true, size: 1 })),
+      detail: (count) => `${formatCount(count)} aktiv`,
+    },
+    { key: 'products', description: 'Anzahl aktive Produkte', permission: 'PRODUCT_READ' },
+  ),
+  tile(
+    {
+      label: 'Preisgruppen',
+      icon: Tags,
+      tone: 'bg-module-buchhaltung',
+      href: '/preisgruppen',
+      query: priceGroupsQuery,
+      detail: (count) => `${formatCount(count)} Gruppen`,
+    },
+    { key: 'priceGroups', description: 'Anzahl Preisgruppen', permission: 'PRODUCT_READ' },
+  ),
+  tile(
+    {
+      // The tile names the module and leads to its entrance; the number is a signal, not the
+      // destination. Warning instead of blocking only works while somebody looks at it, and
+      // this is where they look.
+      label: 'Lager',
+      icon: Warehouse,
+      tone: 'bg-module-lager',
+      href: '/bestand',
+      // No figure endpoint of its own: the number is the total of the shortfall list, and a
+      // second way of counting would be a second answer (backend ADR-0063).
+      query: countQuery('inventory/stock/shortages', listQuery({ size: 1 })),
+      detail: (count) =>
+        count === 0 ? 'Bestand gedeckt' : `${formatCount(count)} in Unterdeckung`,
+    },
+    {
+      key: 'inventory',
+      description: 'Anzahl Produkte in Unterdeckung',
+      permission: INVENTORY_RIGHTS.read,
+      module: 'INVENTORY',
+    },
+  ),
+  {
+    ...LIST,
+    key: 'dueReminders',
+    name: 'Nachfassen',
+    description: 'Ihre fälligen Erinnerungen zu Offerten',
+    icon: BellRing,
+    permission: OFFER_KIND.rights.read,
+    records: dueRemindersQuery,
+    draw: ({ tenantId, size }) => <DueReminders tenantId={tenantId} height={size.height} />,
+  },
+  {
+    ...LIST,
+    key: 'recentPartners',
+    name: 'Zuletzt erfasst',
+    description: 'Die neusten Kunden und Lieferanten',
+    icon: UserRoundPlus,
+    permission: 'PARTNER_READ',
+    records: (tenantId) => recentPartnersQuery(tenantId, listRowsThatFit(LIST.size.height)),
+    draw: ({ tenantId, size }) => <RecentPartners tenantId={tenantId} height={size.height} />,
+  },
+  {
+    ...LIST,
+    key: 'recentOrders',
+    name: 'Letzte Aufträge',
+    description: 'Die neusten Aufträge mit Betrag und Status',
+    icon: ListOrdered,
+    permission: ORDER_KIND.rights.read,
+    records: (tenantId) =>
+      recentOrdersQuery(tenantId, listRowsThatFit(LIST.size.height, BADGE_ROW_REM)),
+    draw: ({ tenantId, size }) => <RecentOrders tenantId={tenantId} height={size.height} />,
+  },
+]

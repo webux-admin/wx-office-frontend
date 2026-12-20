@@ -551,6 +551,33 @@ export type ListLayouts = {
   tenantDefault?: ListLayout
 }
 
+// --- dashboard ---------------------------------------------------------------
+
+/**
+ * One widget of the overview with its place and size, in cells of a grid of twelve columns
+ * (backend `WidgetPlacementDto`, ADR-0201). Columns and rows count from 0.
+ */
+export type WidgetPlacement = {
+  key: string
+  column: number
+  row: number
+  width: number
+  height: number
+}
+
+/** How a user arranged the overview (backend `DashboardLayoutDto`). */
+export type DashboardLayout = {
+  widgets: WidgetPlacement[]
+  /** The state the arrangement was read in; a change is saved on it. */
+  lockVersion: number
+}
+
+/** The overview of the user signed in (backend `DashboardDto`). */
+export type DashboardAnswer = {
+  /** Missing while the user arranged nothing and sees the standard. */
+  layout?: DashboardLayout
+}
+
 // --- product -----------------------------------------------------------------
 
 export type ProductType = 'GOODS' | 'SERVICE'
