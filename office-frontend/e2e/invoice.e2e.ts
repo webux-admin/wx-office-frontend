@@ -5,9 +5,11 @@ import {
   expectNothingOpen,
   field,
   figure,
+  issueDraft,
   issueInvoice,
   literal,
   panel,
+  recordPayment,
 } from './support/ui'
 import { world } from './support/world'
 
@@ -175,5 +177,52 @@ test('D3 Eine stornierte Rechnung bleibt stehen und bekommt einen Gegenbeleg', a
 
   await test.step('Es ist nichts mehr offen', async () => {
     await expectNothingOpen(page, invoiceNumber)
+  })
+})
+
+test('D4 Eine zurückgestellte Rechnung wird korrigiert und behält ihre Nummer', async ({ page }) => {
+  const { product } = world()
+  const reason = 'Menge falsch'
+  const invoiceNumber = await issueInvoice(page, 1)
+
+  await test.step('Zurückstellen macht den Beleg wieder zum Entwurf', async () => {
+    await page.getByRole('button', { name: 'Zurückstellen' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Rechnung zurückstellen' })
+    const confirm = dialog.getByRole('button', { name: 'Zurückstellen' })
+    await expect(confirm).toBeDisabled()
+    await field(dialog, 'Grund').pressSequentially(reason)
+    await confirm.click()
+    await expect(dialog).toBeHidden()
+
+    await expect(page.getByRole('heading', { level: 1, name: invoiceNumber })).toBeVisible()
+    await expect(page.getByRole('banner').getByText('Entwurf', { exact: true })).toBeVisible()
+    // Its number belongs to the series, so the draft cannot be thrown away any more.
+    await expect(page.getByRole('button', { name: 'Entwurf löschen' })).toHaveCount(0)
+    await expect(panel(page, 'Verlauf').getByRole('listitem').first()).toContainText(reason)
+  })
+
+  await test.step('Menge ändern und unter derselben Nummer neu ausstellen', async () => {
+    await page.getByRole('button', { name: 'Position 1 bearbeiten' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Position bearbeiten' })
+    await field(dialog, 'Menge').fill('2')
+    await dialog.getByRole('button', { name: 'Übernehmen' }).click()
+    await expect(dialog).toBeHidden()
+    await expect(page.getByRole('row', { name: literal(product.name) })).toContainText('2 Stk')
+
+    expect(await issueDraft(page, 'RE')).toBe(invoiceNumber)
+    await expect(page.getByRole('banner').getByText('Finalisiert', { exact: true })).toBeVisible()
+    await expect(page.getByRole('row', { name: /^Total CHF/ })).toContainText(amount("2'702.50"))
+  })
+
+  await test.step('Mit einer Zahlung darauf weist das Backend das Zurückstellen ab', async () => {
+    await recordPayment(page, '1000')
+    await page.getByRole('button', { name: 'Zurückstellen' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Rechnung zurückstellen' })
+    await field(dialog, 'Grund').fill(reason)
+    await dialog.getByRole('button', { name: 'Zurückstellen' }).click()
+
+    await expect(dialog).toContainText('es wurde bereits eine Zahlung darauf erfasst')
+    await dialog.getByRole('button', { name: 'Abbrechen' }).click()
+    await expect(page.getByRole('banner').getByText('Finalisiert', { exact: true })).toBeVisible()
   })
 })

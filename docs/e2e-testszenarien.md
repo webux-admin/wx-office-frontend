@@ -110,6 +110,16 @@ ersten Tastendruck in einem Dialog.
    −1'351.25.
 4. «Offene Posten» findet die Rechnung nicht mehr.
 
+### D4 Eine zurückgestellte Rechnung wird korrigiert und behält ihre Nummer
+
+1. Rechnung über 1 Stück ausstellen, «Zurückstellen» mit dem Grund «Menge falsch» (Pflicht). Der
+   Beleg ist wieder «Entwurf», behält seine Nummer, und «Entwurf löschen» fehlt — eine gelöschte
+   Nummer wäre eine Lücke. Der Verlauf nennt den Grund.
+2. Position bearbeiten, Menge 2, neu ausstellen: **dieselbe** Nummer, Marke «Finalisiert», Total
+   CHF 2'702.50.
+3. Zahlung über 1'000.00 erfassen und noch einmal «Zurückstellen»: das Backend weist ab, «es wurde
+   bereits eine Zahlung darauf erfasst», und die Rechnung bleibt ausgestellt.
+
 ## E. Rechte
 
 Als Benutzer mit der Rolle «Nur lesen».
