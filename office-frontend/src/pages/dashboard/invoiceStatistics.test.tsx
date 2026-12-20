@@ -205,7 +205,7 @@ describe('InvoicedRevenue', () => {
   it('invoicedRevenueWhileItLoadsTest', async () => {
     await render(revenueWidget())
 
-    expect(text()).toContain('Fakturierter Umsatz wird geladen')
+    expect(text()).toContain('«Fakturierter Umsatz» wird geladen')
     expect(container.querySelector('section')?.getAttribute('aria-busy')).toBe('true')
   })
 

@@ -5,11 +5,11 @@ import { useAuth } from '../../auth/useAuth'
 import { rankedCustomersThatFit } from '../../dashboard/statistics'
 import { formatAmount, formatCount } from '../../lib/format'
 import type { RankedCustomer } from '../../lib/types'
-import { REVENUE_EXPLANATION } from './InvoicedRevenue'
+import { CurrencyStatisticCard } from './CurrencyStatisticCard'
+import { NOTHING_INVOICED, REVENUE_EXPLANATION } from './InvoicedRevenue'
 import { ORIGIN } from './origin'
 import { revenueByCustomerQuery } from './queries'
 import { barShare, monthSpanText } from './revenue'
-import { StatisticCard } from './StatisticCard'
 
 /**
  * The customers with the largest invoiced revenue of the last twelve months, as many as fit, then
@@ -31,7 +31,7 @@ export function CustomerRanking({ tenantId, height }: { tenantId: number; height
   const { data } = ranking
 
   return (
-    <StatisticCard
+    <CurrencyStatisticCard
       title="Umsatz nach Kunde"
       explanation={`${
         data === undefined
@@ -40,6 +40,7 @@ export function CustomerRanking({ tenantId, height }: { tenantId: number; height
       }${REVENUE_EXPLANATION}`}
       state={ranking}
       blocks={data?.currencies}
+      empty={NOTHING_INVOICED}
       chosen={chosen}
       onChoose={setChosen}
     >
@@ -82,7 +83,7 @@ export function CustomerRanking({ tenantId, height }: { tenantId: number; height
           )}
         </>
       )}
-    </StatisticCard>
+    </CurrencyStatisticCard>
   )
 }
 

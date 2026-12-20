@@ -30,19 +30,27 @@ describe('WIDGETS', () => {
         'recentOrders',
         'invoicedRevenue',
         'revenueByCustomer',
+        'openItems',
+        'offerStatistics',
+        'workedHours',
       ]),
     )
   })
 
-  /** What a tenant turns over is for whoever may read the invoices, whichever module runs. */
-  it('statisticsOfTheInvoicesNeedTheirRightTest', () => {
+  /**
+   * A statistic is for whoever may read what it counts: what a tenant turns over with the invoices,
+   * and the hours of everybody with the right to the times of others.
+   */
+  it('statisticsNeedTheRightToWhatTheyCountTest', () => {
     const statistics = WIDGETS.filter(({ kind }) => kind === 'statistic')
 
-    expect(statistics.map(({ key }) => key)).toEqual(['invoicedRevenue', 'revenueByCustomer'])
-    for (const { permission, module } of statistics) {
-      expect(permission).toBe('INVOICE_READ')
-      expect(module).toBeUndefined()
-    }
+    expect(statistics.map(({ key, permission, module }) => [key, permission, module])).toEqual([
+      ['invoicedRevenue', 'INVOICE_READ', undefined],
+      ['revenueByCustomer', 'INVOICE_READ', undefined],
+      ['openItems', 'INVOICE_READ', undefined],
+      ['offerStatistics', 'OFFER_READ', undefined],
+      ['workedHours', 'TIME_READ', 'TIMETRACKING'],
+    ])
   })
 
   it('widgetSizesLieWithinTheirLimitsAndTheGridTest', () => {

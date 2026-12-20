@@ -1,19 +1,29 @@
 import { api } from '../../lib/api'
+import { openItemsKey } from '../../lib/openItem'
 import { listQuery } from '../../lib/paging'
 import {
+  OFFER_KIND,
   ORDER_KIND,
   dueOfferRemindersKey,
   salesDocumentListKey,
   type SalesDocumentKind,
 } from '../../lib/salesDocument'
+import {
+  evaluationGroupsKey,
+  evaluationGroupsUrl,
+  type TimeEvaluationFilter,
+} from '../../lib/timeEvaluation'
 import type {
   DocumentSummary,
   DueOfferReminder,
   InvoicedRevenue,
+  OfferStatistics,
+  OpenItemAging,
   Page,
   Partner,
   PriceGroup,
   RevenueByCustomer,
+  TimeGroup,
 } from '../../lib/types'
 
 /**
@@ -147,8 +157,9 @@ export function dueRemindersQuery(tenantId: number) {
 const INVOICE_STATISTICS = 'invoice-statistics'
 
 /**
- * Every invoice, Gutschrift and Storno changes these figures, and so many masks write one that the
- * statistics do not wait for any of them: they are asked for again each time the overview opens.
+ * Every invoice, payment, offer and time entry changes these figures, and so many masks write one
+ * that the statistics do not wait for any of them: they are asked for again each time the overview
+ * opens.
  */
 const ALWAYS_ASKED_AGAIN = 0
 
@@ -181,6 +192,49 @@ export function revenueByCustomerQuery(tenantId: number, top: number) {
       api.get<RevenueByCustomer>(
         `/api/tenants/${tenantId}/${INVOICE_STATISTICS}/revenue/customers?${listQuery({ top })}`,
       ),
+    staleTime: ALWAYS_ASKED_AGAIN,
+  }
+}
+
+/**
+ * The open items by how long they have been due, per currency.
+ *
+ * @param tenantId the active tenant
+ * @returns the question
+ */
+export function openItemAgingQuery(tenantId: number) {
+  return {
+    queryKey: openItemsKey(tenantId, 'aging'),
+    queryFn: () => api.get<OpenItemAging>(`/api/tenants/${tenantId}/open-items/aging`),
+    staleTime: ALWAYS_ASKED_AGAIN,
+  }
+}
+
+/**
+ * The open offers, and how the others of the last twelve months turned out.
+ *
+ * @param tenantId the active tenant
+ * @returns the question
+ */
+export function offerStatisticsQuery(tenantId: number) {
+  return {
+    queryKey: salesDocumentListKey(OFFER_KIND, tenantId, 'statistics'),
+    queryFn: () => api.get<OfferStatistics>(`/api/tenants/${tenantId}/offers/statistics`),
+    staleTime: ALWAYS_ASKED_AGAIN,
+  }
+}
+
+/**
+ * The times of everybody together, added up per week.
+ *
+ * @param tenantId the active tenant
+ * @param filter which times, with a range of at most a year
+ * @returns the question; the answer leaves out a week without time
+ */
+export function hoursPerWeekQuery(tenantId: number, filter: TimeEvaluationFilter) {
+  return {
+    queryKey: evaluationGroupsKey(tenantId, 'week', filter),
+    queryFn: () => api.get<TimeGroup[]>(evaluationGroupsUrl(tenantId, 'week', filter)),
     staleTime: ALWAYS_ASKED_AGAIN,
   }
 }

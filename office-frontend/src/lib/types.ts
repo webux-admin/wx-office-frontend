@@ -637,6 +637,82 @@ export type CustomersInCurrency = {
 
 export type RankedCustomer = { partnerId: number; name: string; net: number }
 
+/**
+ * The open items by how long they have been due (backend `OpenItemAgingDto`, ADR-0203). In the
+ * currency of the documents, like the list behind it.
+ */
+export type OpenItemAging = {
+  /** Today in Zurich; due on this day is not overdue yet. */
+  asOf: string
+  /** One entry per currency something is open in, never added up; empty when nothing is. */
+  currencies: OpenItemsInCurrency[]
+}
+
+/** What is open in one currency: the buckets and the overpaid together make the total. */
+export type OpenItemsInCurrency = {
+  currencyCode: string
+  openTotal: number
+  count: number
+  overdueTotal: number
+  overdueCount: number
+  /** Always all five, from not due to the oldest. */
+  buckets: OpenItemBucket[]
+  /** Below zero: what customers paid too much on invoices. In no bucket. */
+  overpaidTotal: number
+  overpaidCount: number
+}
+
+/** How long an invoice has been overdue, in days. */
+export type AgeBucket =
+  | 'NOT_DUE'
+  | 'DAYS_1_TO_30'
+  | 'DAYS_31_TO_60'
+  | 'DAYS_61_TO_90'
+  | 'OVER_90_DAYS'
+
+export type OpenItemBucket = { bucket: AgeBucket; amount: number; count: number }
+
+// --- offer statistics ----------------------------------------------------------
+
+/** The open offers, and how the others turned out (backend `OfferStatisticsDto`, ADR-0203). */
+export type OfferStatistics = {
+  /** Today in Zurich; valid until this day is not expired yet. */
+  asOf: string
+  /** One entry per bookkeeping currency; empty before the first offer was issued. */
+  open: OpenOffers[]
+  outcomes: OfferOutcomes
+}
+
+export type OpenOffers = {
+  currencyCode: string
+  /** Without VAT. */
+  net: number
+  count: number
+  /** The part of both whose validity is over. */
+  expiredNet: number
+  expiredCount: number
+}
+
+/** The offers decided in the last twelve months, by the moment of the decision. */
+export type OfferOutcomes = {
+  /** The first day of the twelve months. */
+  from: string
+  accepted: number
+  declined: number
+  decided: number
+  /** Accepted of decided, by number, in per cent to one decimal. Missing when none was decided. */
+  successRatePercent?: number
+  /** Twelve months, oldest first, the last one the running month. */
+  months: OfferOutcomeMonth[]
+}
+
+export type OfferOutcomeMonth = {
+  /** `yyyy-MM` */
+  month: string
+  accepted: number
+  declined: number
+}
+
 // --- product -----------------------------------------------------------------
 
 export type ProductType = 'GOODS' | 'SERVICE'

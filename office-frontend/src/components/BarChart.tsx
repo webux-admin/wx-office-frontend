@@ -87,6 +87,7 @@ export function BarChart({
   periods,
   format,
   formatTick,
+  unit,
   empty,
 }: {
   /** What the chart shows, read out as its name. */
@@ -104,6 +105,8 @@ export function BarChart({
   format: (value: number) => string
   /** Writes a round value beside its line, as short as it can be. */
   formatTick: (value: number) => string
+  /** What a value cannot be split below, for example 1 for a count. The scale keeps to it. */
+  unit?: number
   /** What stands in the chart when there is nothing but zeros. */
   empty: string
 }) {
@@ -116,7 +119,7 @@ export function BarChart({
   const rem = remInPixels()
   const { lowest, highest } = chartBounds(periods)
   const onlyZeros = lowest === 0 && highest === 0
-  const drawn = size === undefined ? undefined : sized(periods, size, rem, formatTick)
+  const drawn = size === undefined ? undefined : sized(periods, size, rem, formatTick, unit)
   const active = shown === undefined ? undefined : periods[shown.index]
 
   const hide = () => setShown(undefined)
@@ -284,6 +287,7 @@ function sized(
   size: { width: number; height: number },
   rem: number,
   formatTick: (value: number) => string,
+  unit: number | undefined,
 ): Drawn | undefined {
   const height = size.height - (REM.top + REM.bottom) * rem
   if (height <= 0) return undefined
@@ -294,7 +298,7 @@ function sized(
     minBar: REM.minBar * rem,
     tickDistance: REM.tickDistance * rem,
   }
-  const layoutFor = (width: number) => barChartLayout(periods, { width, height }, measures)
+  const layoutFor = (width: number) => barChartLayout(periods, { width, height }, measures, unit)
   const withScale = size.width >= REM.axisFrom * rem
   // The width of the labels depends on the round values, and those on the height alone.
   const longest = Math.max(

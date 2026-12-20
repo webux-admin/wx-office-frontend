@@ -25,6 +25,7 @@ const ALL_RIGHTS = [
   'PARTNER_READ',
   'PRODUCT_READ',
   'INVENTORY_READ',
+  'TIME_READ',
 ]
 
 const ALL_TILES = [
@@ -37,6 +38,22 @@ const ALL_TILES = [
   'products',
   'priceGroups',
   'inventory',
+]
+
+/** The statistics of the overview, and what each of them asks. */
+const STATISTICS = [
+  at('invoicedRevenue', 0, 2, 6, 4),
+  at('revenueByCustomer', 6, 2, 6, 4),
+  at('openItems', 0, 6, 6, 4),
+  at('offerStatistics', 6, 6, 6, 4),
+  at('workedHours', 0, 10, 6, 4),
+]
+const STATISTICS_ASK = [
+  '/invoice-statistics/revenue',
+  '/invoice-statistics/revenue/customers',
+  '/open-items/aging',
+  '/offers/statistics',
+  '/time-entries/totals/by/week',
 ]
 
 type Sent = { method: string; url: string; body?: { widgets: Placement[]; lockVersion?: number } }
@@ -86,9 +103,18 @@ function stubFetch() {
     if (url === DASHBOARD) return dashboardAnswer(request)
     if (url.includes('/catalogues')) return json({})
     if (url.includes('/price-groups')) return json([{ id: 1 }, { id: 2 }])
+    if (url.includes('/revenue/customers')) {
+      return json({ from: '2026-01-01', to: '2026-12-31', currencies: [] })
+    }
     if (url.includes('/invoice-statistics/')) {
       return json({ asOf: '2026-12-20', previousYearAsOf: '2025-12-20', currencies: [] })
     }
+    if (url.includes('/open-items/aging')) return json({ asOf: '2026-12-20', currencies: [] })
+    if (url.includes('/offers/statistics')) {
+      const outcomes = { from: '2026-01-01', accepted: 0, declined: 0, decided: 0, months: [] }
+      return json({ asOf: '2026-12-20', open: [], outcomes })
+    }
+    if (url.includes('/time-entries/totals/by/week')) return json([])
     if (url.includes('/reminders/due')) {
       return json(
         Array.from({ length: records }, (_, index) => ({
@@ -238,7 +264,7 @@ describe('Dashboard without an arrangement', () => {
 
     expect(keys()).toEqual([...ALL_TILES, 'dueReminders', 'recentPartners', 'recentOrders'])
     // A statistic is there for whoever adds it.
-    expect(requested('/invoice-statistics')).toBe(false)
+    expect(sent.filter(({ url }) => STATISTICS_ASK.some((part) => url.includes(part)))).toEqual([])
     expect(cells('offers')).toBe('1 / span 3 | 1 / span 2')
     expect(cells('invoices')).toBe('10 / span 3 | 1 / span 2')
     expect(cells('customers')).toBe('1 / span 3 | 3 / span 2')
@@ -377,20 +403,30 @@ describe('Dashboard with an arrangement', () => {
     expect(requested('/inventory')).toBe(false)
   })
 
+  it('dashboardShowsTheStatisticsTest', async () => {
+    stored = { widgets: STATISTICS, lockVersion: 0 }
+    await render(session(ALL_RIGHTS, ['TIMETRACKING']))
+
+    expect(keys()).toEqual(STATISTICS.map(({ key }) => key))
+    for (const part of STATISTICS_ASK) expect(requested(part)).toBe(true)
+    expect(sent).toHaveLength(1 + STATISTICS.length)
+  })
+
   /** Stored while the right was there: without it nothing is drawn and nothing is asked. */
   it('dashboardPassesOverAStatisticWithoutItsRightTest', async () => {
-    stored = {
-      widgets: [
-        at('offers', 0, 0),
-        at('invoicedRevenue', 0, 2, 6, 4),
-        at('revenueByCustomer', 6, 2, 6, 4),
-      ],
-      lockVersion: 0,
-    }
-    await render(session(['OFFER_READ', 'PARTNER_READ']))
+    stored = { widgets: [at('products', 0, 0), ...STATISTICS], lockVersion: 0 }
+    await render(session(['PRODUCT_READ', 'PARTNER_READ', 'TIME_TRACK'], ['TIMETRACKING']))
 
-    expect(keys()).toEqual(['offers'])
-    expect(requested('/invoice-statistics')).toBe(false)
+    expect(keys()).toEqual(['products'])
+    for (const part of STATISTICS_ASK) expect(requested(part)).toBe(false)
+  })
+
+  it('dashboardPassesOverTheHoursWithoutTheirModuleTest', async () => {
+    stored = { widgets: STATISTICS, lockVersion: 0 }
+    await render(session(ALL_RIGHTS, []))
+
+    expect(keys()).toEqual(['invoicedRevenue', 'revenueByCustomer', 'openItems', 'offerStatistics'])
+    expect(requested('/time-entries')).toBe(false)
   })
 
   it('dashboardWithoutWidgetsTest', async () => {
@@ -418,6 +454,22 @@ describe('adjusting the dashboard', () => {
     expect(frame('offers').getAttribute('aria-label')).toBe(
       'Offerten, Spalte 1, Zeile 1, 3 breit, 2 hoch',
     )
+  })
+
+  /** A whole card leads to its list, and while it is arranged it leads nowhere. */
+  it('adjustMutesTheCardsOfTheStatisticsTest', async () => {
+    const linked = ['openItems', 'offerStatistics', 'workedHours']
+    stored = { widgets: STATISTICS, lockVersion: 0 }
+    await render(session(ALL_RIGHTS, ['TIMETRACKING']))
+    for (const key of linked) {
+      expect(frame(key).querySelector('h2 a')?.closest('[inert]')).toBeNull()
+    }
+
+    await click('Anpassen')
+
+    for (const key of linked) {
+      expect(frame(key).querySelector('h2 a')?.closest('[inert]')).not.toBeNull()
+    }
   })
 
   /** A moved element starts its animation again, so the tiles would blink at every step. */
@@ -565,6 +617,8 @@ describe('adjusting the dashboard', () => {
       'Letzte AufträgeDie neusten Aufträge mit Betrag und Status',
       'Fakturierter UmsatzLaufendes Jahr und zwölf Monate, neben dem Vorjahr',
       'Umsatz nach KundeDie grössten Kunden der letzten zwölf Monate',
+      'Offene PostenWas Kunden schulden, davon überfällig, und nach Alter',
+      'Offene OffertenOffene Summe, angenommen und abgelehnt, Erfolgsquote',
     ])
 
     await click('AufträgeAnzahl Entwürfe')
@@ -588,6 +642,19 @@ describe('adjusting the dashboard', () => {
 
     await click('Fertig')
     expect(stored.widgets).toContainEqual(at('invoicedRevenue', 3, 0, 6, 4))
+  })
+
+  it('addTheHoursTest', async () => {
+    stored = { widgets: [], lockVersion: 0 }
+    await render(session(['TIME_READ'], ['TIMETRACKING']))
+    await click('Anpassen')
+
+    await click('Widget hinzufügen')
+    await click('Geleistete StundenLaufende Woche und zwölf Wochen, alle zusammen')
+    await click('Fertig')
+
+    expect(stored.widgets).toEqual([at('workedHours', 0, 0, 6, 4)])
+    expect(requested('/time-entries/totals/by/week')).toBe(true)
   })
 
   it('addWithNothingLeftTest', async () => {

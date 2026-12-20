@@ -43,7 +43,7 @@ const MONTHS = [
   period('Dezember', [400], { comparison: 900, incomplete: true }),
 ]
 
-function render(periods: ChartPeriod[], series = ['Fakturiert']) {
+function render(periods: ChartPeriod[], series = ['Fakturiert'], unit?: number) {
   act(() =>
     root.render(
       <BarChart
@@ -55,6 +55,7 @@ function render(periods: ChartPeriod[], series = ['Fakturiert']) {
         periods={periods}
         format={(value) => `CHF ${value}`}
         formatTick={(value) => `${value}`}
+        unit={unit}
         empty="Nichts fakturiert."
       />,
     ),
@@ -167,6 +168,17 @@ describe('BarChart', () => {
     expect(bars()).toHaveLength(3)
     expect(container.querySelector('ul')?.textContent).toBe('VerrechenbarÜbrige')
     expect(rows()[1]).toEqual(['KW 50', 'CHF 30', 'CHF 8', '', ''])
+  })
+
+  /** A scale with half an offer on it would be read as one. */
+  it('barChartOfACountTest', () => {
+    const scale = () =>
+      [...container.querySelectorAll('svg text')].map(({ textContent }) => textContent)
+
+    render([period('November', [1]), period('Dezember', [0])])
+    expect(scale()).toContain('0.2')
+    render([period('November', [1]), period('Dezember', [0])], ['Angenommen'], 1)
+    expect(scale().filter((text) => /^\d/.test(text ?? ''))).toEqual(['0', '1'])
   })
 
   it('barChartWithoutPeriodsTest', () => {

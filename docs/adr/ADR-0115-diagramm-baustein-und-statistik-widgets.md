@@ -1,6 +1,7 @@
 # ADR-0115 — Ein eigener Diagramm-Baustein, und Statistiken, die sich nach ihrer Grösse richten
 
-- **Status:** Angenommen
+- **Status:** Angenommen; dass auch die offenen Posten `BarChart` nehmen (Konsequenzen), abgelöst
+  durch [ADR-0117](ADR-0117-offene-posten-offerten-und-stunden-auf-der-uebersicht.md)
 - **Datum:** 2026-12-20
 - **Verhältnis:** Neu. Setzt Issue webux-admin/wx-office#177 («Dashboard (3/4)») um, auf dem
   Backend-ADR-0202. Ergänzt [ADR-0113](ADR-0113-uebersicht-als-raster-aus-widgets.md) (Raster und

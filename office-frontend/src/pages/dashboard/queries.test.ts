@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { INVOICE_KIND, salesDocumentListKey } from '../../lib/salesDocument'
+import { openItemsKey } from '../../lib/openItem'
+import { INVOICE_KIND, OFFER_KIND, salesDocumentListKey } from '../../lib/salesDocument'
 import {
   countQuery,
   draftsQuery,
   dueRemindersQuery,
+  hoursPerWeekQuery,
   invoicedRevenueQuery,
+  offerStatisticsQuery,
+  openItemAgingQuery,
   priceGroupsQuery,
   recentOrdersQuery,
   recentPartnersQuery,
@@ -12,6 +16,7 @@ import {
   rowsOf,
   totalOf,
 } from './queries'
+import { workedWeeksFilter } from './workedWeeks'
 
 const PAGE = { content: [1, 2], page: 0, size: 2, totalElements: 17, totalPages: 9, sort: '' }
 
@@ -65,10 +70,32 @@ describe('the cache keys', () => {
     )
   })
 
-  /** Many masks write an invoice or a Gutschrift, and none of them knows the statistics. */
+  it('statisticsOfTheListsAreFiledPerTenantTest', () => {
+    const weeks = workedWeeksFilter('2026-12-20')
+
+    expect(openItemAgingQuery(1).queryKey).not.toEqual(openItemAgingQuery(2).queryKey)
+    expect(offerStatisticsQuery(1).queryKey).not.toEqual(offerStatisticsQuery(2).queryKey)
+    expect(hoursPerWeekQuery(1, weeks).queryKey).not.toEqual(hoursPerWeekQuery(2, weeks).queryKey)
+    expect(hoursPerWeekQuery(1, weeks).queryKey).not.toEqual(
+      hoursPerWeekQuery(1, workedWeeksFilter('2026-12-21')).queryKey,
+    )
+  })
+
+  /** Filed with the lists behind them, so whatever marks a list stale reaches the figure too. */
+  it('statisticsAreFiledWithTheListBehindThemTest', () => {
+    const offers = salesDocumentListKey(OFFER_KIND, 1)
+
+    expect(openItemAgingQuery(1).queryKey.slice(0, 2)).toEqual(openItemsKey(1))
+    expect(offerStatisticsQuery(1).queryKey.slice(0, offers.length)).toEqual(offers)
+  })
+
+  /** Many masks write an invoice or a payment, and none of them knows the statistics. */
   it('statisticsAreAskedForEachTimeTest', () => {
     expect(invoicedRevenueQuery(1).staleTime).toBe(0)
     expect(revenueByCustomerQuery(1, 5).staleTime).toBe(0)
+    expect(openItemAgingQuery(1).staleTime).toBe(0)
+    expect(offerStatisticsQuery(1).staleTime).toBe(0)
+    expect(hoursPerWeekQuery(1, workedWeeksFilter('2026-12-20')).staleTime).toBe(0)
   })
 
   it('wholeListsAreFiledPerTenantTest', () => {

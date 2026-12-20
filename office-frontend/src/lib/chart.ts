@@ -75,18 +75,29 @@ const MOST_STEPS = 8
  * @param lowest the lower bound, at most zero
  * @param highest the upper bound, at least zero
  * @param most how many steps fit between them at most
+ * @param unit what the values cannot be split below: 1 for a count, so that no line stands at half
+ *   an offer. Left out, they can be split at will
  * @returns the values within the bounds, zero among them, in ascending order
  */
-export function roundTicks(lowest: number, highest: number, most: number): number[] {
+export function roundTicks(lowest: number, highest: number, most: number, unit = 0): number[] {
   const span = highest - lowest
   if (span <= 0) return [0]
-  const rough = span / Math.max(1, most)
+  const rough = Math.max(unit, span / Math.max(1, most))
   const power = 10 ** Math.floor(Math.log10(rough))
-  const step = power * (STEPS.find((factor) => factor * power >= rough) ?? 10)
+  const step =
+    power *
+    (STEPS.find((factor) => factor * power >= rough && isMultiple(factor * power, unit)) ?? 10)
   const first = Math.ceil(lowest / step)
   const last = Math.floor(highest / step)
   // Counted in whole steps: adding up 0.1 a few times does not give a round value any more.
   return Array.from({ length: last - first + 1 }, (_, index) => (first + index) * step)
+}
+
+/** Whether a step is made of whole units. Both may be fractions, so a little is let go. */
+function isMultiple(step: number, unit: number): boolean {
+  if (unit === 0) return true
+  const units = step / unit
+  return Math.abs(units - Math.round(units)) < 1e-9
 }
 
 /**
@@ -117,12 +128,14 @@ export function chartBounds(periods: readonly BarValues[]): { lowest: number; hi
  * @param periods the periods, in the order they are drawn
  * @param size the size of the plot, in pixels
  * @param measures the sizes of its parts, in pixels
+ * @param unit what the values cannot be split below, see {@link roundTicks}
  * @returns where everything lies
  */
 export function barChartLayout(
   periods: readonly BarValues[],
   size: { width: number; height: number },
   measures: ChartMeasures,
+  unit = 0,
 ): BarChartLayout {
   const { lowest, highest } = chartBounds(periods)
   const span = highest - lowest
@@ -144,6 +157,7 @@ export function barChartLayout(
       lowest,
       highest,
       Math.min(MOST_STEPS, Math.max(FEWEST_STEPS, size.height / Math.max(1, measures.tickDistance))),
+      unit,
     ).map((value) => ({ value, y: yOf(value) })),
     zero,
     columns: periods.map(({ values, comparison }, column) => ({

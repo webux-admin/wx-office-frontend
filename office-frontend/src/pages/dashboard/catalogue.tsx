@@ -1,14 +1,17 @@
 import {
   BellRing,
+  CalendarClock,
   ChartColumn,
   ChartBarDecreasing,
   ClipboardList,
   FileText,
+  Handshake,
   ListOrdered,
   Package,
   PackageCheck,
   ReceiptText,
   Tags,
+  Timer,
   Truck,
   UserRoundPlus,
   Users,
@@ -22,6 +25,7 @@ import type { StandardWidget } from '../../dashboard/arrangement'
 import { formatCount } from '../../lib/format'
 import { INVENTORY_RIGHTS } from '../../lib/inventory'
 import type { LicensedModuleCode } from '../../lib/modules'
+import { OPEN_ITEM_RIGHTS } from '../../lib/openItem'
 import { listQuery } from '../../lib/paging'
 import {
   DELIVERY_NOTE_KIND,
@@ -30,10 +34,13 @@ import {
   ORDER_KIND,
   type SalesDocumentKind,
 } from '../../lib/salesDocument'
+import { TIMETRACKING_MODULE, TIMETRACKING_RIGHTS } from '../../lib/timetracking'
 import { CountTile, type CountTileContent } from './CountTile'
 import { CustomerRanking } from './CustomerRanking'
 import { DueReminders } from './DueReminders'
 import { InvoicedRevenue } from './InvoicedRevenue'
+import { Offers } from './Offers'
+import { OpenItems } from './OpenItems'
 import {
   countQuery,
   draftsQuery,
@@ -45,6 +52,7 @@ import {
 } from './queries'
 import { RecentOrders } from './RecentOrders'
 import { RecentPartners } from './RecentPartners'
+import { WorkedHours } from './WorkedHours'
 
 /** Where and how big a widget is drawn. */
 export type WidgetPlace = { tenantId: number; size: Size }
@@ -101,6 +109,9 @@ const STATISTIC: Pick<Widget, 'kind' | 'size'> = {
   kind: 'statistic',
   size: { width: 6, height: 4 },
 }
+
+/** From the figure alone to a chart over the whole width. */
+const WITH_CHART: SizeLimits = { min: { width: 4, height: 2 }, max: { width: 12, height: 8 } }
 
 /** A tile with one number on it. */
 function tile(
@@ -263,7 +274,7 @@ export const WIDGETS: readonly Widget[] = [
     description: 'Laufendes Jahr und zwölf Monate, neben dem Vorjahr',
     icon: ChartColumn,
     permission: INVOICE_KIND.rights.read,
-    limits: { min: { width: 4, height: 2 }, max: { width: 12, height: 8 } },
+    limits: WITH_CHART,
     draw: (place) => <InvoicedRevenue {...place} />,
   },
   {
@@ -275,5 +286,38 @@ export const WIDGETS: readonly Widget[] = [
     permission: INVOICE_KIND.rights.read,
     limits: { min: { width: 4, height: 3 }, max: { width: 12, height: 6 } },
     draw: ({ tenantId, size }) => <CustomerRanking tenantId={tenantId} height={size.height} />,
+  },
+  {
+    ...STATISTIC,
+    key: 'openItems',
+    name: 'Offene Posten',
+    description: 'Was Kunden schulden, davon überfällig, und nach Alter',
+    icon: CalendarClock,
+    permission: OPEN_ITEM_RIGHTS.read,
+    // Five bars fill no more height than this.
+    limits: { ...WITH_CHART, max: { width: 12, height: 6 } },
+    draw: (place) => <OpenItems {...place} />,
+  },
+  {
+    ...STATISTIC,
+    // «offers» is the tile with the drafts.
+    key: 'offerStatistics',
+    name: 'Offene Offerten',
+    description: 'Offene Summe, angenommen und abgelehnt, Erfolgsquote',
+    icon: Handshake,
+    permission: OFFER_KIND.rights.read,
+    limits: WITH_CHART,
+    draw: (place) => <Offers {...place} />,
+  },
+  {
+    ...STATISTIC,
+    key: 'workedHours',
+    name: 'Geleistete Stunden',
+    description: 'Laufende Woche und zwölf Wochen, alle zusammen',
+    icon: Timer,
+    permission: TIMETRACKING_RIGHTS.read,
+    module: TIMETRACKING_MODULE,
+    limits: WITH_CHART,
+    draw: (place) => <WorkedHours {...place} />,
   },
 ]

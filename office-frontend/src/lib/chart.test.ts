@@ -37,6 +37,20 @@ describe('roundTicks', () => {
     expect(roundTicks(0, 80, 0)).toEqual([0])
   })
 
+  /** There is no half offer, and no line that says 2:24 hours. */
+  it('roundTicksInWholeUnitsTest', () => {
+    expect(roundTicks(0, 4, 3, 1)).toEqual([0, 2, 4])
+    expect(roundTicks(0, 5, 2, 1)).toEqual([0, 5])
+    expect(roundTicks(0, 12, 5, 0.25)).toEqual([0, 2.5, 5, 7.5, 10])
+  })
+
+  it('roundTicksNeverCloserThanAUnitTest', () => {
+    expect(roundTicks(0, 1, 2, 1)).toEqual([0, 1])
+    expect(roundTicks(0, 3, 8, 1)).toEqual([0, 1, 2, 3])
+    expect(roundTicks(0, 0.5, 2, 0.25)).toEqual([0, 0.25, 0.5])
+    expect(roundTicks(0, 0.1, 2, 0.25)).toEqual([0])
+  })
+
   it('roundTicksStayWithinTheirNumberTest', () => {
     for (const highest of [1, 7, 12.5, 99, 100, 101, 2500000, 987654321]) {
       for (const most of [2, 3, 8]) {
@@ -178,6 +192,14 @@ describe('barChartLayout', () => {
     )
 
     for (const { band, comparison } of columns) expect(comparison?.width).toBe(band.width - 2)
+  })
+
+  it('barChartLayoutOfACountTest', () => {
+    const ticksWith = (unit?: number) =>
+      barChartLayout([{ values: [1] }], SIZE, MEASURES, unit).ticks.map(({ value }) => value)
+
+    expect(ticksWith()).toEqual([0, 0.5, 1])
+    expect(ticksWith(1)).toEqual([0, 1])
   })
 
   it('barChartLayoutWithoutPeriodsTest', () => {
