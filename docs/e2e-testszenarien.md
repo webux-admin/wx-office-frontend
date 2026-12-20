@@ -177,6 +177,16 @@ Als Administrator des zweiten Mandanten, der nicht MWST-pflichtig ist.
 2. «Verrechnen», die Rechnung wählen; vorgeschlagen sind 500.00. Das Guthaben ist danach weg.
 3. Auf der Rechnung steht «Vorauszahlung verrechnet» mit 500.00, ausgeglichen 500.00, offen 750.00.
 
+### D10 Der Rest einer Unterzahlung wird aus den offenen Posten ausgebucht
+
+1. Rechnung über 1'351.25, Zahlung von 1'350.00. *Offene Posten* zeigt sie mit 1'350.00
+   ausgeglichen und 1.25 offen; «Ausbuchen» in der Zeile.
+2. Der Dialog schlägt 1.25 vor. Mit 1.30 sagt er «Es sind nur 1.25 offen; mehr lässt sich nicht
+   ausbuchen.» und sperrt den Knopf. Zurück auf 1.25, Grund «Kleindifferenz», «Ausbuchen».
+3. Die Rechnung fehlt in der Liste und steht mit «Ausgeglichene mitzeigen» als «bezahlt» da. Im
+   Register «Zahlungen» stehen beide Zeilen, Zahlung 1'350.00 und Rundung 1.25; offen 0.00, Marke
+   «ausgeglichen».
+
 ## E. Rechte
 
 Als Benutzer mit der Rolle «Nur lesen».

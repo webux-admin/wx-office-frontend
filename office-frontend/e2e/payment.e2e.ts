@@ -257,6 +257,46 @@ test.describe('Ohne MWST', () => {
   })
 })
 
+test('D10 Der Rest einer Unterzahlung wird aus den offenen Posten ausgebucht', async ({ page }) => {
+  const invoiceNumber = await issueInvoice(page, 1)
+  await recordPayment(page, '1350.00')
+  await expect(figure(page, 'Offen')).toContainText(amount('1.25'))
+
+  await test.step('Die Rechnung steht mit ihrem Rest in der Liste', async () => {
+    await page.goto('/offene-posten')
+    await field(page, 'Suchen').fill(invoiceNumber)
+    const item = page.getByRole('row', { name: literal(invoiceNumber) })
+    await expect(item.getByRole('cell', { name: amount("1'350.00") })).toBeVisible()
+    await expect(item.getByRole('cell', { name: amount('1.25') })).toBeVisible()
+    await item.getByRole('button', { name: 'Ausbuchen' }).click()
+  })
+
+  await test.step('Mehr als den Rest lässt der Dialog nicht zu', async () => {
+    const dialog = page.getByRole('dialog', { name: 'Ausbuchen' })
+    const confirm = dialog.getByRole('button', { name: 'Ausbuchen' })
+    await expect(dialog).toContainText(invoiceNumber)
+    await expect(field(dialog, 'Betrag in CHF')).toHaveValue('1.25')
+
+    await field(dialog, 'Betrag in CHF').fill('1.30')
+    await expect(dialog).toContainText('Es sind nur 1.25 offen; mehr lässt sich nicht ausbuchen.')
+    await expect(confirm).toBeDisabled()
+
+    await field(dialog, 'Betrag in CHF').fill('1.25')
+    await field(dialog, 'Grund').selectOption('Kleindifferenz')
+    await confirm.click()
+    await expect(dialog).toBeHidden()
+  })
+
+  await test.step('Die Rechnung ist ausgeglichen, mit Zahlung und Ausbuchung', async () => {
+    await expectNothingOpen(page, invoiceNumber)
+    await openSettled(page, invoiceNumber)
+    await expect(figure(page, 'Offen')).toContainText(amount('0.00'))
+    await expect(page.getByText('ausgeglichen', { exact: true })).toBeVisible()
+    await expect(page.getByRole('row', { name: /Zahlung/ })).toContainText(amount("1'350.00"))
+    await expect(page.getByRole('row', { name: /Rundung/ })).toContainText(amount('1.25'))
+  })
+})
+
 /** Opens «Vorauszahlung erfassen» on the credits and fills it in, without saving. */
 async function fillAdvance(
   page: Page,
