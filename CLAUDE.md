@@ -342,6 +342,23 @@ Stand der Module (in dieser Reihenfolge gebaut):
   **sofort**, ohne die fünf Tage (`dunningNotice` in `lib/clearing.ts`). Alles liest
   `WorklistCount` aus derselben Abfrage — keine zweite Quelle, nichts im Browser gezählt
   (ADR-0111, Backend ADR-0200). ✅ umgesetzt
+- **statistics** — «Statistik» unter `/statistik`, im Menü gleich unter «Dashboard»: Verkaufszahlen
+  für einen Zeitraum nach Wahl, neben der Vorperiode, dem Vorjahr oder einem eigenen Zeitraum.
+  Sichtbar nur mit dem Modul `STATISTICS` **und** den zwei Rechten `REPORT_VIEW` und
+  `INVOICE_READ` (`STATISTICS_ACCESS`), weil das Backend an jedem Endpunkt beide verlangt; die
+  Rechtegruppe `REPORT` heisst «Statistik». Der **Zeitraumwähler** `pages/statistics/PeriodChooser`
+  ist ein eigener Baustein für jedes Register: Vorgaben als Auswahl, «Frei» mit Von und Bis,
+  «Vergleichen mit», darunter beide Zeiträume ausgeschrieben — **mit den Tagen, die der Server
+  nennt** (`StatisticsRange`); der Browser rechnet kein Datum und addiert nichts. Die Wahl steht in
+  der Adresse (`useStatisticsAddress`: `zeitraum`, `von`, `bis`, `vergleich`, `vergleichVon`,
+  `vergleichBis`, `einteilung`, die Vorgabe weggelassen), und die Register sind Links, die sie
+  weitertragen (`statisticsRegisters`). Register «Übersicht»: vier Kacheln mit Vergleich und
+  Abweichung (`ComparedTile` — Pfeil, Vorzeichen und ein Wort, nie Farbe allein, Prozent nur, wo
+  der Server eine schickt), der Verlauf als `BarChart` und als Tabelle mit den Zahlen der Kacheln
+  als Summe, der laufende Abschnitt «laufend», je Buchführungswährung ein Block mit Umschalter. Was
+  der Server abweist, steht an seinem Feld. Alles ohne React in `lib/statistics.ts` (ADR-0121,
+  Backend ADR-0207). 🚧 im Bau: Register «Übersicht» steht (#182); weitere Register und der Export
+  folgen (#183–#185)
 
 ## Tech-Stack (nicht ohne Rückfrage ändern)
 

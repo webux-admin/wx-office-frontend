@@ -56,6 +56,7 @@ import {
 import { TIME_BILLING_PATH } from '../lib/timeBilling'
 import { TIME_EVALUATION_PATH } from '../lib/timeEvaluation'
 import { MONTHLY_INVOICES_PATH } from '../lib/monthlyInvoices'
+import { STATISTICS_PATH } from '../lib/statistics'
 
 /** Every screen the menu links to, across all groups. */
 function allEntries(): NavEntry[] {
@@ -192,6 +193,41 @@ describe('NAV_GROUPS', () => {
     expect(shown(['TIME_BILL', 'INVOICE_WRITE'], ['SUBSCRIPTION'])).toBe(false)
     expect(shown(['SUBSCRIPTION_RUN', 'INVOICE_READ'], ['SUBSCRIPTION', 'TIMETRACKING'])).toBe(false)
     expect(shown([], [])).toBe(false)
+  })
+
+  /**
+   * «Statistik» needs the module and both rights, because the backend asks for both at every
+   * endpoint: with one of the three missing, the entry would lead to a refusal (#182).
+   */
+  it('visibleNavGroupsShowTheStatisticsWithBothRightsAndTheModuleTest', () => {
+    const shown = (rights: string[], modules: string[]) =>
+      visibleNavGroups(
+        (permission) => rights.includes(permission),
+        (module) => modules.includes(module),
+      )
+        .flatMap((group) => flattenNav(group.entries))
+        .some((entry) => entry.href === STATISTICS_PATH)
+
+    expect(shown(['REPORT_VIEW', 'INVOICE_READ'], ['STATISTICS'])).toBe(true)
+    expect(shown(['REPORT_VIEW', 'INVOICE_READ'], [])).toBe(false)
+    expect(shown(['REPORT_VIEW', 'INVOICE_READ'], ['TIMETRACKING', 'ACCOUNTING'])).toBe(false)
+    expect(shown(['INVOICE_READ'], ['STATISTICS'])).toBe(false)
+    expect(shown(['REPORT_VIEW'], ['STATISTICS'])).toBe(false)
+    expect(shown(['DATA_EXPORT', 'INVOICE_READ'], ['STATISTICS'])).toBe(false)
+    expect(shown([], ['STATISTICS'])).toBe(false)
+  })
+
+  /** It stands in «Übersicht», right under the dashboard it is the long form of. */
+  it('navGroupsPutTheStatisticsBesideTheDashboardTest', () => {
+    const overview = NAV_GROUPS.find((group) => group.title === 'Übersicht')
+    const entries = flattenNav(overview?.entries ?? [])
+
+    expect(entries.map((entry) => entry.label)).toEqual(['Dashboard', 'Statistik'])
+    expect(entries[1].permission).toBeUndefined()
+    expect(entries[1].module).toBeUndefined()
+    expect(entries[1].anyOf).toEqual([
+      { permissions: ['REPORT_VIEW', 'INVOICE_READ'], module: 'STATISTICS' },
+    ])
   })
 
   /** Everybody records their own time: TIME_TRACK, under the switch of the time tracking. */
@@ -566,7 +602,10 @@ describe('flattenNav', () => {
   it('flattenNavWithoutFolderTest', () => {
     const uebersicht = NAV_GROUPS.find((group) => group.title === 'Übersicht')
 
-    expect(flattenNav(uebersicht?.entries ?? []).map((entry) => entry.href)).toEqual(['/'])
+    expect(flattenNav(uebersicht?.entries ?? []).map((entry) => entry.href)).toEqual([
+      '/',
+      STATISTICS_PATH,
+    ])
   })
 
   it('flattenNavWithEmptyListTest', () => {

@@ -63,6 +63,11 @@ describe('MODULE_NAMES', () => {
   it('moduleNamesCoverTimeTrackingTest', () => {
     expect(MODULE_NAMES.TIMETRACKING).toBe('Zeiterfassung')
   })
+
+  /** The word of the menu and of the switch: «Statistik», singular, as the screen is called. */
+  it('moduleNamesCoverTheStatisticsTest', () => {
+    expect(MODULE_NAMES.STATISTICS).toBe('Statistik')
+  })
 })
 
 describe('runsModule', () => {

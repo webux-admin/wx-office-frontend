@@ -60,6 +60,9 @@ const CONSEQUENCES: Record<string, string> = {
   TIMETRACKING:
     'Zeiten lassen sich danach nicht mehr erfassen, ändern oder abrechnen. Erfasste Zeiten ' +
     'bleiben lesbar — gelöscht wird nichts.',
+  STATISTICS:
+    'Die Statistik verschwindet aus dem Menü und zeigt keine Zahlen mehr. Sie hält keine ' +
+    'eigenen Daten: Rechnungen und Gutschriften bleiben, wie sie sind — gelöscht wird nichts.',
 }
 
 /** The neutral sentence, for a module nobody wrote one for. */

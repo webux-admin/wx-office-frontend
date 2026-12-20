@@ -50,7 +50,9 @@ export const PERMISSION_MODULES: Record<string, string> = {
   SUBSCRIPTION: 'Abo-Lauf',
   TIMETRACKING: 'Zeiterfassung',
   USER: 'Benutzer',
-  REPORT: 'Auswertungen',
+  // The screen «Statistik»; its two rights open nothing without «Rechnungen: Lesen» (backend
+  // ADR-0207).
+  REPORT: 'Statistik',
 }
 
 /**
@@ -114,7 +116,9 @@ export function permissionAction(code: string): string {
  * <p>The time tracking is why it exists. Its «Lesen» means the times of everybody — one's own
  * come with «Erfassen» —, its «Bearbeiten» the times of others, and «Abrechnen» does nothing
  * without the right to write invoices. The times of others are personal data about how somebody
- * works (OR Art. 328b, backend ADR-0159): whoever grants them should read what they grant.
+ * works (OR Art. 328b, backend ADR-0159): whoever grants them should read what they grant. *
+ * <p>The two rights of the statistics say what they need beside them: alone they open nothing,
+ * because the backend asks for `INVOICE_READ` as well (backend ADR-0207).
  */
 const PERMISSION_HINTS: Record<string, string> = {
   TIME_TRACK: 'Eigene Zeiten erfassen, ändern und löschen, mit eigener Stoppuhr.',
@@ -125,6 +129,10 @@ const PERMISSION_HINTS: Record<string, string> = {
   // Opens no data: what a column shows, the list delivers under its own right.
   LIST_LAYOUT_DEFAULT_WRITE:
     'Welche Spalten eine Liste allen zeigt, die keine eigene Wahl getroffen haben.',
+  // No right of their own beside the invoices: every figure of the statistics is one of theirs.
+  REPORT_VIEW: 'Die Statistik öffnen, nur zusammen mit «Rechnungen: Lesen».',
+  DATA_EXPORT:
+    'Die Zahlen der Statistik als Datei herunterladen, nur zusammen mit «Rechnungen: Lesen».',
 }
 
 /**

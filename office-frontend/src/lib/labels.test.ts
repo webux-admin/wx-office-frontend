@@ -67,6 +67,14 @@ describe('PERMISSION_MODULES', () => {
     expect(labelOf(PERMISSION_MODULES, 'BANKING')).toBe('Bankauszug')
     expect(Object.keys(PERMISSION_MODULES)).toHaveLength(modules.length)
   })
+
+  /**
+   * The group of `REPORT_VIEW` and `DATA_EXPORT` is named after the screen they open. It used to
+   * read «Auswertungen», which is what the time tracking and the books call screens of their own.
+   */
+  it('permissionModulesNameTheStatisticsTest', () => {
+    expect(labelOf(PERMISSION_MODULES, 'REPORT')).toBe('Statistik')
+  })
 })
 
 describe('permissionAction', () => {
@@ -162,6 +170,18 @@ describe('permissionHint', () => {
   /** Billing writes an invoice draft: the line names the right it needs beside it. */
   it('permissionHintForTimeBillNamesTheInvoiceRightTest', () => {
     expect(permissionHint('TIME_BILL')).toContain('«Rechnungen: Bearbeiten»')
+  })
+
+  /**
+   * Neither right of the statistics opens anything alone: the backend asks for `INVOICE_READ`
+   * beside it, and the line says so in the words of the matrix (backend ADR-0207).
+   */
+  it('permissionHintForTheStatisticsNamesTheInvoiceRightTest', () => {
+    expect(permissionHint('REPORT_VIEW')).toBe(
+      'Die Statistik öffnen, nur zusammen mit «Rechnungen: Lesen».',
+    )
+    expect(permissionHint('DATA_EXPORT')).toContain('nur zusammen mit «Rechnungen: Lesen»')
+    expect(permissionAction('REPORT_VIEW')).toBe('Ansehen')
   })
 
   it('permissionHintWithoutLineTest', () => {

@@ -1,6 +1,7 @@
 import {
   Archive,
   ChartColumn,
+  ChartNoAxesCombined,
   Clock,
   FolderKanban,
   Repeat,
@@ -129,6 +130,7 @@ import {
   MONTHLY_INVOICE_PART_ACCESS,
   type MonthlyInvoicePartAccess,
 } from '../lib/monthlyInvoices'
+import { STATISTICS_ACCESS, STATISTICS_PATH } from '../lib/statistics'
 import { TIME_EVALUATION_PATH } from '../lib/timeEvaluation'
 import { salesDocumentFor } from '../lib/salesDocument'
 import type { DocumentCategory } from '../lib/types'
@@ -279,7 +281,18 @@ function salesEntry(category: DocumentCategory, icon: LucideIcon): NavEntry {
 export const NAV_GROUPS: NavGroup[] = [
   {
     title: 'Übersicht',
-    entries: [{ label: 'Dashboard', icon: LayoutGrid, href: '/' }],
+    entries: [
+      { label: 'Dashboard', icon: LayoutGrid, href: '/' },
+      // Beside the overview, because it is its long form: the same figures for any period. One
+      // way with two rights and the switch — the backend asks for both rights at every endpoint
+      // of the statistics, so an entry on one of them would lead to a refusal (backend ADR-0207).
+      {
+        label: 'Statistik',
+        icon: ChartNoAxesCombined,
+        href: STATISTICS_PATH,
+        anyOf: [STATISTICS_ACCESS],
+      },
+    ],
   },
   {
     title: 'Verkauf',

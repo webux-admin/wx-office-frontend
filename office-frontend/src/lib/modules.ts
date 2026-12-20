@@ -29,6 +29,7 @@ export type LicensedModuleCode =
   | 'CONTRACT'
   | 'SUBSCRIPTION'
   | 'TIMETRACKING'
+  | 'STATISTICS'
 
 /**
  * What each module is called on screen.
@@ -49,6 +50,7 @@ export const MODULE_NAMES: Record<LicensedModuleCode, string> = {
   CONTRACT: 'Verträge',
   SUBSCRIPTION: 'Abo-Lauf',
   TIMETRACKING: 'Zeiterfassung',
+  STATISTICS: 'Statistik',
 }
 
 /**

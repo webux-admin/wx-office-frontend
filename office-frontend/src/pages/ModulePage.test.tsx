@@ -332,6 +332,34 @@ describe('ModulePage', () => {
     expect(container.textContent).not.toContain('Was im Modul liegt, bleibt erhalten')
   })
 
+  /**
+   * The statistics hold no data of their own, so the backend names nothing that lies in the
+   * module: switching them off asks no question and goes out at once (backend ADR-0207).
+   */
+  it('modulePageSwitchesTheStatisticsOffWithoutAQuestionTest', async () => {
+    modules = [outbox({ code: 'STATISTICS', label: 'Statistik', active: true })]
+    await render()
+
+    await toggle('Statistik verwenden', false)
+    await click(button('Speichern'))
+
+    const put = written.find((call) => call.method === 'PUT')
+    expect(put?.body.modules).toEqual([{ code: 'STATISTICS', active: false }])
+    expect(container.textContent).not.toContain('Im Modul liegen bereits')
+  })
+
+  /** Should the backend ever name something, the sentence is the one of the statistics. */
+  it('modulePageSaysWhatSwitchingTheStatisticsOffMeansTest', async () => {
+    modules = [outbox({ code: 'STATISTICS', label: 'Statistik', active: true, usage: '1 Vorlage' })]
+    await render()
+
+    await toggle('Statistik verwenden', false)
+
+    expect(container.textContent).toContain('Die Statistik verschwindet aus dem Menü')
+    expect(container.textContent).toContain('gelöscht wird nichts')
+    expect(container.textContent).not.toContain('Was im Modul liegt, bleibt erhalten')
+  })
+
   it('modulePageWarnsThatContractsStayReadableTest', async () => {
     modules = [outbox({ code: 'CONTRACT', label: 'Verträge', active: true, usage: '3 Verträge' })]
     await render()

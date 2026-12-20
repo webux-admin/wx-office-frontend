@@ -39,6 +39,7 @@ import {
   TIME_BILLING_PATH,
   TIME_BILLING_PROJECT_ROUTE,
 } from './lib/timeBilling'
+import { STATISTICS_PATH } from './lib/statistics'
 import { TIME_EVALUATION_PATH } from './lib/timeEvaluation'
 import { CUSTOMER_CREDIT_PATH } from './lib/customerCredit'
 import { PAYMENT_RECEIPT_PATH } from './lib/paymentReceipt'
@@ -103,6 +104,7 @@ const MonthlyInvoicesPage = lazy(() => import('./pages/MonthlyInvoicesPage').the
 const TimeEntryPage = lazy(() => import('./pages/TimeEntryPage').then((module) => ({ default: module.TimeEntryPage })))
 const TimeBillingWorklistPage = lazy(() => import('./pages/TimeBillingWorklistPage').then((module) => ({ default: module.TimeBillingWorklistPage })))
 const TimeBillingPage = lazy(() => import('./pages/TimeBillingPage').then((module) => ({ default: module.TimeBillingPage })))
+const StatisticsPage = lazy(() => import('./pages/StatisticsPage').then((module) => ({ default: module.StatisticsPage })))
 const TimeEvaluationPage = lazy(() => import('./pages/TimeEvaluationPage').then((module) => ({ default: module.TimeEvaluationPage })))
 const TimeTrackingSettingsPage = lazy(() => import('./pages/TimeTrackingSettingsPage').then((module) => ({ default: module.TimeTrackingSettingsPage })))
 const PaymentTermPage = lazy(() => import('./pages/PaymentTermPage').then((module) => ({ default: module.PaymentTermPage })))
@@ -205,6 +207,7 @@ export default function App() {
                 <Route path="/vertraege/:id" element={<ContractPage />} />
                 <Route path={SUBSCRIPTION_PATH} element={<SubscriptionRunPage />} />
                 <Route path={MONTHLY_INVOICES_PATH} element={<MonthlyInvoicesPage />} />
+                <Route path={STATISTICS_PATH} element={<StatisticsPage />} />
 
                 <Route path="/produkte" element={<ProductListPage />} />
                 <Route path="/produkte/:id" element={<ProductPage />} />

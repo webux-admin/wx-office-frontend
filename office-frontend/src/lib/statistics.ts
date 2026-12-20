@@ -1,0 +1,498 @@
+import { formatAmount, formatCount, formatDate, isCompleteIsoDate, swissNumberFormat } from './format'
+import type { LicensedModuleCode } from './modules'
+import { monthLabel } from './subscription'
+import type {
+  ComparedFigure,
+  SalesTrendRow,
+  SalesTrendSection,
+  StatisticsComparison,
+  StatisticsGrouping,
+  StatisticsPeriod,
+  StatisticsRange,
+} from './types'
+import { isoWeek } from './week'
+
+/**
+ * The statistics: which period is asked for, what it is held against, and how the answer is
+ * worded (backend ADR-0207, frontend ADR-0121).
+ *
+ * <p><b>Nothing here works out a period.</b> The screen sends what was chosen — a preset by its
+ * name, or two days —, and the server answers with the days it made of it. Every statistic of
+ * the module takes the same six parameters and names the same `range`, so this file is shared by
+ * all of its registers.
+ */
+
+/** Path of the screen within the application. */
+export const STATISTICS_PATH = '/statistik'
+
+/** The module a tenant switches the statistics on with. */
+export const STATISTICS_MODULE: LicensedModuleCode = 'STATISTICS'
+
+/**
+ * The two rights every endpoint of the statistics asks for, both of them: there is no right of
+ * its own, because every figure is one of the invoices.
+ */
+export const STATISTICS_RIGHTS = {
+  view: 'REPORT_VIEW',
+  invoices: 'INVOICE_READ',
+} as const
+
+/** What the menu entry needs: both rights and the module. */
+export const STATISTICS_ACCESS = {
+  permissions: [STATISTICS_RIGHTS.view, STATISTICS_RIGHTS.invoices],
+  module: STATISTICS_MODULE,
+} as const
+
+/**
+ * What the period chooser holds: a preset or two days, and what to compare with. A day that is
+ * not set is the empty string, as a date field holds it.
+ */
+export type StatisticsChoice = {
+  period: StatisticsPeriod
+  from: string
+  to: string
+  compare: StatisticsComparison
+  compareFrom: string
+  compareTo: string
+}
+
+/** What the server takes where nothing is chosen: the running fiscal year against the year before. */
+export const DEFAULT_CHOICE: StatisticsChoice = {
+  period: 'THIS_FISCAL_YEAR',
+  from: '',
+  to: '',
+  compare: 'PREVIOUS_YEAR',
+  compareFrom: '',
+  compareTo: '',
+}
+
+/** The periods in the order the selection shows them, «Frei» last. */
+export const PERIOD_OPTIONS: readonly { value: StatisticsPeriod; label: string }[] = [
+  { value: 'THIS_MONTH', label: 'Dieser Monat' },
+  { value: 'LAST_MONTH', label: 'Letzter Monat' },
+  { value: 'THIS_QUARTER', label: 'Dieses Quartal' },
+  { value: 'LAST_QUARTER', label: 'Letztes Quartal' },
+  { value: 'THIS_FISCAL_YEAR', label: 'Dieses Geschäftsjahr' },
+  { value: 'LAST_FISCAL_YEAR', label: 'Letztes Geschäftsjahr' },
+  { value: 'LAST_12_MONTHS', label: 'Letzte 12 Monate' },
+  { value: 'CUSTOM', label: 'Frei' },
+]
+
+/** The comparisons in the order the selection shows them. */
+export const COMPARISON_OPTIONS: readonly { value: StatisticsComparison; label: string }[] = [
+  { value: 'NONE', label: 'Kein Vergleich' },
+  { value: 'PREVIOUS_PERIOD', label: 'Vorperiode' },
+  { value: 'PREVIOUS_YEAR', label: 'Vorjahr' },
+  { value: 'CUSTOM', label: 'Frei' },
+]
+
+/** The sizes of a section of the trend, smallest first. */
+export const GROUPING_OPTIONS: readonly { value: StatisticsGrouping; label: string }[] = [
+  { value: 'DAY', label: 'Tag' },
+  { value: 'WEEK', label: 'Woche' },
+  { value: 'MONTH', label: 'Monat' },
+  { value: 'QUARTER', label: 'Quartal' },
+  { value: 'YEAR', label: 'Jahr' },
+]
+
+/** What one section of the trend is called, by its size. */
+export const GROUPING_LABELS: Record<StatisticsGrouping, string> = {
+  DAY: 'Tag',
+  WEEK: 'Woche',
+  MONTH: 'Monat',
+  QUARTER: 'Quartal',
+  YEAR: 'Jahr',
+}
+
+/** What the running section is called in the legend of the chart. */
+export const RUNNING_LABELS: Record<StatisticsGrouping, string> = {
+  DAY: 'Heute',
+  WEEK: 'Laufende Woche',
+  MONTH: 'Laufender Monat',
+  QUARTER: 'Laufendes Quartal',
+  YEAR: 'Laufendes Jahr',
+}
+
+/**
+ * The registers of the screen. Each is a screen with an address of its own, and each link carries
+ * the period on, so a change of register keeps the question.
+ *
+ * @param search the search part of the address as it stands, with its `?`, or empty
+ * @returns the registers in their order
+ */
+export function statisticsRegisters(search: string): { href: string; label: string }[] {
+  return [{ href: `${STATISTICS_PATH}${search}`, label: 'Übersicht' }]
+}
+
+// --- the address -------------------------------------------------------------------------
+
+/** The names of the parameters in the address of the screen, in German like the screen. */
+const PARAM = {
+  period: 'zeitraum',
+  from: 'von',
+  to: 'bis',
+  compare: 'vergleich',
+  compareFrom: 'vergleichVon',
+  compareTo: 'vergleichBis',
+  groupBy: 'einteilung',
+} as const
+
+const PERIOD_PARAMS: Record<StatisticsPeriod, string> = {
+  THIS_MONTH: 'dieser-monat',
+  LAST_MONTH: 'letzter-monat',
+  THIS_QUARTER: 'dieses-quartal',
+  LAST_QUARTER: 'letztes-quartal',
+  THIS_FISCAL_YEAR: 'dieses-geschaeftsjahr',
+  LAST_FISCAL_YEAR: 'letztes-geschaeftsjahr',
+  LAST_12_MONTHS: 'letzte-12-monate',
+  CUSTOM: 'frei',
+}
+
+const COMPARISON_PARAMS: Record<StatisticsComparison, string> = {
+  NONE: 'kein',
+  PREVIOUS_PERIOD: 'vorperiode',
+  PREVIOUS_YEAR: 'vorjahr',
+  CUSTOM: 'frei',
+}
+
+const GROUPING_PARAMS: Record<StatisticsGrouping, string> = {
+  DAY: 'tag',
+  WEEK: 'woche',
+  MONTH: 'monat',
+  QUARTER: 'quartal',
+  YEAR: 'jahr',
+}
+
+function keyOf<Key extends string>(table: Record<Key, string>, value: string | null): Key | undefined {
+  return (Object.keys(table) as Key[]).find((key) => table[key] === value)
+}
+
+function dayOf(value: string | null): string {
+  return value !== null && isCompleteIsoDate(value) ? value : ''
+}
+
+/**
+ * Reads the choice out of the address.
+ *
+ * <p>Forgiving, because an address can be typed by hand or come from an older link: a word the
+ * screen does not know is read as nothing chosen, and a day belongs to «Frei» only.
+ *
+ * @param params the search part of the address
+ * @returns what is chosen; the default where the address names nothing
+ */
+export function statisticsChoiceOf(params: URLSearchParams): StatisticsChoice {
+  const period = keyOf(PERIOD_PARAMS, params.get(PARAM.period)) ?? DEFAULT_CHOICE.period
+  const compare = keyOf(COMPARISON_PARAMS, params.get(PARAM.compare)) ?? DEFAULT_CHOICE.compare
+  const named = period === 'CUSTOM'
+  const namedComparison = compare === 'CUSTOM'
+  return {
+    period,
+    from: named ? dayOf(params.get(PARAM.from)) : '',
+    to: named ? dayOf(params.get(PARAM.to)) : '',
+    compare,
+    compareFrom: namedComparison ? dayOf(params.get(PARAM.compareFrom)) : '',
+    compareTo: namedComparison ? dayOf(params.get(PARAM.compareTo)) : '',
+  }
+}
+
+/**
+ * @param params the search part of the address
+ * @returns the size of a section the address asks for, `undefined` to let the server choose
+ */
+export function statisticsGroupingOf(params: URLSearchParams): StatisticsGrouping | undefined {
+  return keyOf(GROUPING_PARAMS, params.get(PARAM.groupBy))
+}
+
+/**
+ * Writes the choice into the address. What is the default is left out, so the address of the
+ * menu entry stays the plain one.
+ *
+ * @param choice what is chosen
+ * @param groupBy the size of a section, `undefined` to let the server choose
+ * @returns the search part of the address
+ */
+export function statisticsSearchOf(
+  choice: StatisticsChoice,
+  groupBy: StatisticsGrouping | undefined,
+): URLSearchParams {
+  const params = new URLSearchParams()
+  if (choice.period !== DEFAULT_CHOICE.period) {
+    params.set(PARAM.period, PERIOD_PARAMS[choice.period])
+  }
+  if (choice.period === 'CUSTOM') {
+    if (choice.from !== '') params.set(PARAM.from, choice.from)
+    if (choice.to !== '') params.set(PARAM.to, choice.to)
+  }
+  if (choice.compare !== DEFAULT_CHOICE.compare) {
+    params.set(PARAM.compare, COMPARISON_PARAMS[choice.compare])
+  }
+  if (choice.compare === 'CUSTOM') {
+    if (choice.compareFrom !== '') params.set(PARAM.compareFrom, choice.compareFrom)
+    if (choice.compareTo !== '') params.set(PARAM.compareTo, choice.compareTo)
+  }
+  if (groupBy !== undefined) params.set(PARAM.groupBy, GROUPING_PARAMS[groupBy])
+  return params
+}
+
+// --- the request -------------------------------------------------------------------------
+
+/**
+ * Whether the choice can be asked as it stands: «Frei» with both days, a comparison «Frei» with
+ * its first day. A field somebody is still typing in asks nothing.
+ *
+ * @param choice what is chosen
+ * @returns `false` while a day is missing
+ */
+export function isAskable(choice: StatisticsChoice): boolean {
+  if (choice.period === 'CUSTOM' && (choice.from === '' || choice.to === '')) return false
+  if (choice.compare === 'CUSTOM' && choice.compareFrom === '') return false
+  return true
+}
+
+/**
+ * The six parameters every statistic takes, as the backend names them.
+ *
+ * @param choice what is chosen
+ * @returns the query, with days only where «Frei» is chosen
+ */
+export function statisticsRangeQuery(choice: StatisticsChoice): URLSearchParams {
+  const params = new URLSearchParams({ period: choice.period })
+  if (choice.period === 'CUSTOM') {
+    params.set('from', choice.from)
+    params.set('to', choice.to)
+  }
+  params.set('compare', choice.compare)
+  if (choice.compare === 'CUSTOM') {
+    params.set('compareFrom', choice.compareFrom)
+    if (choice.compareTo !== '') params.set('compareTo', choice.compareTo)
+  }
+  return params
+}
+
+/**
+ * @param tenantId the tenant
+ * @param choice the period and its comparison
+ * @param groupBy the size of a section of the trend, `undefined` to let the server choose
+ * @returns address of the sales overview
+ */
+export function salesOverviewUrl(
+  tenantId: number,
+  choice: StatisticsChoice,
+  groupBy: StatisticsGrouping | undefined,
+): string {
+  const params = statisticsRangeQuery(choice)
+  if (groupBy !== undefined) params.set('groupBy', groupBy)
+  return `/api/tenants/${tenantId}/statistics/sales?${params.toString()}`
+}
+
+/**
+ * @param tenantId the tenant
+ * @param choice the period and its comparison
+ * @param groupBy the size of a section of the trend
+ * @returns cache key of the sales overview for that question
+ */
+export function salesOverviewKey(
+  tenantId: number,
+  choice: StatisticsChoice,
+  groupBy: StatisticsGrouping | undefined,
+): readonly unknown[] {
+  return ['statistics', tenantId, 'sales', statisticsRangeQuery(choice).toString(), groupBy ?? 'auto']
+}
+
+/** The parameters of a statistic that show a refusal of the backend at their own field. */
+export const STATISTICS_FIELDS: readonly string[] = [
+  'period',
+  'from',
+  'to',
+  'compare',
+  'compareFrom',
+  'compareTo',
+  'groupBy',
+]
+
+// --- the wording -------------------------------------------------------------------------
+
+/**
+ * @param from the first day, `yyyy-MM-dd`
+ * @param to the last day
+ * @returns «01.01.2026 – 20.12.2026», one day alone as «20.12.2026»
+ */
+export function spanText(from: string, to: string): string {
+  return from === to ? formatDate(from) : `${formatDate(from)} – ${formatDate(to)}`
+}
+
+/**
+ * Both periods written out, with the days the server named.
+ *
+ * @param range the period and its comparison
+ * @returns «01.01.2026 – 20.12.2026, verglichen mit 01.01.2025 – 20.12.2025», the period alone
+ *          without a comparison
+ */
+export function rangeText(range: StatisticsRange): string {
+  const period = spanText(range.from, range.to)
+  if (range.compareFrom === undefined || range.compareTo === undefined) return period
+  return `${period}, verglichen mit ${spanText(range.compareFrom, range.compareTo)}`
+}
+
+/**
+ * The name of a section, from its first day: the sections follow the calendar, so the day says
+ * which week, month, quarter or year it is.
+ *
+ * @param section the section
+ * @param groupBy the size of the sections
+ * @returns «03.11.2026», «KW 48 2026», «November 2026», «4. Quartal 2026» or «2026»
+ */
+export function sectionName(section: SalesTrendSection, groupBy: StatisticsGrouping): string {
+  const year = section.from.slice(0, 4)
+  switch (groupBy) {
+    case 'DAY':
+      return formatDate(section.from)
+    case 'WEEK': {
+      const week = isoWeek(section.from)
+      return `KW ${week.week} ${week.year}`
+    }
+    case 'MONTH':
+      return monthLabel(section.from.slice(0, 7))
+    case 'QUARTER':
+      return `${quarterOf(section.from)}. Quartal ${year}`
+    case 'YEAR':
+      return year
+  }
+}
+
+/**
+ * The name of a section under the axis of the chart, as short as it can be.
+ *
+ * @param section the section
+ * @param groupBy the size of the sections
+ * @returns «3.11.», «KW 48», «Nov», «Q4» or «2026»
+ */
+export function sectionShort(section: SalesTrendSection, groupBy: StatisticsGrouping): string {
+  switch (groupBy) {
+    case 'DAY':
+      return `${Number(section.from.slice(8, 10))}.${Number(section.from.slice(5, 7))}.`
+    case 'WEEK':
+      return `KW ${isoWeek(section.from).week}`
+    case 'MONTH':
+      return monthLabel(section.from.slice(0, 7)).slice(0, 3)
+    case 'QUARTER':
+      return `Q${quarterOf(section.from)}`
+    case 'YEAR':
+      return section.from.slice(0, 4)
+  }
+}
+
+function quarterOf(isoDate: string): number {
+  return Math.ceil(Number(isoDate.slice(5, 7)) / 3)
+}
+
+/**
+ * The days of a section, for the table: a section at the edge of the period is cut off there,
+ * and only its days say so.
+ *
+ * @param section the section
+ * @param groupBy the size of the sections
+ * @returns «01.12.2026 – 20.12.2026»; nothing for a day, whose name is its date
+ */
+export function sectionDays(
+  section: SalesTrendSection,
+  groupBy: StatisticsGrouping,
+): string | undefined {
+  return groupBy === 'DAY' ? undefined : spanText(section.from, section.to)
+}
+
+/**
+ * @param invoices how many invoices
+ * @returns «Keine Rechnung», «1 Rechnung», «12 Rechnungen»
+ */
+export function invoiceCountText(invoices: number): string {
+  if (invoices === 0) return 'Keine Rechnung'
+  return invoices === 1 ? '1 Rechnung' : `${formatCount(invoices)} Rechnungen`
+}
+
+/**
+ * @param creditNotes how many Gutschriften
+ * @returns «Keine Gutschrift», «1 Gutschrift», «3 Gutschriften»
+ */
+export function creditNoteCountText(creditNotes: number): string {
+  if (creditNotes === 0) return 'Keine Gutschrift'
+  return creditNotes === 1 ? '1 Gutschrift' : `${formatCount(creditNotes)} Gutschriften`
+}
+
+const SIGNED_AMOUNT = swissNumberFormat({
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+  signDisplay: 'exceptZero',
+})
+
+const SIGNED_COUNT = swissNumberFormat({ maximumFractionDigits: 0, signDisplay: 'exceptZero' })
+
+/**
+ * @param change by how much an amount is above or below its comparison
+ * @returns «+350.00», «-1'200.00», «0.00»
+ */
+export function signedAmount(change: number): string {
+  return SIGNED_AMOUNT.format(change)
+}
+
+/**
+ * @param change by how much a count is above or below its comparison
+ * @returns «+2», «-1», «0»
+ */
+export function signedCount(change: number): string {
+  return SIGNED_COUNT.format(change)
+}
+
+/**
+ * Which way a figure went against its comparison.
+ *
+ * @param figure the figure
+ * @returns `up`, `down` or `level`; `undefined` where there is nothing to compare
+ */
+export function directionOf(figure: ComparedFigure): 'up' | 'down' | 'level' | undefined {
+  if (figure.change === undefined) return undefined
+  return figure.change > 0 ? 'up' : figure.change < 0 ? 'down' : 'level'
+}
+
+/**
+ * Whether the block holds nothing at all in its period: no invoice and no Gutschrift.
+ *
+ * @param invoices the invoices of the period
+ * @param creditNotes its Gutschriften
+ * @returns `true` where nothing was invoiced
+ */
+export function nothingInvoiced(invoices: ComparedFigure, creditNotes: ComparedFigure): boolean {
+  return (invoices.value ?? 0) === 0 && (creditNotes.value ?? 0) === 0
+}
+
+/**
+ * Whether the comparison holds nothing either, or there is none.
+ *
+ * @param invoices the invoices
+ * @param creditNotes the Gutschriften
+ * @returns `true` where the comparison shows no document
+ */
+export function nothingToCompare(invoices: ComparedFigure, creditNotes: ComparedFigure): boolean {
+  return (invoices.comparison ?? 0) === 0 && (creditNotes.comparison ?? 0) === 0
+}
+
+/**
+ * One row of the trend as the table and the chart name it.
+ *
+ * @param row the row
+ * @param groupBy the size of the sections
+ * @returns the name of the section, or of the comparison where the period has no section there
+ */
+export function trendRowName(row: SalesTrendRow, groupBy: StatisticsGrouping): string {
+  if (row.section !== undefined) return sectionName(row.section, groupBy)
+  return row.comparison === undefined ? '' : `Nur Vergleich: ${sectionName(row.comparison, groupBy)}`
+}
+
+/**
+ * @param currencyCode the bookkeeping currency
+ * @param value the amount
+ * @returns «CHF 1'250.00»
+ */
+export function moneyText(currencyCode: string, value: number): string {
+  return `${currencyCode} ${formatAmount(value)}`
+}

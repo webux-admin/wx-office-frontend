@@ -578,6 +578,99 @@ export type DashboardAnswer = {
   layout?: DashboardLayout
 }
 
+// --- statistics ----------------------------------------------------------------
+
+/** The periods the statistics know by name, and `CUSTOM` for two named days (backend ADR-0207). */
+export type StatisticsPeriod =
+  | 'THIS_MONTH'
+  | 'LAST_MONTH'
+  | 'THIS_QUARTER'
+  | 'LAST_QUARTER'
+  | 'THIS_FISCAL_YEAR'
+  | 'LAST_FISCAL_YEAR'
+  | 'LAST_12_MONTHS'
+  | 'CUSTOM'
+
+/** What a period is held against. */
+export type StatisticsComparison = 'NONE' | 'PREVIOUS_PERIOD' | 'PREVIOUS_YEAR' | 'CUSTOM'
+
+/** How a period is cut for a trend. */
+export type StatisticsGrouping = 'DAY' | 'WEEK' | 'MONTH' | 'QUARTER' | 'YEAR'
+
+/**
+ * The period of a statistic and what it is held against, with their days as the server worked
+ * them out (backend `StatisticsRangeDto`). Every statistic answers with it under `range`.
+ */
+export type StatisticsRange = {
+  period: StatisticsPeriod
+  from: string
+  to: string
+  compare: StatisticsComparison
+  /** Missing with `NONE`. */
+  compareFrom?: string
+  compareTo?: string
+  /** Today in Zurich; a running period ends here. */
+  today: string
+}
+
+/**
+ * One figure beside the one it is compared with (backend `ComparedFigureDto`).
+ *
+ * <p>Every part can be missing: `value` where there is nothing to say — an average without an
+ * invoice —, `comparison` and `change` without a comparison, and `changePercent` where the
+ * comparison is not above 0.00.
+ */
+export type ComparedFigure = {
+  value?: number
+  comparison?: number
+  change?: number
+  /** In per cent, to one decimal. */
+  changePercent?: number
+}
+
+/** The sales overview of a period (backend `SalesOverviewDto`). */
+export type SalesOverview = {
+  range: StatisticsRange
+  /** How the trend is cut: what was asked for, else what the length of the period chose. */
+  groupBy: StatisticsGrouping
+  /** One entry per bookkeeping currency, never added up; empty before the first invoice. */
+  currencies: SalesInCurrency[]
+}
+
+/** The sales figures in one bookkeeping currency. */
+export type SalesInCurrency = {
+  currencyCode: string
+  /** Invoices less Gutschriften, without VAT (backend ADR-0202). */
+  revenue: ComparedFigure
+  invoices: ComparedFigure
+  /** The net of the invoices by their number; no value without an invoice. */
+  averagePerInvoice: ComparedFigure
+  creditNotes: ComparedFigure
+  creditNoteAmount: ComparedFigure
+  vat: ComparedFigure
+  gross: ComparedFigure
+  trend: SalesTrendRow[]
+}
+
+/**
+ * One row of the trend: the n-th section of the period beside the n-th of the comparison. Either
+ * side is missing where the other period has more sections.
+ */
+export type SalesTrendRow = {
+  section?: SalesTrendSection
+  comparison?: SalesTrendSection
+}
+
+/** One section of a trend, cut off where its period begins or ends. */
+export type SalesTrendSection = {
+  from: string
+  to: string
+  /** Today lies in its calendar unit: it is not over yet. */
+  running: boolean
+  revenue: number
+  invoices: number
+}
+
 // --- invoice statistics --------------------------------------------------------
 
 /**
