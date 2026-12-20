@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Link, useLocation } from 'react-router-dom'
+import { Link, useLocation } from 'react-router'
 import { Badge, type BadgeTone } from '../../components/Badge'
 import { DataTable, type Column } from '../../components/DataTable'
 import { EmptyState } from '../../components/Notice'

@@ -1,6 +1,6 @@
 import { AlertTriangle, Blocks, Inbox, Lock } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { MODULE_NAMES, MODULE_PATH, type LicensedModuleCode } from '../lib/modules'
 import { Spinner } from './Spinner'
 

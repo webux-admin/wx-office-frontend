@@ -2,7 +2,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthState } from '../../auth/authContext'
 import { ACCOUNTING_INTEGRITY_PATH, ACCOUNTING_RIGHTS } from '../../lib/accounting'
@@ -127,17 +127,17 @@ beforeEach(() => {
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
-  // jsdom knows no object URLs. Defined on the real URL rather than replacing it: a stand-in
-  // object loses the constructor, and fetch needs that.
-  Object.assign(URL, { createObjectURL: () => 'blob:test', revokeObjectURL: () => {} })
+  // A fixed object URL. Stubbed on the real URL rather than replacing it: a stand-in object
+  // loses the constructor, and fetch needs that.
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test')
+  vi.spyOn(URL, 'revokeObjectURL').mockReturnValue()
 })
 
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
   vi.unstubAllGlobals()
-  Reflect.deleteProperty(URL, 'createObjectURL')
-  Reflect.deleteProperty(URL, 'revokeObjectURL')
+  vi.restoreAllMocks()
 })
 
 async function paint(

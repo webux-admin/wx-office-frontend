@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router'
 import { Button } from '../../components/Button'
 import { ChoiceField } from '../../components/ChoiceField'
 import { Dialog } from '../../components/Dialog'

@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { AlertTriangle, BellRing, GitBranch, GitMerge, Mail } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { Badge } from '../components/Badge'
 import { Button } from '../components/Button'
 import { SplitButton } from '../components/SplitButton'

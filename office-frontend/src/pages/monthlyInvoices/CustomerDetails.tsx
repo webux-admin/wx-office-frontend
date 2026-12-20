@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { Badge } from '../../components/Badge'
 import { CheckboxField } from '../../components/CheckboxField'
 import { MarkdownLine } from '../../components/MarkdownLine'

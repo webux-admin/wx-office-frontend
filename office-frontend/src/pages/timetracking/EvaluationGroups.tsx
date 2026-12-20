@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { DataTable, type Column } from '../../components/DataTable'
 import { api } from '../../lib/api'
 import { formatDurationShort } from '../../lib/duration'

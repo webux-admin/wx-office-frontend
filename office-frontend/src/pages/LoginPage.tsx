@@ -4,10 +4,10 @@ import {
   useEffect,
   useRef,
   useState,
-  type FormEvent,
   type KeyboardEvent,
+  type SubmitEvent,
 } from 'react'
-import { Navigate, useNavigate } from 'react-router-dom'
+import { Navigate, useNavigate } from 'react-router'
 import {
   AlertTriangle,
   ArrowRight,
@@ -112,7 +112,7 @@ export function LoginPage() {
     setCapsLock(event.getModifierState('CapsLock'))
   }
 
-  async function submit(event: FormEvent) {
+  async function submit(event: SubmitEvent) {
     event.preventDefault()
     if (busy) return
     setError(null)

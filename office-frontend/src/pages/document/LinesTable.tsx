@@ -8,7 +8,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { useAuth } from '../../auth/useAuth'
 import { FormattedText } from '../../components/FormattedText'
 import { EmptyState } from '../../components/Notice'

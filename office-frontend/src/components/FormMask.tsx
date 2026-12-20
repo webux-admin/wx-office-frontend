@@ -1,5 +1,5 @@
 import { type ReactNode } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router'
 import { PageHeader } from './PageHeader'
 import { Tabs, type TabItem } from './Tabs'
 import { useLeaveGuard } from './useLeaveGuard'

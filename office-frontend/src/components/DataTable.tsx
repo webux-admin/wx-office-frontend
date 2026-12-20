@@ -7,7 +7,7 @@ import {
   ChevronRight,
 } from 'lucide-react'
 import { Fragment, useEffect, useRef, type MouseEvent, type ReactNode } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router'
 import { CheckboxField } from './CheckboxField'
 import { formatCount } from '../lib/format'
 import type { OriginState } from '../lib/origin'

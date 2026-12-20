@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { Link, useLocation, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useSearchParams } from 'react-router'
 import { Plus } from 'lucide-react'
 import { Badge } from '../components/Badge'
 import { CheckboxField } from '../components/CheckboxField'

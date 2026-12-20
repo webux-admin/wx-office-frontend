@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { Plus } from 'lucide-react'
 import { Badge } from '../components/Badge'
 import { Button } from '../components/Button'

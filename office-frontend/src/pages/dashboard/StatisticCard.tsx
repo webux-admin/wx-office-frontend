@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { Button } from '../../components/Button'
 import { Spinner } from '../../components/Spinner'
 import { Tooltip } from '../../components/Tooltip'

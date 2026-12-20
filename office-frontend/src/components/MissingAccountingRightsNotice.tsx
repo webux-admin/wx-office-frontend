@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { useAuth } from '../auth/useAuth'
 import { api } from '../lib/api'
 import { someRoleHoldsAccounting } from '../lib/accounting'

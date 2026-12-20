@@ -68,7 +68,7 @@ export function TargetField<F extends AssignmentForm>({
 
   const suggest = (target: TimeTargetChoice) => {
     void queryClient
-      .fetchQuery({
+      .query({
         queryKey: defaultServiceKey(tenantId, target),
         queryFn: () => fetchSuggestedService(tenantId, target),
       })

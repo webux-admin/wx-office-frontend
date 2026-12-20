@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { useLocation, useParams } from 'react-router-dom'
+import { useLocation, useParams } from 'react-router'
 import { DataTable, type Column } from '../../components/DataTable'
 import { LoadingBlock } from '../../components/Notice'
 import { PageHeader } from '../../components/PageHeader'

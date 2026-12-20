@@ -1,4 +1,4 @@
-import { Outlet, useLocation } from 'react-router-dom'
+import { Outlet, useLocation } from 'react-router'
 import { useAuth } from '../auth/useAuth'
 import { RegisterNav } from '../components/RegisterNav'
 import { useRunsModule } from '../lib/modules'

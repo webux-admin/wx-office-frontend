@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router'
 import { Badge } from '../components/Badge'
 import { Button } from '../components/Button'
 import { DataTable, type Column } from '../components/DataTable'

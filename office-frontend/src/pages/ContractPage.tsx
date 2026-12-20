@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useLocation, useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router'
 import { Badge } from '../components/Badge'
 import { ContractBilledChangeNotices } from '../components/BilledChangeNotices'
 import { Button } from '../components/Button'

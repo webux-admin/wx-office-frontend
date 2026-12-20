@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { Check } from 'lucide-react'
 import { Button } from '../../components/Button'
 import { Panel } from '../../components/Panel'

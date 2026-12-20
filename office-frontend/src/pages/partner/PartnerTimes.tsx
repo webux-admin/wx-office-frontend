@@ -1,5 +1,5 @@
 import { ReceiptText } from 'lucide-react'
-import { useLocation } from 'react-router-dom'
+import { useLocation } from 'react-router'
 import { useAuth } from '../../auth/useAuth'
 import { LinkButton } from '../../components/LinkButton'
 import { EmptyState } from '../../components/Notice'

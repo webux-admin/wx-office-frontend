@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { Badge } from '../components/Badge'
 import { useAuth } from '../auth/useAuth'
 import type { OriginState } from '../lib/origin'

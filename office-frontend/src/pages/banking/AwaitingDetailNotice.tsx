@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { WarningNotice } from '../../components/Notice'
 import { BANK_STATEMENT_PATH } from '../../lib/banking'
 import { awaitingDetailSentence } from '../../lib/clearing'

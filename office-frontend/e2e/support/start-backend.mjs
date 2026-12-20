@@ -41,7 +41,7 @@ const windows = process.platform === 'win32'
 
 /** Runs a command to its end and fails loudly, with its output, when it does not succeed. */
 function run(command, args, options = {}) {
-  const result = spawnSync(command, args, { encoding: 'utf8', shell: windows, ...options })
+  const result = spawnSync(command, args, { encoding: 'utf8', ...options })
   if (result.status !== 0) {
     throw new Error(`${command} ${args.join(' ')} failed (${result.status}):\n${result.stdout}\n${result.stderr}`)
   }
@@ -49,13 +49,13 @@ function run(command, args, options = {}) {
 }
 
 function removeDatabase() {
-  spawnSync('docker', ['rm', '-f', DB_CONTAINER], { stdio: 'ignore', shell: windows })
+  spawnSync('docker', ['rm', '-f', DB_CONTAINER], { stdio: 'ignore' })
 }
 
 /**
- * A fresh PostgreSQL 17, the major version of the backend's compose.yaml.
+ * A fresh PostgreSQL 19, the major version of the backend's compose.yaml.
  *
- * <p>On a tmpfs: nothing of a run survives it, and Flyway's hundred and seventy migrations run
+ * <p>On a tmpfs, mounted where the image keeps its data since version 18: nothing of a run survives it, and Flyway's hundred and seventy migrations run
  * noticeably faster in memory than on the disk of a Docker Desktop VM. Docker picks the host
  * port: Windows reserves changing port ranges for Hyper-V after every restart, and a fixed
  * port lands in one of them sooner or later.
@@ -71,8 +71,8 @@ function startDatabase() {
     '-e', `POSTGRES_USER=${DB_USER}`,
     '-e', `POSTGRES_PASSWORD=${DB_PASSWORD}`,
     '-p', '127.0.0.1::5432',
-    '--tmpfs', '/var/lib/postgresql/data',
-    'postgres:17',
+    '--tmpfs', '/var/lib/postgresql',
+    'postgres:19',
   ])
   const binding = run('docker', ['port', DB_CONTAINER, '5432/tcp']).trim().split(/\r?\n/)[0]
   return Number(binding.slice(binding.lastIndexOf(':') + 1))
@@ -90,7 +90,7 @@ async function waitForDatabase() {
     const probe = spawnSync(
       'docker',
       ['exec', DB_CONTAINER, 'pg_isready', '-h', '127.0.0.1', '-U', DB_USER, '-d', DB_NAME],
-      { stdio: 'ignore', shell: windows },
+      { stdio: 'ignore' },
     )
     if (probe.status === 0) return
     await new Promise((resolve) => setTimeout(resolve, 500))
@@ -101,15 +101,15 @@ async function waitForDatabase() {
 /** Builds the executable jar into the separate build directory. */
 function buildBackend() {
   if (process.env.E2E_SKIP_BUILD === '1') return
-  // An absolute path: cmd.exe does not look in the working directory where
-  // NoDefaultCurrentDirectoryInExePath is set.
-  const gradle = path.join(backendDir, windows ? 'gradlew.bat' : 'gradlew')
+  const task = ['bootJar', '-q', '--no-daemon', '-PwxBuildDir=build-e2e/build', '--project-cache-dir=.gradle-e2e']
   console.log(`[e2e] Building the backend in ${buildDir}`)
-  const result = spawnSync(
-    gradle,
-    ['bootJar', '-q', '--no-daemon', '-PwxBuildDir=build-e2e/build', '--project-cache-dir=.gradle-e2e'],
-    { cwd: backendDir, stdio: 'inherit', shell: windows },
-  )
+  // Windows runs a .bat only through cmd.exe. It is called by name and not with the `shell`
+  // option, which Node deprecates together with an argument list (DEP0190). `.\` because cmd.exe
+  // does not look in the working directory where NoDefaultCurrentDirectoryInExePath is set.
+  const [command, args] = windows
+    ? ['cmd.exe', ['/d', '/c', '.\\gradlew.bat', ...task]]
+    : [path.join(backendDir, 'gradlew'), task]
+  const result = spawnSync(command, args, { cwd: backendDir, stdio: 'inherit' })
   if (result.status !== 0) throw new Error(`Building the backend failed (${result.status})`)
 }
 

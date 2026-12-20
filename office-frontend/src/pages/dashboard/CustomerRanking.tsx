@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { useAuth } from '../../auth/useAuth'
 import { rankedCustomersThatFit } from '../../dashboard/statistics'
 import { formatAmount, formatCount } from '../../lib/format'

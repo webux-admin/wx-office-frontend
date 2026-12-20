@@ -333,11 +333,12 @@ Stand der Module (in dieser Reihenfolge gebaut):
 
 ## Tech-Stack (nicht ohne Rückfrage ändern)
 
-- React 19, TypeScript, Vite 8
-- React Router 7, TanStack Query 5
+- React 19, TypeScript 7, Vite 8 — für ESLint steht TypeScript 6 daneben
+  ([ADR-0116](docs/adr/ADR-0116-versionsstand-dezember-2026.md))
+- React Router 8 (Import aus `react-router`), TanStack Query 5
 - Tailwind CSS 4 (`@tailwindcss/vite`, Tokens über `@theme`)
 - Motion (`motion/react`) für Animationen, `lucide-react` für Icons
-- ESLint 10 mit `typescript-eslint`, Vitest für Tests, Playwright für End-to-End-Tests
+- ESLint 10 mit `typescript-eslint`, Vitest 5 für Tests, Playwright für End-to-End-Tests
   ([ADR-0112](docs/adr/ADR-0112-e2e-tests-mit-playwright.md))
 
 ## Das Backend gehört dazu

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, ChevronLeft, ChevronRight } from 'lucide-react'
-import { useLocation } from 'react-router-dom'
+import { useLocation } from 'react-router'
 import { Button } from '../components/Button'
 import { ChoiceField } from '../components/ChoiceField'
 import { ConfirmDialog } from '../components/ConfirmDialog'

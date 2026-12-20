@@ -13,7 +13,7 @@ import {
   type ReactNode,
 } from 'react'
 import { createPortal, flushSync } from 'react-dom'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router'
 import { Button } from '../../components/Button'
 import { ErrorNotice } from '../../components/Notice'
 import { useLeaveGuard } from '../../components/useLeaveGuard'

@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { feeInvoicePathOf } from '../../lib/dunning'
 import { formatAmount } from '../../lib/format'
 import type { DunningNotice } from '../../lib/types'

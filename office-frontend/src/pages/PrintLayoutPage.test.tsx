@@ -2,7 +2,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthState } from '../auth/authContext'
 import type { PrintLayout, PrintLayoutDefinition } from '../lib/types'
@@ -623,7 +623,8 @@ describe('PrintLayoutPage', () => {
   })
 
   it('printLayoutPagePreviewsWhatIsStillBeingTypedTest', async () => {
-    Object.assign(URL, { createObjectURL: () => 'blob:vorschau', revokeObjectURL: () => {} })
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:vorschau')
+    vi.spyOn(URL, 'revokeObjectURL').mockReturnValue()
     answer = () =>
       Promise.resolve(
         new Response('%PDF-1.7', { status: 200, headers: { 'Content-Type': 'application/pdf' } }),
@@ -636,8 +637,7 @@ describe('PrintLayoutPage', () => {
 
       expect(written[0].body.definition?.page.marginLeft).toBe(30)
     } finally {
-      Reflect.deleteProperty(URL, 'createObjectURL')
-      Reflect.deleteProperty(URL, 'revokeObjectURL')
+      vi.restoreAllMocks()
     }
   })
 
@@ -1105,7 +1105,8 @@ describe('PrintLayoutPage', () => {
   })
 
   it('printLayoutPagePreviewsWithThePaymentPartTest', async () => {
-    Object.assign(URL, { createObjectURL: () => 'blob:vorschau', revokeObjectURL: () => {} })
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:vorschau')
+    vi.spyOn(URL, 'revokeObjectURL').mockReturnValue()
     answer = () =>
       Promise.resolve(
         new Response('%PDF-1.7', { status: 200, headers: { 'Content-Type': 'application/pdf' } }),
@@ -1129,8 +1130,7 @@ describe('PrintLayoutPage', () => {
       await click(button('Vorschau (PDF)'))
       expect(written[1].url).toBe('/api/tenants/1/print-layouts/preview?paymentPart=false')
     } finally {
-      Reflect.deleteProperty(URL, 'createObjectURL')
-      Reflect.deleteProperty(URL, 'revokeObjectURL')
+      vi.restoreAllMocks()
     }
   })
 

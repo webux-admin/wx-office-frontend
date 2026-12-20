@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Link, type LinkProps } from 'react-router-dom'
+import { Link, type LinkProps } from 'react-router'
 import { Button } from '../../components/Button'
 import { Spinner } from '../../components/Spinner'
 

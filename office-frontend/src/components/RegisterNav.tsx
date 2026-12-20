@@ -1,4 +1,4 @@
-import { NavLink } from 'react-router-dom'
+import { NavLink } from 'react-router'
 
 /** One register: a screen of its own, with an address. */
 export type RegisterItem = {

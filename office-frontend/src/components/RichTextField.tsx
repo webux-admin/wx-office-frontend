@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
   type ClipboardEvent,
-  type FormEvent,
+  type InputEvent as ReactInputEvent,
   type KeyboardEvent,
   type ReactNode,
 } from 'react'
@@ -388,8 +388,8 @@ export function RichTextField({
     }
   }
 
-  const onInput = (event: FormEvent<HTMLDivElement>) => {
-    const typed = event.nativeEvent as InputEvent
+  const onInput = (event: ReactInputEvent<HTMLDivElement>) => {
+    const typed = event.nativeEvent
     if (typed.isComposing) return
     sync(typed.inputType ?? '', typed.data ?? null)
   }

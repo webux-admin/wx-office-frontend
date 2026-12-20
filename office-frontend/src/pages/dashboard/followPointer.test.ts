@@ -57,6 +57,8 @@ function drawFrames(count: number): void {
 beforeEach(() => {
   surface = document.createElement('div')
   document.body.appendChild(surface)
+  // jsdom knows the mouse as the only active pointer and refuses to capture any other.
+  vi.spyOn(surface, 'setPointerCapture').mockReturnValue()
   onDrag = vi.fn()
   onEnd = vi.fn()
   frames = []

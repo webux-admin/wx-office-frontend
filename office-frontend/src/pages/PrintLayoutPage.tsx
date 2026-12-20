@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router'
 import { Button } from '../components/Button'
 import { EmptyState, ErrorNotice, LoadingBlock } from '../components/Notice'
 import { RequireTenant } from '../layout/RequireTenant'

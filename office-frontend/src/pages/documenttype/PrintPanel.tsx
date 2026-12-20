@@ -1,5 +1,5 @@
 import { ExternalLink, FileText } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { Badge } from '../../components/Badge'
 import { Button } from '../../components/Button'
 import { ErrorNotice } from '../../components/Notice'

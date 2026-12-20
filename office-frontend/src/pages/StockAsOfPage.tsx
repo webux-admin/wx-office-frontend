@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useLocation } from 'react-router-dom'
+import { Link, useLocation } from 'react-router'
 import { Plus, Printer } from 'lucide-react'
 import { Button } from '../components/Button'
 import { CheckboxField } from '../components/CheckboxField'

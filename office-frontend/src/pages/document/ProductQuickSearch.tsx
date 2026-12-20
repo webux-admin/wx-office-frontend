@@ -9,7 +9,7 @@ import {
   type Ref,
   type RefObject,
 } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { BarcodeScanner } from '../../components/BarcodeScanner'
 import { Spinner } from '../../components/Spinner'
 import { TextField } from '../../components/TextField'

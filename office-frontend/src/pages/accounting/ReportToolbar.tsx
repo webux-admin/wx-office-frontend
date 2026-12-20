@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { Archive, ExternalLink, FileDown } from 'lucide-react'
 import { useAuth } from '../../auth/useAuth'
 import { Button } from '../../components/Button'

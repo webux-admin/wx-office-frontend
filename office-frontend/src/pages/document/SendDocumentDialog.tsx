@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { Paperclip } from 'lucide-react'
 import { Button } from '../../components/Button'
 import { CheckboxField } from '../../components/CheckboxField'
