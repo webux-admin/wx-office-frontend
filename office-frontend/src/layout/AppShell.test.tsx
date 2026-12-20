@@ -338,3 +338,125 @@ describe('AppShell', () => {
     expect(requests.some((url) => url.includes('/timer'))).toBe(false)
   })
 })
+
+/** A superuser without a tenant, with two to choose from and none of them stored as default. */
+const SUPERUSER: AuthState = {
+  ...SESSION,
+  user: SESSION.user && {
+    ...SESSION.user,
+    superuser: true,
+    activeTenantId: null,
+    tenants: [
+      { id: 1, code: 'WX', name: 'Webux', isDefault: false, modules: [] },
+      { id: 2, code: 'NORD', name: 'Nordwind', isDefault: true, modules: [] },
+    ],
+  },
+}
+
+/** Answers every request with the given status and keeps the bodies sent to the default tenant. */
+function stubDefaultTenant(status: number): string[] {
+  const sent: string[] = []
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+    if (!url.endsWith('/api/auth/me/default-tenant')) {
+      return Promise.resolve(new Response('{}', { status: 200 }))
+    }
+    sent.push(`${init?.method} ${String(init?.body)}`)
+    return Promise.resolve(
+      status === 204
+        ? new Response(null, { status })
+        : new Response('{"detail":"Kein Zugriff."}', {
+            status,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+    )
+  })
+  return sent
+}
+
+async function openTenantMenu() {
+  const switcher = [...container.querySelectorAll<HTMLButtonElement>('aside button')].find((entry) =>
+    entry.textContent?.includes('webux ERP'),
+  )
+  await act(async () => {
+    switcher?.click()
+  })
+}
+
+/** The star of a tenant, found by what a screen reader calls it. */
+const starOf = (tenant: string) =>
+  container.querySelector<HTMLButtonElement>(`button[aria-label="${tenant} als Standardmandant"]`)
+
+async function click(button: HTMLButtonElement | null) {
+  await act(async () => {
+    button?.click()
+  })
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
+}
+
+describe('TenantSwitcher', () => {
+  it('tenantSwitcherMarksTheDefaultTenantTest', async () => {
+    stubViewport(true)
+    await render(SUPERUSER)
+
+    await openTenantMenu()
+
+    expect(starOf('Webux')?.getAttribute('aria-pressed')).toBe('false')
+    expect(starOf('Nordwind')?.getAttribute('aria-pressed')).toBe('true')
+  })
+
+  /** Storing the default reads the session again and does not switch the tenant. */
+  it('tenantSwitcherStoresTheDefaultTenantTest', async () => {
+    stubViewport(true)
+    const sent = stubDefaultTenant(204)
+    const refresh = vi.fn(() => Promise.resolve())
+    const switchTenant = vi.fn(() => Promise.resolve())
+    await render({ ...SUPERUSER, refresh, switchTenant })
+    await openTenantMenu()
+
+    await click(starOf('Webux'))
+
+    expect(sent).toEqual(['PUT {"tenantId":1}'])
+    expect(refresh).toHaveBeenCalledOnce()
+    expect(switchTenant).not.toHaveBeenCalled()
+    expect(starOf('Webux')).not.toBeNull()
+  })
+
+  it('tenantSwitcherRemovesTheDefaultTenantTest', async () => {
+    stubViewport(true)
+    const sent = stubDefaultTenant(204)
+    await render(SUPERUSER)
+    await openTenantMenu()
+
+    await click(starOf('Nordwind'))
+
+    expect(sent).toEqual(['PUT {"tenantId":null}'])
+  })
+
+  it('tenantSwitcherSaysWhenTheDefaultWasNotStoredTest', async () => {
+    stubViewport(true)
+    stubDefaultTenant(403)
+    const refresh = vi.fn(() => Promise.resolve())
+    await render({ ...SUPERUSER, refresh })
+    await openTenantMenu()
+
+    await click(starOf('Webux'))
+
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      'Der Standardmandant wurde nicht gespeichert.',
+    )
+    expect(refresh).not.toHaveBeenCalled()
+  })
+
+  /** Whoever has one tenant starts there anyway, so the star would do nothing. */
+  it('tenantSwitcherWithOneTenantHasNoStarTest', async () => {
+    stubViewport(true)
+    await render()
+
+    await openTenantMenu()
+
+    expect(container.querySelector('aside')?.textContent).toContain('Webux')
+    expect(starOf('Webux')).toBeNull()
+  })
+})

@@ -38,6 +38,13 @@ export type World = Trade & {
      * attempts, and that lock must never reach the user every other test works as.
      */
     signIn: SeededUser
+    /**
+     * Role «Administrator» in both tenants, starting in the one liable to VAT.
+     *
+     * <p>Only the scenario about the default tenant signs in as them, because it changes where
+     * their next login starts.
+     */
+    twoTenants: SeededUser
     /** Role «Administrator» in the tenant without VAT, and in no other. */
     untaxed: SeededUser
   }

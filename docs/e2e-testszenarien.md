@@ -26,7 +26,7 @@ Das Setup-Projekt `seed.setup.ts` legt vor allen Szenarien über die REST-API an
 | Mandant | «E2E Haustechnik GmbH ‹runId›», MWST-pflichtig (effektiv, vereinbarte Entgelte), QR-IBAN mit QR-Referenz |
 | Zweiter Mandant | «E2E Kleinbetrieb GmbH ‹runId›», **ohne** MWST-Pflicht, mit eigenem Kunden, Produkt und Administrator «Karin Klein» — nur dort gibt es eine Vorauszahlung ohne Rechnung (D9) |
 | Nummernkreise | OF, AU, LS, RE, GS des laufenden Jahres, vierstellig |
-| Benutzer | Administrator «Erika Tester», «Nur lesen» «Lea Leser», ein Administrator nur für die Anmeldetests |
+| Benutzer | Administrator «Erika Tester», «Nur lesen» «Lea Leser», ein Administrator nur für die Anmeldetests, «Zoe Zweifach» als Administrator in beiden Mandanten (A5) |
 | Kunde | «Meier Haustechnik AG ‹runId›», Industriestrasse 7, 5600 Lenzburg |
 | Produkt | «Wärmepumpe WP-450 ‹runId›», Ware, Stück, Normalsatz, Grundpreis 1'250.00 CHF |
 
@@ -44,6 +44,7 @@ Sperre nach fünf Versuchen.
 | A2 | Ein falsches Passwort wird abgewiesen, ohne zu verraten, was falsch war | Richtiger Name, falsches Passwort | Meldung «Benutzername oder Passwort stimmt nicht.», bleibt auf `/anmelden`, Passwortfeld leer, Name bleibt |
 | A3 | Ohne Sitzung führt eine geschützte Adresse auf die Anmeldung | `/kunden` ohne Sitzung öffnen | Weiterleitung auf `/anmelden` |
 | A4 | Abmelden beendet die Sitzung auch auf dem Server | Anmelden, «Abmelden» | Zurück auf `/anmelden`; `GET /api/auth/me` antwortet `401`; `/kunden` führt wieder zur Anmeldung |
+| A5 | Der hinterlegte Standardmandant bestimmt, wo die nächste Anmeldung startet | Als «Zoe Zweifach» anmelden, im Mandantenmenü den Stern am zweiten Mandanten setzen, abmelden, anmelden | Der Stern ist gesetzt und die laufende Sitzung bleibt im ersten Mandanten; nach der zweiten Anmeldung steht «Mandant · ‹zweiter Name›» |
 
 ## B. Kunden
 

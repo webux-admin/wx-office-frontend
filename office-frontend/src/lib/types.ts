@@ -180,7 +180,7 @@ export type TenantAccess = {
   id: number
   code: string
   name: string
-  /** Preselected after login. */
+  /** Stored by the user as the tenant to start in after login. */
   isDefault: boolean
   /**
    * The modules this tenant runs, as the names of the backend `LicensedModule` values.

@@ -1,7 +1,9 @@
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { NavLink, Outlet, Link, useLocation } from 'react-router'
+import { useMutation } from '@tanstack/react-query'
 import {
+  AlertTriangle,
   Building2,
   Check,
   ChevronDown,
@@ -11,11 +13,13 @@ import {
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
+  Star,
   Sun,
 } from 'lucide-react'
 import { Badge } from '../components/Badge'
 import { BrandMark } from '../components/BrandMark'
 import { useAuth } from '../auth/useAuth'
+import { api } from '../lib/api'
 import { initialsOf } from '../lib/format'
 import { runsModule } from '../lib/modules'
 import { TimerButton } from '../timetracking/TimerButton'
@@ -501,7 +505,11 @@ function NavItem({ entry, collapsed }: { entry: NavEntry; collapsed: boolean }) 
 }
 
 /**
- * Switches the tenant this session works in.
+ * Switches the tenant this session works in, and stores the one the next login starts in.
+ *
+ * <p>The star is the default of this user, kept by the server on the account (backend ADR-0205).
+ * Choosing a tenant and starring it are two things: a look into another tenant must not move
+ * where tomorrow begins.
  *
  * <p>A superuser sees every tenant, everyone else only the ones granted to them — and the
  * session already says which those are. It used to ask `/api/tenants`, which is reserved for
@@ -509,10 +517,18 @@ function NavItem({ entry, collapsed }: { entry: NavEntry; collapsed: boolean }) 
  * empty. See ADR-0023.
  */
 function TenantSwitcher({ collapsed }: { collapsed: boolean }) {
-  const { user, switchTenant } = useAuth()
+  const { user, switchTenant, refresh } = useAuth()
   const [open, setOpen] = useState(false)
   const [foldedWhenOpened, setFoldedWhenOpened] = useState(collapsed)
   const container = useRef<HTMLDivElement>(null)
+
+  // The star is read off the session, so the session is read again once the server has it. The
+  // menu stays open: the change shows where it was made.
+  const storeDefault = useMutation({
+    mutationFn: (tenantId: number | null) =>
+      api.put<void>('/api/auth/me/default-tenant', { tenantId }),
+    onSuccess: () => refresh(),
+  })
 
   // Folding the sidebar while the menu hangs open would leave it floating over the rail.
   // Adjusted during render rather than in an effect, so the menu never paints in the
@@ -540,12 +556,17 @@ function TenantSwitcher({ collapsed }: { collapsed: boolean }) {
 
   const selectable = user?.tenants ?? []
   const active = selectable.find((tenant) => tenant.id === user?.activeTenantId)
+  // With a single tenant everybody but a superuser starts there anyway.
+  const offersDefault = user?.superuser === true || selectable.length > 1
 
   return (
     <div ref={container} className={`relative min-w-0 ${collapsed ? '' : 'flex-1'}`}>
       <button
         type="button"
-        onClick={() => setOpen((shown) => !shown)}
+        onClick={() => {
+          storeDefault.reset()
+          setOpen((shown) => !shown)
+        }}
         aria-expanded={open}
         aria-label={collapsed ? `Mandant wechseln, aktuell ${active?.name ?? 'keiner'}` : undefined}
         title={collapsed ? (active?.name ?? 'Kein Mandant gewählt') : undefined}
@@ -580,21 +601,54 @@ function TenantSwitcher({ collapsed }: { collapsed: boolean }) {
             }`}
           >
             {selectable.map((tenant) => (
-              <li key={tenant.id}>
+              <li key={tenant.id} className="flex items-center">
                 <button
                   type="button"
                   onClick={() => {
                     setOpen(false)
                     void switchTenant(tenant.id)
                   }}
-                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[12px] text-text-inverse-muted transition-colors hover:bg-ink hover:text-text-inverse"
+                  className="flex min-w-0 flex-1 items-center gap-2 px-3 py-1.5 text-left text-[12px] text-text-inverse-muted transition-colors hover:bg-ink hover:text-text-inverse"
                 >
                   <Building2 size={13} aria-hidden className="shrink-0" />
                   <span className="flex-1 truncate">{tenant.name}</span>
                   {tenant.id === user?.activeTenantId && <Check size={13} aria-hidden />}
                 </button>
+                {offersDefault && (
+                  <button
+                    type="button"
+                    onClick={() => storeDefault.mutate(tenant.isDefault ? null : tenant.id)}
+                    disabled={storeDefault.isPending}
+                    aria-pressed={tenant.isDefault}
+                    aria-label={`${tenant.name} als Standardmandant`}
+                    title={
+                      tenant.isDefault
+                        ? 'Standardmandant entfernen'
+                        : 'Als Standardmandant festlegen: die nächste Anmeldung startet hier'
+                    }
+                    className={`mr-1 grid h-7 w-7 shrink-0 place-items-center rounded-[var(--radius-sm)] transition-colors hover:bg-ink hover:text-text-inverse ${
+                      tenant.isDefault ? 'text-text-inverse' : 'text-text-inverse-muted'
+                    }`}
+                  >
+                    <Star
+                      size={13}
+                      aria-hidden
+                      fill={tenant.isDefault ? 'currentColor' : 'none'}
+                    />
+                  </button>
+                )}
               </li>
             ))}
+            {storeDefault.error !== null && (
+              // The tones for errors are made for the light page and too dark on this menu.
+              <li
+                role="alert"
+                className="flex items-start gap-2 border-t border-ink-border px-3 py-1.5 text-[12px] text-text-inverse"
+              >
+                <AlertTriangle size={13} aria-hidden className="mt-0.5 shrink-0" />
+                <span>Der Standardmandant wurde nicht gespeichert. {storeDefault.error.message}</span>
+              </li>
+            )}
           </motion.ul>
         )}
       </AnimatePresence>

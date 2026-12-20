@@ -13,7 +13,9 @@ Die Designtokens daraus stehen als CSS-Variablen in `src/index.css` und heissen 
 wie in Figma.
 
 Stand der Module (in dieser Reihenfolge gebaut):
-- **auth** — Anmeldung, Sitzung, Mandantenwechsel, geschützte Routen. ✅ umgesetzt
+- **auth** — Anmeldung, Sitzung, Mandantenwechsel, geschützte Routen. Der Stern im Mandantenmenü
+  der Seitenleiste hinterlegt den **Standardmandanten**, in dem die nächste Anmeldung startet; der
+  Mandantenwechsel ändert ihn nicht (Backend ADR-0205). ✅ umgesetzt
 - **shell** — Seitenleiste, Kopfzeile, Navigation. ✅ umgesetzt
 - **dashboard** — die Übersicht, von jedem Benutzer selbst angeordnet: Widgets auf einem Raster von
   zwölf Spalten, heute neun Kacheln, drei Listen und fünf Statistiken. Ohne eigene Anordnung gilt

@@ -60,6 +60,13 @@ setup('Mandant, Benutzer und Stammdaten anlegen', async () => {
       username: `e2e-login-${runId}`.toLowerCase(),
       displayName: 'Anna Anmeldung',
     }),
+    twoTenants: await createUser(
+      superuser,
+      tenant.id,
+      roleId('Administrator'),
+      { username: `e2e-zwei-${runId}`.toLowerCase(), displayName: 'Zoe Zweifach' },
+      { tenantId: small.id, roleId: roleIdOfSmall('Administrator') },
+    ),
     untaxed: await createUser(superuser, small.id, roleIdOfSmall('Administrator'), {
       username: `e2e-klein-${runId}`.toLowerCase(),
       displayName: 'Karin Klein',
@@ -142,6 +149,7 @@ async function createUser(
   tenantId: number,
   roleId: number,
   user: Omit<SeededUser, 'password'>,
+  alsoIn?: { tenantId: number; roleId: number },
 ): Promise<SeededUser> {
   const created = await api.post<Created>('/api/users', {
     username: user.username,
@@ -152,6 +160,10 @@ async function createUser(
   })
   await api.post(`/api/users/${created.id}/tenants/${tenantId}?isDefault=true`)
   await api.put(`/api/users/${created.id}/tenants/${tenantId}/roles`, [roleId])
+  if (alsoIn) {
+    await api.post(`/api/users/${created.id}/tenants/${alsoIn.tenantId}`)
+    await api.put(`/api/users/${created.id}/tenants/${alsoIn.tenantId}/roles`, [alsoIn.roleId])
+  }
   return { ...user, password: PASSWORD }
 }
 

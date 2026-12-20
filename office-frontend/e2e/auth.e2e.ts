@@ -60,3 +60,26 @@ test('A4 Abmelden beendet die Sitzung auch auf dem Server', async ({ page }) => 
   await page.goto('/kunden')
   await expect(page).toHaveURL('/anmelden')
 })
+
+test('A5 Der hinterlegte Standardmandant bestimmt, wo die nächste Anmeldung startet', async ({ page }) => {
+  const { users, tenant, untaxed } = world()
+  const sidebar = page.getByRole('complementary')
+  const star = page.getByRole('button', { name: `${untaxed.tenant.name} als Standardmandant`, exact: true })
+  await signIn(page, users.twoTenants)
+  await expect(sidebar).toContainText(`Mandant · ${tenant.name}`)
+
+  await page.getByRole('button', { name: `Mandant · ${tenant.name}` }).click()
+  await expect(star).toHaveAttribute('aria-pressed', 'false')
+  await star.click()
+
+  await expect(star).toHaveAttribute('aria-pressed', 'true')
+  // Storing the default is not a switch: the running session stays where it is.
+  await expect(sidebar).toContainText(`Mandant · ${tenant.name}`)
+
+  await page.getByRole('button', { name: 'Abmelden' }).click()
+  await expect(page).toHaveURL('/anmelden')
+  await signIn(page, users.twoTenants)
+
+  await expect(page).toHaveURL('/')
+  await expect(sidebar).toContainText(`Mandant · ${untaxed.tenant.name}`)
+})

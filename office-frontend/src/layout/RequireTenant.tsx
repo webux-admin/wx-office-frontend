@@ -63,7 +63,7 @@ export function RequirePermission({
   return <>{children}</>
 }
 
-/** A superuser starts without a tenant, because it belongs to none. */
+/** A superuser without a stored default starts without a tenant, because it belongs to none. */
 export function NoTenantNotice() {
   return (
     <div className="px-8 pb-12">
@@ -71,7 +71,8 @@ export function NoTenantNotice() {
         <h2 className="text-[15px] font-semibold">Kein Mandant gewählt</h2>
         <p className="mx-auto mt-2 max-w-[46ch] text-[13px] text-text-secondary">
           Superuser gehören zu keinem Mandanten. Wähle oben links einen aus, um seine Kunden,
-          Lieferanten, Produkte und Belege zu sehen.
+          Lieferanten, Produkte und Belege zu sehen. Mit dem Stern daneben wird er zum
+          Standardmandanten, und die nächste Anmeldung startet dort.
         </p>
       </div>
     </div>
