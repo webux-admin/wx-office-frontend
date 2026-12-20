@@ -292,9 +292,13 @@ function DocumentMask({
 
   // Loaded with the document, not with the register: the header warns about documents
   // written from this one, and a warning that only appears after a click is no warning.
+  // Asked again each time the mask opens: a document is taken over on the mask of another kind,
+  // and a chain called fresh for a while would hide the one written a moment ago.
+  const chainKey = ['document-chain', tenantId, kind.resource, document.id]
   const chain = useQuery({
-    queryKey: ['document-chain', tenantId, kind.resource, document.id],
+    queryKey: chainKey,
     queryFn: () => api.get<DocumentChainEntry[]>(`${base}/related`),
+    staleTime: 0,
   })
   const successors = successorNotice(chain.data)
   // A collecting invoice carries the positions of several Lieferscheine and names none of them
@@ -353,6 +357,8 @@ function DocumentMask({
     void queryClient.invalidateQueries({ queryKey: salesDocumentKey(kind, tenantId) })
     void queryClient.invalidateQueries({ queryKey: salesDocumentListKey(kind, tenantId) })
     void queryClient.invalidateQueries({ queryKey: salesDocumentTrailKey(kind, tenantId) })
+    // The chain names this document too: issued it has a number, cancelled a counter document.
+    void queryClient.invalidateQueries({ queryKey: chainKey })
     // The monthly invoices read every kind: a deleted or issued collecting draft sets its periods,
     // Lieferscheine and time free, and a changed Lieferschein changes what is open (#151).
     void queryClient.invalidateQueries({ queryKey: monthlyInvoicesKey(tenantId) })

@@ -315,8 +315,11 @@ async function settle() {
   }
 }
 
-async function render(path: string, state?: unknown): Promise<void> {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+async function render(
+  path: string,
+  state?: unknown,
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+): Promise<void> {
   await act(async () => {
     root.render(
       <MemoryRouter
@@ -612,6 +615,50 @@ describe('SalesDocumentPage', () => {
     await press('Zusammenhänge')
 
     expect(text()).toContain('Nachfolgebeleg')
+    expect(text()).toContain('AU-2026-0007')
+  })
+
+  /** The register stands open while the document is issued, and must not go on calling it a draft. */
+  it('salesDocumentPageRereadsTheChainAfterIssuingTest', async () => {
+    const offer: DocumentChainEntry = { ...SELF_ENTRY, id: 41, relation: 'PREDECESSOR', distance: 1 }
+    const order: DocumentChainEntry = { ...SELF_ENTRY, documentTypeName: 'Auftrag', category: 'ORDER' }
+    orderState = { ...issued('ORDER'), status: 'DRAFT', documentNumber: undefined }
+    chainState = [offer, { ...order, status: 'DRAFT', documentNumber: undefined }]
+    await render('/auftraege/42')
+    await press('Zusammenhänge')
+    expect(text()).toContain('Entwurf 42 · Auftrag')
+
+    chainState = [offer, { ...order, documentNumber: 'AU-2026-0007' }]
+    await press('Ausstellen')
+
+    expect(text()).toContain('AU-2026-0007 · Auftrag')
+    expect(text()).not.toContain('Entwurf 42 · Auftrag')
+  })
+
+  /** A successor is written on another mask, so coming back within the stale time asks again. */
+  it('salesDocumentPageRereadsTheChainWhenOpenedAgainTest', async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: 30_000 } },
+    })
+    await render('/offerten/42', undefined, client)
+    expect(text()).not.toContain('AU-2026-0007')
+
+    act(() => root.unmount())
+    root = createRoot(container)
+    chainState = [
+      SELF_ENTRY,
+      {
+        ...SELF_ENTRY,
+        id: 43,
+        documentTypeName: 'Auftrag',
+        category: 'ORDER',
+        documentNumber: 'AU-2026-0007',
+        relation: 'SUCCESSOR',
+        distance: 1,
+      },
+    ]
+    await render('/offerten/42', undefined, client)
+
     expect(text()).toContain('AU-2026-0007')
   })
 
