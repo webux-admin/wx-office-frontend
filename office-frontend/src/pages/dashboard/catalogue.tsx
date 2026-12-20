@@ -71,17 +71,16 @@ export type Widget = {
   key: string
   /** What it is called on screen. */
   name: string
-  /** What it shows, for the dialog that adds it. */
+  /** What it shows, for the dialog that adds it. Empty where the name says it all. */
   description: string
   icon: LucideIcon
   /**
-   * Tiles come first in the standard, lists below them. A statistic is not part of the standard:
-   * whoever wants one adds it.
+   * Tiles come first in the standard, lists below them. A statistic and a shortcut — a tile that
+   * only leads to a screen — are not part of the standard: whoever wants one adds it.
    */
-  kind: StandardWidget['kind'] | 'statistic'
-  permission: string
-  /** Set where it belongs to a module the tenant may have switched off. */
-  module?: LicensedModuleCode
+  kind: StandardWidget['kind'] | 'statistic' | 'shortcut'
+  /** For a tile: the screen it leads to. */
+  href?: string
   /** The size it starts in. */
   size: Size
   limits: SizeLimits
@@ -90,9 +89,15 @@ export type Widget = {
   draw: (place: WidgetPlace) => ReactNode
 }
 
+/** A widget of the catalogue, which says itself who may see it. */
+export type CatalogueWidget = Widget & {
+  permission: string
+  /** Set where it belongs to a module the tenant may have switched off. */
+  module?: LicensedModuleCode
+}
+
 /** Three columns by two rows: four tiles stand side by side, as they always have. */
-const TILE: Pick<Widget, 'kind' | 'size' | 'limits'> = {
-  kind: 'tile',
+export const TILE: Pick<Widget, 'size' | 'limits'> = {
   size: { width: 3, height: 2 },
   limits: { min: { width: 2, height: 1 }, max: { width: 6, height: 4 } },
 }
@@ -116,13 +121,15 @@ const WITH_CHART: SizeLimits = { min: { width: 4, height: 2 }, max: { width: 12,
 /** A tile with one number on it. */
 function tile(
   content: CountTileContent,
-  rest: Pick<Widget, 'key' | 'description' | 'permission' | 'module'>,
-): Widget {
+  rest: Pick<CatalogueWidget, 'key' | 'description' | 'permission' | 'module'>,
+): CatalogueWidget {
   return {
     ...TILE,
     ...rest,
+    kind: 'tile',
     name: content.label,
     icon: content.icon,
+    href: content.href,
     draw: (place) => <CountTile content={content} {...place} />,
   }
 }
@@ -132,7 +139,7 @@ function draftsTile(
   key: string,
   kind: SalesDocumentKind,
   look: { icon: LucideIcon; tone: string },
-): Widget {
+): CatalogueWidget {
   return tile(
     {
       ...look,
@@ -146,13 +153,14 @@ function draftsTile(
 }
 
 /**
- * Every widget of the overview, in the order of the standard: the sale, the master data, then the
- * lists. The statistics come last and are not part of it.
+ * Every widget that shows something, in the order of the standard: the sale, the master data, then
+ * the lists. The statistics come last and are not part of it.
  *
- * <p>The one place a widget is named. A module without a controller has none: a number nobody
- * computed is worse than no tile at all.
+ * <p>The one place such a widget is named. A module without a controller has none: a number nobody
+ * computed is worse than no tile at all. Every other screen of the menu is offered as a shortcut,
+ * which `shortcuts.tsx` works out of the menu.
  */
-export const WIDGETS: readonly Widget[] = [
+export const WIDGETS: readonly CatalogueWidget[] = [
   draftsTile('offers', OFFER_KIND, { icon: FileText, tone: 'bg-module-offerten' }),
   // The Auftrag has no colour named after it and takes the one nothing else claims, rather than
   // a second copy of a neighbour's.
@@ -231,7 +239,8 @@ export const WIDGETS: readonly Widget[] = [
     },
     {
       key: 'inventory',
-      description: 'Anzahl Produkte in Unterdeckung',
+      // The tile is called after the module and the screen «Bestand»: found by either name.
+      description: 'Bestand, mit der Anzahl Produkte in Unterdeckung',
       permission: INVENTORY_RIGHTS.read,
       module: 'INVENTORY',
     },

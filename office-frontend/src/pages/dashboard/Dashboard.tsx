@@ -12,7 +12,7 @@ import { formatLongDate } from '../../lib/format'
 import { useRunsModule } from '../../lib/modules'
 import { AddWidgetDialog } from './AddWidgetDialog'
 import { AdjustingActions } from './AdjustingActions'
-import { WIDGETS } from './catalogue'
+import { allowedWidgets } from './allowedWidgets'
 import { useAdjusting } from './useAdjusting'
 import { useFocusTarget } from './useFocusTarget'
 import { useStandard } from './useStandard'
@@ -27,19 +27,14 @@ import { WidgetGrid } from './WidgetGrid'
  * ADR-0201).
  */
 export function Dashboard({ tenantId }: { tenantId: number }) {
-  const { can } = useAuth()
+  const { can, user } = useAuth()
   const runs = useRunsModule()
   const helpId = useId()
   const [choosing, setChoosing] = useState(false)
   // Over as soon as something can be moved: a moved element would start its animation again.
   const [entering, setEntering] = useState(true)
 
-  // Two sources, as in the sidebar: the permission says who may, the switch says whether the
-  // tenant runs the module at all (backend ADR-0060).
-  const allowed = WIDGETS.filter(
-    (widget) =>
-      can(widget.permission) && (widget.module === undefined || runs(widget.module)),
-  )
+  const allowed = allowedWidgets(can, runs, user?.superuser === true)
   const widgets = new Map(allowed.map((widget) => [widget.key, widget]))
 
   const stored = useQuery({
@@ -147,8 +142,17 @@ export function Dashboard({ tenantId }: { tenantId: number }) {
         ) : placements.length === 0 && draft === null ? (
           <EmptyState
             title="Ihre Übersicht ist leer"
-            description="Mit «Anpassen» fügen Sie Widgets hinzu oder holen den Standard zurück."
-          />
+            description={
+              standard.complete.length === 0
+                ? 'Mit «Anpassen» wählen Sie, welche Module hier stehen.'
+                : 'Mit «Anpassen» fügen Sie Widgets hinzu oder holen den Standard zurück.'
+            }
+          >
+            {/* The button is not there below 1024 px, where nothing can be arranged. */}
+            <p className="max-w-[52ch] text-body text-text-secondary lg:hidden">
+              Dafür ist dieses Fenster zu schmal; auf einem breiteren steht der Knopf oben rechts.
+            </p>
+          </EmptyState>
         ) : (
           <WidgetGrid
             tenantId={tenantId}
@@ -176,6 +180,7 @@ export function Dashboard({ tenantId }: { tenantId: number }) {
         <AddWidgetDialog
           open={choosing}
           widgets={allowed.filter((widget) => widgetOf(draft, widget.key) === undefined)}
+          full={adjusting.full}
           onAdd={(widget) => {
             setChoosing(false)
             adjusting.add(widget)

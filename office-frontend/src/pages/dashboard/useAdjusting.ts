@@ -13,7 +13,7 @@ import {
   type Draft,
   type Step,
 } from '../../dashboard/draft'
-import type { Placement } from '../../dashboard/grid'
+import { MAX_WIDGETS, type Placement } from '../../dashboard/grid'
 import { dashboardKey, resetDashboard, saveDashboard } from '../../dashboard/storage'
 import type { DashboardAnswer, DashboardLayout } from '../../lib/types'
 import type { Widget } from './catalogue'
@@ -40,6 +40,8 @@ export type AdjustingState = {
   draft: Draft | null
   /** Whether leaving would throw something away. */
   changed: boolean
+  /** Whether it holds as many widgets as it can, those nobody sees included. */
+  full: boolean
   saving: boolean
   /** What the last attempt to store it threw. */
   error: unknown
@@ -108,6 +110,7 @@ export function useAdjusting({
   })
 
   const changed = draft !== null && isChanged(draft, own !== undefined)
+  const full = draft !== null && draft.placements.length + hidden.length >= MAX_WIDGETS
 
   const start = () => {
     const begun = startDraft(own === undefined ? standard : shown)
@@ -147,7 +150,7 @@ export function useAdjusting({
   }
 
   const add = (widget: Widget) => {
-    if (draft === null) return
+    if (draft === null || full) return
     const next = addWidget(draft, widget.key, widget.size)
     const placed = widgetOf(next, widget.key)
     setDraft(next)
@@ -177,6 +180,7 @@ export function useAdjusting({
   return {
     draft,
     changed,
+    full,
     saving: save.isPending,
     error: save.error,
     announcement,

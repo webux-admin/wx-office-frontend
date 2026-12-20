@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { splitByVisibility, standardArrangement, withHidden, type StandardWidget } from './arrangement'
 import { at, drawn } from './fixtures'
-import { LAST_ROW } from './grid'
+import { LAST_ROW, MAX_WIDGETS } from './grid'
 
 function tile(key: string): StandardWidget {
   return { key, kind: 'tile', size: { width: 3, height: 2 } }
@@ -88,6 +88,16 @@ describe('withHidden', () => {
     const last = at('a', 0, LAST_ROW)
 
     expect(drawn(withHidden([last], [at('lager', 0, LAST_ROW)]))).toEqual([`a 0/${LAST_ROW} 3x2`])
+  })
+
+  /** The server refuses more, and then nothing at all would be stored. */
+  it('withHiddenOnAFullOverviewTest', () => {
+    const full = Array.from({ length: MAX_WIDGETS - 1 }, (_, index) => at(`w${index}`, 0, index, 1, 1))
+
+    const all = withHidden(full, [at('lager', 3, 0), at('x', 6, 0)])
+
+    expect(all).toHaveLength(MAX_WIDGETS)
+    expect(all.map(({ key }) => key)).toContain('lager')
   })
 
   it('withHiddenWithoutHiddenWidgetsTest', () => {

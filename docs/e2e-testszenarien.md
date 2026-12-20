@@ -235,6 +235,20 @@ als «Referenz des Kunden» auf dem Auftrag.
 Schritt 5 schützt vor einem veralteten Register: es nannte die eben ausgestellte Rechnung weiter
 «Entwurf ‹n›».
 
+## G. Übersicht
+
+### G1 Ein Modul liegt als Kachel auf der Übersicht und verschwindet mit seinem Schalter
+
+Als Administrator des zweiten Mandanten, in dem das Projektmodul abgeschaltet beginnt.
+
+1. «Anpassen», «Widget hinzufügen», nach «Projekte» suchen: «Nichts gefunden zu «Projekte».»
+2. *Systemeinstellungen → Module*: «Projekte verwenden» einschalten, speichern.
+3. Wieder «Widget hinzufügen»: «Projekte» steht unter «Verkauf». Ein Klick legt die Kachel hin,
+   «Fertig» speichert. Die Kachel führt auf `/projekte`.
+4. Modul abschalten: die Kachel ist weg, ohne graue Stelle und ohne Hinweis, die übrigen Kacheln
+   stehen, wo sie standen.
+5. Modul einschalten: die Kachel ist zurück.
+
 ## Noch nicht abgedeckt
 
 Bewusst offen, als Kandidaten für die nächsten Szenarien:

@@ -18,8 +18,13 @@ Stand der Module (in dieser Reihenfolge gebaut):
   Mandantenwechsel ändert ihn nicht (Backend ADR-0205). ✅ umgesetzt
 - **shell** — Seitenleiste, Kopfzeile, Navigation. ✅ umgesetzt
 - **dashboard** — die Übersicht, von jedem Benutzer selbst angeordnet: Widgets auf einem Raster von
-  zwölf Spalten, heute neun Kacheln, drei Listen und fünf Statistiken. Ohne eigene Anordnung gilt
-  der **Standard**, lückenlos gerechnet aus dem, was Recht und Modulschalter erlauben.
+  zwölf Spalten, heute neun Kacheln mit Zahl, drei Listen, fünf Statistiken und **für jeden übrigen
+  Bildschirm des Menüs eine Kachel, die dorthin führt** (`shortcut`). Diese kommen aus
+  `visibleNavGroups` wie die Seitenleiste — eine Regel für Recht, Modulschalter und Superuser —,
+  nur der Schlüssel steht in `SHORTCUT_KEYS`: **ein neuer Menüeintrag braucht dort eine Zeile**.
+  Fehlt Recht oder Modul, ist ein Widget **versteckt, nie ausgegraut**, und kommt an seinen Platz
+  zurück, solange dort nichts Neues liegt (ADR-0119). Ohne eigene Anordnung gilt der **Standard**, lückenlos gerechnet aus dem, was
+  Recht und Modulschalter erlauben, ohne Statistiken und ohne diese Kacheln.
   **«Anpassen»** ist ein eigener Zustand: nur dort sind die Links stumm und Widgets beweglich —
   ziehen, am Rand und an der Ecke für die Grösse, oder Pfeiltasten, Umschalt+Pfeil für die Grösse,
   dasselbe im Menü am Widget —, jede Änderung wird angesagt, und erst «Fertig» speichert. Verdrängt
@@ -28,7 +33,8 @@ Stand der Module (in dieser Reihenfolge gebaut):
   nur das Ziehen, und das Raster fängt den Zeiger ein, nicht das Widget. Das bewegte Widget schwebt
   mit `position: fixed`, darum trägt kein Element über dem Raster `transform`, `filter` oder
   `contain` (ADR-0114). Das Modell ohne React liegt in `src/dashboard/`, der **eine Katalog** in
-  `pages/dashboard/catalogue.tsx` (Schlüssel, Recht, Modul, Grössen, Zeichnung); ein **Schlüssel
+  `pages/dashboard/catalogue.tsx` (Schlüssel, Recht, Modul, Grössen, Zeichnung), und «Widget
+  hinzufügen» ordnet alles nach dem Menü und sucht darin (`widgetSections`); ein **Schlüssel
   wird nie umbenannt**, und nur ein gezeichnetes Widget fragt den Server. Unter 1024 px dieselben
   Widgets in Lesereihenfolge, ohne «Anpassen» (ADR-0113, Backend ADR-0201). Die **Statistiken**
   liegen im Katalog, nie im Standard, und zeigen je Grösse mehr: klein die Zahl, gross das Diagramm

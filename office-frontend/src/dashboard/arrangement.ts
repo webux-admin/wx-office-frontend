@@ -1,6 +1,7 @@
 import {
   GRID_COLUMNS,
   LAST_ROW,
+  MAX_WIDGETS,
   givingWay,
   readingOrder,
   rowCount,
@@ -80,7 +81,8 @@ export function splitByVisibility(
  * Puts the widgets nobody sees back into an arrangement before it is stored.
  *
  * <p>The user arranged without them, so it is they who give way: one that finds its place taken
- * goes down. What is on screen never moves. One for which no row is left is dropped.
+ * goes down. What is on screen never moves. One for which no row is left is dropped, and so is
+ * one above the most an overview holds.
  *
  * @param arranged what the user sees
  * @param hidden the widgets kept aside
@@ -92,6 +94,7 @@ export function withHidden(
 ): Placement[] {
   const all = [...arranged]
   for (const widget of hidden) {
+    if (all.length >= MAX_WIDGETS) break
     const moved = givingWay(all, widget)
     if (moved.row <= LAST_ROW) all.push(moved)
   }

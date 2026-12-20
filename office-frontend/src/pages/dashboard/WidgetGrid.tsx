@@ -123,7 +123,7 @@ export function WidgetGrid({
             tenantId={tenantId}
             widget={widget}
             placement={placement}
-            enterIndex={entering && widget.kind === 'tile' ? index : undefined}
+            enterIndex={entering && isTile(widget) ? index : undefined}
             adjusting={adjusting}
             dragging={
               drag === null
@@ -139,6 +139,11 @@ export function WidgetGrid({
       })}
     </div>
   )
+}
+
+/** Whether a widget is a square with a name, two of which stand abreast on a small screen. */
+function isTile({ kind }: Widget): boolean {
+  return kind === 'tile' || kind === 'shortcut'
 }
 
 /** The cells a dragged widget snaps to when it is let go. */
@@ -234,7 +239,7 @@ function WidgetFrame({
     ...(floating ? floatingAt(dragging.taken) : {}),
   }
   const className = `${enterIndex === undefined ? '' : 'dashboard-enter'} relative min-w-0 rounded-[var(--radius-lg)] lg:col-(--widget-columns) lg:row-(--widget-rows) ${
-    widget.kind === 'tile' ? '' : 'max-lg:col-span-2'
+    isTile(widget) ? '' : 'max-lg:col-span-2'
   } ${
     widget.kind === 'list' ? listInset(placement, adjusting !== undefined) : ''
   }`

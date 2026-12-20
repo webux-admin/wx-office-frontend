@@ -6,7 +6,7 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthState } from '../../auth/authContext'
 import { at } from '../../dashboard/fixtures'
-import type { Placement } from '../../dashboard/grid'
+import { MAX_WIDGETS, type Placement } from '../../dashboard/grid'
 import type { DashboardLayout } from '../../lib/types'
 import { DashboardPage } from '../DashboardPage'
 
@@ -245,6 +245,24 @@ async function press(key: string, shiftKey = false): Promise<void> {
   })
 }
 
+/** Types into the search of the dialog. */
+async function search(term: string): Promise<void> {
+  const field = document.querySelector<HTMLInputElement>('[role="dialog"] input')
+  if (field === null) throw new Error('Kein Suchfeld')
+  await act(async () => {
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+    setValue?.call(field, term)
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+
+/** What the dialog offers. */
+function offeredNames(): string[] {
+  return [...document.querySelectorAll('[role="dialog"] li')].map(
+    (entry) => entry.textContent ?? '',
+  )
+}
+
 function announced(): string {
   return document.querySelector('[aria-live="polite"].sr-only')?.textContent ?? ''
 }
@@ -427,6 +445,35 @@ describe('Dashboard with an arrangement', () => {
 
     expect(keys()).toEqual(['invoicedRevenue', 'revenueByCustomer', 'openItems', 'offerStatistics'])
     expect(requested('/time-entries')).toBe(false)
+  })
+
+  /**
+   * A module whose right or switch is gone is hidden, neither greyed out nor a link to a refusal,
+   * and it is back where it was with the right (frontend ADR-0119).
+   */
+  it('dashboardHidesAModuleWithoutItsRightOrSwitchTest', async () => {
+    stored = {
+      widgets: [at('projects', 0, 0), at('journal', 3, 0), at('invoices', 6, 0)],
+      lockVersion: 0,
+    }
+
+    await render(session(['INVOICE_READ', 'PROJECT_READ'], ['ACCOUNTING']))
+    expect(keys()).toEqual(['invoices'])
+    expect(text()).not.toContain('Projekte')
+    expect(cells('invoices')).toBe('7 / span 3 | 1 / span 2')
+
+    await render(session(['INVOICE_READ', 'PROJECT_READ', 'ACCOUNTING_READ'], ['PROJECT', 'ACCOUNTING']))
+    expect(keys()).toEqual(['projects', 'journal', 'invoices'])
+  })
+
+  /** Rights to screens only, none of which is part of the standard. */
+  it('dashboardWithoutAStandardTest', async () => {
+    await render(session(['ACCOUNTING_READ'], ['ACCOUNTING']))
+
+    expect(keys()).toEqual([])
+    expect(text()).toContain('Mit «Anpassen» wählen Sie, welche Module hier stehen.')
+    // Below 1024 px there is no such button, and the page says why.
+    expect(text()).toContain('Dafür ist dieses Fenster zu schmal')
   })
 
   it('dashboardWithoutWidgetsTest', async () => {
@@ -612,13 +659,17 @@ describe('adjusting the dashboard', () => {
       (entry) => entry.textContent,
     )
     expect(offered).toEqual([
-      'AufträgeAnzahl Entwürfe',
-      'NachfassenIhre fälligen Erinnerungen zu Offerten',
-      'Letzte AufträgeDie neusten Aufträge mit Betrag und Status',
       'Fakturierter UmsatzLaufendes Jahr und zwölf Monate, neben dem Vorjahr',
       'Umsatz nach KundeDie grössten Kunden der letzten zwölf Monate',
       'Offene PostenWas Kunden schulden, davon überfällig, und nach Alter',
       'Offene OffertenOffene Summe, angenommen und abgelehnt, Erfolgsquote',
+      'NachfassenIhre fälligen Erinnerungen zu Offerten',
+      'Letzte AufträgeDie neusten Aufträge mit Betrag und Status',
+      'AufträgeAnzahl Entwürfe',
+      'ZahlungseingängeZahlungen',
+      'GuthabenZahlungen',
+      'Offene Posten (Verkauf)',
+      'KleindifferenzenOffene Posten',
     ])
 
     await click('AufträgeAnzahl Entwürfe')
@@ -657,14 +708,62 @@ describe('adjusting the dashboard', () => {
     expect(requested('/time-entries/totals/by/week')).toBe(true)
   })
 
+  /** A screen without a number of its own: the tile leads there and asks the server nothing. */
+  it('addAModuleTest', async () => {
+    stored = { widgets: [], lockVersion: 0 }
+    await render(session(['PROJECT_READ'], ['PROJECT']))
+    await click('Anpassen')
+    const before = sent.length
+
+    await click('Widget hinzufügen')
+    await click('Projekte')
+
+    expect(cells('projects')).toBe('1 / span 3 | 1 / span 2')
+    expect(frame('projects').querySelector('a')?.getAttribute('href')).toBe('/projekte')
+    expect(announced()).toBe('Projekte hinzugefügt: Spalte 1, Zeile 1, 3 breit, 2 hoch.')
+    expect(sent).toHaveLength(before)
+
+    await click('Fertig')
+    expect(stored.widgets).toEqual([at('projects', 0, 0)])
+  })
+
+  it('addWithTheSearchTest', async () => {
+    stored = { widgets: [], lockVersion: 0 }
+    await render(session(['ACCOUNTING_READ', 'INVOICE_READ'], ['ACCOUNTING']))
+    await click('Anpassen')
+    await click('Widget hinzufügen')
+
+    await search('bilanz')
+    expect(offeredNames()).toEqual(['Bilanz'])
+
+    await search('raumfahrt')
+    expect(offeredNames()).toEqual([])
+    expect(text()).toContain('Nichts gefunden zu «raumfahrt».')
+  })
+
   it('addWithNothingLeftTest', async () => {
-    stored = { widgets: [at('products', 0, 0), at('priceGroups', 3, 0)], lockVersion: 0 }
-    await render(session(['PRODUCT_READ']))
+    stored = { widgets: [at('projects', 0, 0)], lockVersion: 0 }
+    await render(session(['PROJECT_READ'], ['PROJECT']))
     await click('Anpassen')
 
     await click('Widget hinzufügen')
 
-    expect(text()).toContain('Alle Widgets, die Sie sehen dürfen, liegen schon auf der Übersicht.')
+    expect(text()).toContain('Alles, was Sie sehen dürfen, liegt schon auf der Übersicht.')
+  })
+
+  /** The widgets nobody sees count as well: they are stored with the others. */
+  it('addOnAFullOverviewTest', async () => {
+    stored = {
+      widgets: Array.from({ length: MAX_WIDGETS }, (_, index) => at(`old${index}`, 0, index, 1, 1)),
+      lockVersion: 0,
+    }
+    await render(session(['PROJECT_READ'], ['PROJECT']))
+    await click('Anpassen')
+
+    await click('Widget hinzufügen')
+
+    expect(text()).toContain('Die Übersicht ist voll.')
+    expect(offeredNames()).toEqual([])
   })
 
   it('doneWithoutAChangeStoresNothingTest', async () => {

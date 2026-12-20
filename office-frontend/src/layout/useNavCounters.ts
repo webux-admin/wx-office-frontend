@@ -8,10 +8,11 @@ import {
 import type { NavCounterKey } from './navigation'
 
 /**
- * The numbers the sidebar shows beside its entries.
+ * The numbers the sidebar shows beside its entries, and the tile on the overview that leads to the
+ * same screen.
  *
- * <p><b>It lives here and not in a `lib/` module, because the sidebar is its only caller.</b>
- * Until now it sat in `lib/clearing.ts` and answered a `WorklistCount` — the count of one
+ * <p><b>It lives here and not in a `lib/` module, because the counters belong to the menu.</b>
+ * Until then it sat in `lib/clearing.ts` and answered a `WorklistCount` — the count of one
  * screen — which is why a second counter could not use it. What travels now is a map keyed by
  * the counter, so every entry reads its own number and none of them knows about the others.
  *
