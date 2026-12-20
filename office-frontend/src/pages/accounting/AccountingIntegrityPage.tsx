@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router'
 import { AlertTriangle, ShieldCheck } from 'lucide-react'
 import { Button } from '../../components/Button'
 import { CheckboxField } from '../../components/CheckboxField'
@@ -27,7 +27,7 @@ import {
   type AccessLogSortField,
 } from '../../lib/accounting'
 import { BANK_STATEMENT_PATH } from '../../lib/banking'
-import { formatCount, formatDate, formatDateTime } from '../../lib/format'
+import { formatCount, formatDate, formatDateTime, swissNumberFormat } from '../../lib/format'
 import { emptyPage, listQuery, PAGE_SIZE } from '../../lib/paging'
 import type { AccessLogRow, ChainIntegrity, SealBreak, SealChainReport } from '../../lib/types'
 
@@ -48,7 +48,7 @@ const SEAL_ADVICE =
   + '— nicht, dass Sie einen Fehler gemacht haben.'
 
 /** Seconds with one decimal, de-CH — «0.4», never «0,4». */
-const SECONDS = new Intl.NumberFormat('de-CH', {
+const SECONDS = swissNumberFormat({
   minimumFractionDigits: 1,
   maximumFractionDigits: 1,
 })

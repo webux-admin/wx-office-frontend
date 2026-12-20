@@ -1,11 +1,11 @@
 import type { ChartPeriod } from '../../components/BarChart'
-import { formatDate } from '../../lib/format'
+import { formatDate, swissNumberFormat } from '../../lib/format'
 import { monthLabel } from '../../lib/subscription'
 import type { RevenueMonth } from '../../lib/types'
 
 /** How the two widgets of the invoiced revenue word and arrange what the server worked out. */
 
-const CHANGE = new Intl.NumberFormat('de-CH', {
+const CHANGE = swissNumberFormat({
   minimumFractionDigits: 1,
   maximumFractionDigits: 1,
   signDisplay: 'exceptZero',

@@ -1,20 +1,46 @@
 /** Formatting helpers for Swiss German output. */
 
-const AMOUNT = new Intl.NumberFormat('de-CH', {
+/** The thousands separator on screen and on paper, the one `SwissFormat` of the backend prints. */
+const GROUP_SEPARATOR = '’'
+
+/**
+ * A number format for Swiss German output, with the thousands separator set here.
+ *
+ * <p>`Intl` alone leaves that character to the browser: up to version 47 the Unicode locale data
+ * separates with `’` (U+2019), from version 48 with a straight `'`. The same amount would then
+ * look different from one browser to the next, and different on the screen than on the invoice.
+ *
+ * @param options digits and the like, as `Intl.NumberFormat` takes them
+ * @returns the format; use `format` as with `Intl.NumberFormat`
+ */
+export function swissNumberFormat(
+  options?: Intl.NumberFormatOptions,
+): { format: (value: number) => string } {
+  const parts = new Intl.NumberFormat('de-CH', options)
+  return {
+    format: (value) =>
+      parts
+        .formatToParts(value)
+        .map((part) => (part.type === 'group' ? GROUP_SEPARATOR : part.value))
+        .join(''),
+  }
+}
+
+const AMOUNT = swissNumberFormat({
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 })
 
-const COUNT = new Intl.NumberFormat('de-CH')
+const COUNT = swissNumberFormat()
 
-const SHORT_AMOUNT = new Intl.NumberFormat('de-CH', {
+const SHORT_AMOUNT = swissNumberFormat({
   notation: 'compact',
   maximumFractionDigits: 1,
   // Otherwise 5000 would stand over 10'000.
   useGrouping: 'always',
 })
 
-const QUANTITY = new Intl.NumberFormat('de-CH', { maximumFractionDigits: 3 })
+const QUANTITY = swissNumberFormat({ maximumFractionDigits: 3 })
 
 // `numeric: 'auto'` so a distance of zero reads "jetzt" rather than "in 0 Sekunden".
 const RELATIVE = new Intl.RelativeTimeFormat('de-CH', { numeric: 'auto' })
@@ -243,7 +269,7 @@ const BYTE_UNITS = ['KB', 'MB', 'GB'] as const
 /** One step to the next unit. 1024, because that is the number a file manager shows. */
 const BYTE_STEP = 1024
 
-const BYTE_SIZE = new Intl.NumberFormat('de-CH', { maximumFractionDigits: 1 })
+const BYTE_SIZE = swissNumberFormat({ maximumFractionDigits: 1 })
 
 /**
  * Formats the size of a file, for example an archived PDF, as `128 KB`.

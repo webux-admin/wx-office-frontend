@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   formatAmount,
   formatByteCount,
@@ -14,11 +14,43 @@ import {
   initialsOf,
   isCompleteIsoDate,
   parseDecimal,
+  swissNumberFormat,
   toIsoDate,
 } from './format'
 
 /** Swiss thousands separator: the right single quotation mark, not an ASCII apostrophe. */
 const GROUP = '’'
+
+describe('swissNumberFormat', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('swissNumberFormatTest', () => {
+    expect(swissNumberFormat({ minimumFractionDigits: 2 }).format(1234567.5)).toBe(
+      `1${GROUP}234${GROUP}567.50`,
+    )
+  })
+
+  it('swissNumberFormatWithoutGroupTest', () => {
+    expect(swissNumberFormat().format(999)).toBe('999')
+  })
+
+  it('swissNumberFormatWithNegativeValueTest', () => {
+    expect(swissNumberFormat().format(-1842)).toBe(`-1${GROUP}842`)
+  })
+
+  // Newer locale data separates with a straight apostrophe; the screen does not follow it.
+  it('swissNumberFormatWithAnotherSeparatorInTheBrowserTest', () => {
+    vi.spyOn(Intl.NumberFormat.prototype, 'formatToParts').mockReturnValue([
+      { type: 'integer', value: '1' },
+      { type: 'group', value: "'" },
+      { type: 'integer', value: '842' },
+    ])
+
+    expect(swissNumberFormat().format(1842)).toBe(`1${GROUP}842`)
+  })
+})
 
 describe('formatAmount', () => {
   it('formatAmountTest', () => {

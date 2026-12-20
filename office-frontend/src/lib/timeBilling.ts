@@ -1,6 +1,6 @@
 import { ApiError } from './api'
 import { formatDurationShort } from './duration'
-import { formatAmount, formatDate, isCompleteIsoDate } from './format'
+import { formatAmount, formatDate, isCompleteIsoDate, swissNumberFormat } from './format'
 import type { Origin } from './origin'
 import { PICKER_SIZE, listQuery } from './paging'
 import { INVOICE_KIND, salesDocumentListKey } from './salesDocument'
@@ -467,7 +467,7 @@ export function incrementText(
   return `${head}, ${formatDurationShort(example.durationMinutes)} wird ${formatDurationShort(example.billedMinutes)}.`
 }
 
-const HOURS = new Intl.NumberFormat('de-CH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const HOURS = swissNumberFormat({ minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 /**
  * The quantity of a line, as the invoice will carry it: hours with two decimals.

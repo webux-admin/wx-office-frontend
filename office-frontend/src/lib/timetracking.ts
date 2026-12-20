@@ -2,7 +2,14 @@ import type { BadgeTone } from '../components/Badge'
 import { ApiError, api } from './api'
 import { formatDuration, formatDurationShort, readDuration, type Duration } from './duration'
 import { fieldErrorsOf, isToldByFields, type FieldErrors } from './fieldErrors'
-import { formatCount, formatDateTime, isCompleteIsoDate, parseDecimal, toIsoDate } from './format'
+import {
+  formatCount,
+  formatDateTime,
+  isCompleteIsoDate,
+  parseDecimal,
+  swissNumberFormat,
+  toIsoDate,
+} from './format'
 import { PAGE_SIZE, listQuery } from './paging'
 import { addDays, dayTitle, isWeekend, mondayOf } from './week'
 import type {
@@ -1753,7 +1760,7 @@ export function rateFieldOf(rate: number | null | undefined): string {
   return rate.toFixed(4).replace(/(\.\d{2}\d*?)0+$/, '$1')
 }
 
-const RATE = new Intl.NumberFormat('de-CH', { minimumFractionDigits: 2, maximumFractionDigits: 4 })
+const RATE = swissNumberFormat({ minimumFractionDigits: 2, maximumFractionDigits: 4 })
 
 /**
  * @param terms the terms as the backend sent them
