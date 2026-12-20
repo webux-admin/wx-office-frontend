@@ -120,6 +120,19 @@ ersten Tastendruck in einem Dialog.
 3. Zahlung über 1'000.00 erfassen und noch einmal «Zurückstellen»: das Backend weist ab, «es wurde
    bereits eine Zahlung darauf erfasst», und die Rechnung bleibt ausgestellt.
 
+### D5 Ein Zahlungseingang bezahlt zwei Rechnungen
+
+Der Weg vom Kontoauszug her; D1 erfasst die Zahlung direkt auf der Rechnung.
+
+1. Zwei Rechnungen ausstellen, 1'351.25 und 2'702.50.
+2. *Zahlungen*, «Zahlungseingang erfassen»: 4053.75 mit eigener Referenz. Jede Rechnung über ihre
+   Nummer suchen und zuweisen; vorgeschlagen wird ihr offener Betrag. «Noch nicht zugewiesen»
+   fällt auf 2'702.50 und dann auf 0.00.
+3. Die Suche nach der Referenz findet einen Eingang über 4'053.75, «zugewiesen».
+4. Beide Rechnungen fehlen unter «Offene Posten» und stehen mit «Ausgeglichene mitzeigen» als
+   «bezahlt» da. Im Register «Zahlungen» ist offen 0.00, Marke «ausgeglichen», die Zeile trägt
+   «aus Zahlungseingang».
+
 ## E. Rechte
 
 Als Benutzer mit der Rolle «Nur lesen».
