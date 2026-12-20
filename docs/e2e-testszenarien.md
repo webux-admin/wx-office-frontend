@@ -24,6 +24,7 @@ Das Setup-Projekt `seed.setup.ts` legt vor allen Szenarien über die REST-API an
 | Was | Wert |
 |---|---|
 | Mandant | «E2E Haustechnik GmbH ‹runId›», MWST-pflichtig (effektiv, vereinbarte Entgelte), QR-IBAN mit QR-Referenz |
+| Zweiter Mandant | «E2E Kleinbetrieb GmbH ‹runId›», **ohne** MWST-Pflicht, mit eigenem Kunden, Produkt und Administrator «Karin Klein» — nur dort gibt es eine Vorauszahlung ohne Rechnung (D9) |
 | Nummernkreise | OF, AU, LS, RE, GS des laufenden Jahres, vierstellig |
 | Benutzer | Administrator «Erika Tester», «Nur lesen» «Lea Leser», ein Administrator nur für die Anmeldetests |
 | Kunde | «Meier Haustechnik AG ‹runId›», Industriestrasse 7, 5600 Lenzburg |
@@ -154,6 +155,27 @@ Schritt 2 schützt vor dem falschen Vorzeichen: die Maske schickte den Einbehalt
 3. «Zurückzahlen» schlägt 100.00 vor, Grund «Auf Wunsch des Kunden». Danach ist die Zeile weg und
    steht mit «Verbrauchte mitzeigen» mit 0.00 da, ohne «Zurückzahlen».
 4. Die Rechnung ist genau ausgeglichen, nicht «überzahlt».
+
+### D8 Mit MWST geht eine Vorauszahlung über Akonto- und Schlussrechnung
+
+Geld vor der Leistung ist beim steuerpflichtigen Mandanten sofort steuerbar (MWSTG Art. 40 Abs. 1
+Bst. c), und der Satz steht nur auf einer Rechnung.
+
+1. *Guthaben*, «Vorauszahlung erfassen»: das Backend weist ab und nennt die Akontorechnung als Weg.
+2. Akontorechnung über 1 Stück (1'351.25) ausstellen und bezahlen, Marke «ausgeglichen».
+3. Entwurf über 3 Stück, «Akontorechnung verrechnen», die Akontorechnung wählen. Eine Position
+   «Akontorechnung RE-…» mit −1'250.00 zu 8.1 %; Netto 2'500.00, MwSt 202.50, Total CHF 2'702.50.
+4. Ausgestellt ist genau das offen: 2'702.50.
+
+### D9 Ohne MWST wird eine Vorauszahlung als Guthaben erfasst und verrechnet
+
+Als Administrator des zweiten Mandanten, der nicht MWST-pflichtig ist.
+
+1. Rechnung über 1 Stück, 1'250.00 ohne MWST. «Vorauszahlung erfassen» über 500.00 mit eigenem
+   Zahlernamen: sie steht unter «Eingänge» als «Vorauszahlung» mit 500.00, und die Rechnung ist
+   weiter mit 1'250.00 offen — verrechnet wird nichts von selbst.
+2. «Verrechnen», die Rechnung wählen; vorgeschlagen sind 500.00. Das Guthaben ist danach weg.
+3. Auf der Rechnung steht «Vorauszahlung verrechnet» mit 500.00, ausgeglichen 500.00, offen 750.00.
 
 ## E. Rechte
 

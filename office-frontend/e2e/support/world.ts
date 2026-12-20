@@ -9,13 +9,21 @@ export type SeededUser = {
   displayName: string
 }
 
+/** Whom a tenant sells to and what, enough to write any document. */
+export type Trade = {
+  /** A company customer with an address, ready to be invoiced. */
+  customer: { id: number; number: string; name: string; town: string }
+  /** Goods at the standard rate with a base price. */
+  product: { id: number; number: string; name: string; price: number }
+}
+
 /**
  * Everything the setup created for one run, by role in the scenarios.
  *
  * <p>Every run creates a tenant of its own. The tests therefore never depend on what else
  * the database holds, and two runs against the same backend do not see each other's data.
  */
-export type World = {
+export type World = Trade & {
   runId: string
   tenant: { id: number; code: string; name: string }
   users: {
@@ -30,11 +38,16 @@ export type World = {
      * attempts, and that lock must never reach the user every other test works as.
      */
     signIn: SeededUser
+    /** Role «Administrator» in the tenant without VAT, and in no other. */
+    untaxed: SeededUser
   }
-  /** A company customer with an address, ready to be invoiced. */
-  customer: { id: number; number: string; name: string; town: string }
-  /** Goods at the standard rate with a base price. */
-  product: { id: number; number: string; name: string; price: number }
+  /**
+   * A second tenant that is not liable to VAT, with a customer and a product of its own.
+   *
+   * <p>Only there may a prepayment be recorded without an invoice; a liable tenant has to state
+   * the rate and is sent to the Akontorechnung (MWSTG Art. 40 Abs. 1 Bst. c).
+   */
+  untaxed: Trade & { tenant: World['tenant'] }
 }
 
 const WORLD_FILE = path.join(STATE_DIR, 'world.json')

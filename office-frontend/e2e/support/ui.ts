@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { world } from './world'
+import { world, type Trade } from './world'
 
 let counter = 0
 
@@ -76,9 +76,13 @@ export function figure(page: Page, label: string): Locator {
  * Adds the seeded product to the draft on screen, through «Aus Katalog».
  *
  * @param quantity how many pieces
+ * @param product the product, by default the one of the main tenant
  */
-export async function addProduct(page: Page, quantity: number): Promise<void> {
-  const { product } = world()
+export async function addProduct(
+  page: Page,
+  quantity: number,
+  { product }: Pick<Trade, 'product'> = world(),
+): Promise<void> {
   await page.getByRole('button', { name: 'Aus Katalog' }).click()
   const dialog = page.getByRole('dialog', { name: 'Position aus dem Katalog' })
   await choose(dialog, 'Produkt', product.number, literal(product.name))
@@ -93,16 +97,22 @@ export async function addProduct(page: Page, quantity: number): Promise<void> {
  *
  * @param path route of the kind of document, for example `/rechnungen`
  * @param quantity how many pieces
+ * @param trade customer and product, by default those of the main tenant
  */
-export async function draftDocument(page: Page, path: string, quantity: number): Promise<void> {
-  const { customer } = world()
+export async function draftDocument(
+  page: Page,
+  path: string,
+  quantity: number,
+  trade: Trade = world(),
+): Promise<void> {
+  const { customer } = trade
   await page.goto(`${path}/neu`)
   await choose(page, 'Kunde', customer.number, literal(customer.name))
   // The kind arrives with the customer's defaults; a draft created before has none.
   await expect(field(page, 'Belegart')).not.toHaveValue('')
   await page.getByRole('button', { name: 'Entwurf anlegen' }).click()
   await expect(page.getByRole('heading', { level: 1, name: /^Entwurf \d+$/ })).toBeVisible()
-  await addProduct(page, quantity)
+  await addProduct(page, quantity, trade)
 }
 
 /**
@@ -123,10 +133,16 @@ export async function issueDraft(page: Page, prefix: string): Promise<string> {
  * <p>For scenarios that start from an issued invoice; the scenario «Rechnung vom Entwurf bis
  * zur Zahlung» walks the same way step by step with its checks.
  *
+ * @param quantity how many pieces
+ * @param trade customer and product, by default those of the main tenant
  * @returns the number the invoice received
  */
-export async function issueInvoice(page: Page, quantity: number): Promise<string> {
-  await draftDocument(page, '/rechnungen', quantity)
+export async function issueInvoice(
+  page: Page,
+  quantity: number,
+  trade: Trade = world(),
+): Promise<string> {
+  await draftDocument(page, '/rechnungen', quantity, trade)
   return issueDraft(page, 'RE')
 }
 

@@ -1,15 +1,18 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import {
   amount,
   choose,
+  draftDocument,
   expectNothingOpen,
   field,
   figure,
+  issueDraft,
   issueInvoice,
   literal,
+  recordPayment,
   unique,
 } from './support/ui'
-import { world } from './support/world'
+import { sessionFile, world, type Trade } from './support/world'
 
 /**
  * D. Rechnung, Zahlungen — docs/e2e-testszenarien.md. Signed in as the administrator of the run.
@@ -157,6 +160,118 @@ test('D7 Ein grosser Überschuss bleibt Guthaben und wird zurückgezahlt', async
     await expect(figure(page, 'Ausgeglichen')).toContainText(amount("1'351.25"))
   })
 })
+
+test('D8 Mit MWST geht eine Vorauszahlung über Akonto- und Schlussrechnung', async ({ page }) => {
+  const { customer, product } = world()
+
+  await test.step('Das Backend weist eine Vorauszahlung ohne Rechnung ab', async () => {
+    const dialog = await fillAdvance(page, customer, '1351.25', unique('Zahler'))
+    await dialog.getByRole('button', { name: 'Speichern' }).click()
+    await expect(dialog).toContainText('Dieser Mandant ist mehrwertsteuerpflichtig')
+    await expect(dialog).toContainText('Erfassen Sie eine Akontorechnung')
+    await dialog.getByRole('button', { name: 'Abbrechen' }).click()
+  })
+
+  const advance = await test.step('Akontorechnung ausstellen und bezahlen', async () => {
+    const number = await issueInvoice(page, 1)
+    await recordPayment(page, '1351.25')
+    await expect(page.getByText('ausgeglichen', { exact: true })).toBeVisible()
+    return number
+  })
+
+  await test.step('Die Schlussrechnung zieht die Akontorechnung netto mit ihrem Satz ab', async () => {
+    await draftDocument(page, '/rechnungen', 3)
+    await page.getByRole('button', { name: 'Akontorechnung verrechnen' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Akontorechnung verrechnen' })
+    await dialog.getByRole('radio', { name: literal(advance) }).check()
+    await dialog.getByRole('button', { name: 'Verrechnen' }).click()
+    await expect(dialog).toBeHidden()
+
+    const deduction = page.getByRole('row', { name: literal(`Akontorechnung ${advance}`) })
+    await expect(deduction).toContainText('8.1 %')
+    await expect(deduction).toContainText(/[-−]1.250\.00/)
+    await expect(page.getByRole('row', { name: literal(product.name) })).toHaveCount(1)
+    await expect(page.getByRole('row', { name: /^Netto/ })).toContainText(amount("2'500.00"))
+    await expect(page.getByRole('row', { name: /^MwSt/ })).toContainText(amount('202.50'))
+    await expect(page.getByRole('row', { name: /^Total CHF/ })).toContainText(amount("2'702.50"))
+  })
+
+  await test.step('Offen ist nur, was die Akontorechnung nicht schon verlangt hat', async () => {
+    await issueDraft(page, 'RE')
+    await page.getByRole('tab', { name: 'Zahlungen' }).click()
+    await expect(figure(page, 'Offen')).toContainText(amount("2'702.50"))
+  })
+})
+
+test.describe('Ohne MWST', () => {
+  test.use({ storageState: sessionFile('untaxed') })
+
+  test('D9 Ohne MWST wird eine Vorauszahlung als Guthaben erfasst und verrechnet', async ({
+    page,
+  }) => {
+    const { untaxed } = world()
+    const payer = unique('Zahler')
+    const credit = page.getByRole('row', { name: literal(payer) })
+    const invoiceNumber = await issueInvoice(page, 1, untaxed)
+
+    await test.step('Die Vorauszahlung steht als Guthaben da und mindert keine Rechnung', async () => {
+      const dialog = await fillAdvance(page, untaxed.customer, '500', payer)
+      await dialog.getByRole('button', { name: 'Speichern' }).click()
+      await expect(dialog).toBeHidden()
+
+      await page.getByRole('tab', { name: 'Eingänge' }).click()
+      await expect(credit).toContainText('Vorauszahlung')
+      await expect(credit.getByRole('cell', { name: amount('500.00') }).first()).toBeVisible()
+
+      await page.goto('/offene-posten')
+      await field(page, 'Suchen').fill(invoiceNumber)
+      const item = page.getByRole('row', { name: literal(invoiceNumber) })
+      await expect(item.getByRole('cell', { name: amount('0.00') })).toBeVisible()
+      // Twice: the amount of the invoice, and all of it still open.
+      await expect(item.getByRole('cell', { name: amount("1'250.00") })).toHaveCount(2)
+    })
+
+    await test.step('Verrechnen mindert die Rechnung und verbraucht das Guthaben', async () => {
+      await page.goto('/guthaben')
+      await page.getByRole('tab', { name: 'Eingänge' }).click()
+      await credit.getByRole('button', { name: 'Verrechnen' }).click()
+      const dialog = page.getByRole('dialog', { name: 'Guthaben verrechnen' })
+      await dialog.getByText(invoiceNumber).click()
+      await expect(field(dialog, 'Betrag in CHF')).toHaveValue('500.00')
+      await dialog.getByRole('button', { name: 'Verrechnen' }).click()
+      await expect(dialog).toBeHidden()
+      await expect(credit).toHaveCount(0)
+    })
+
+    await test.step('Die Rechnung nennt die Vorauszahlung', async () => {
+      await page.goto('/offene-posten')
+      await field(page, 'Suchen').fill(invoiceNumber)
+      await page.getByRole('row', { name: literal(invoiceNumber) }).getByText(invoiceNumber).click()
+      await page.getByRole('tab', { name: 'Zahlungen' }).click()
+      await expect(figure(page, 'Ausgeglichen')).toContainText(amount('500.00'))
+      await expect(figure(page, 'Offen')).toContainText(amount('750.00'))
+      await expect(page.getByRole('row', { name: /Vorauszahlung verrechnet/ })).toContainText(
+        amount('500.00'),
+      )
+    })
+  })
+})
+
+/** Opens «Vorauszahlung erfassen» on the credits and fills it in, without saving. */
+async function fillAdvance(
+  page: Page,
+  customer: Trade['customer'],
+  paid: string,
+  payer: string,
+): Promise<Locator> {
+  await page.goto('/guthaben')
+  await page.getByRole('button', { name: 'Vorauszahlung erfassen' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Vorauszahlung erfassen' })
+  await choose(dialog, 'Kunde', customer.number, literal(customer.name))
+  await field(dialog, 'Betrag').fill(paid)
+  await field(dialog, 'Name des Zahlers').fill(payer)
+  return dialog
+}
 
 /**
  * Opens a settled invoice from «Offene Posten», which shows it as «bezahlt» when asked to.

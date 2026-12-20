@@ -3,13 +3,23 @@ import { test as setup } from '@playwright/test'
 import { Api, waitFor } from './support/api'
 import { ADMIN_PASSWORD, ADMIN_USERNAME, BACKEND_URL, STATE_DIR } from './support/environment.mjs'
 import { randomUid } from './support/uid'
-import { saveWorld, sessionFile, type SeededUser, type World } from './support/world'
+import { saveWorld, sessionFile, type SeededUser, type Trade, type World } from './support/world'
 
 /** One password for every user of a run. At least 12 characters, see CreateUserRequest. */
 const PASSWORD = 'webux-e2e-user-2026'
 
 /** Document types the scenarios issue: offer, order, delivery note, invoice, credit note. */
 const DOCUMENT_TYPES = ['OF', 'AU', 'LS', 'RE', 'GS']
+
+/** Liable to VAT, effective method, on agreed consideration. */
+const VAT_LIABLE = {
+  vatLiable: true,
+  vatMethod: 'EFFECTIVE',
+  vatLiableFrom: '2020-01-01',
+  vatAccountingBasis: 'AGREED_CONSIDERATION',
+  // MWSTV Art. 45: a liable tenant names how foreign currencies are converted (ADR-0189).
+  vatExchangeRateMethod: 'DAILY_RATE',
+}
 
 type Created = { id: number }
 
@@ -24,16 +34,18 @@ setup('Mandant, Benutzer und Stammdaten anlegen', async () => {
   const runId = Date.now().toString(36).slice(-6).toUpperCase()
   const superuser = await Api.signIn(BACKEND_URL, ADMIN_USERNAME, ADMIN_PASSWORD)
 
-  const tenant = await createTenant(superuser, runId)
-  const roles = await waitFor(
-    () => superuser.get<{ id: number; name: string }[]>(`/api/tenants/${tenant.id}/roles`),
-    (list) => list.length > 0,
-  )
-  const roleId = (name: string) => {
-    const role = roles.find((candidate) => candidate.name === name)
-    if (!role) throw new Error(`Default role «${name}» is missing: ${roles.map((r) => r.name).join(', ')}`)
-    return role.id
-  }
+  const tenant = await createTenant(superuser, {
+    code: `E2E-${runId}`,
+    name: `E2E Haustechnik GmbH ${runId}`,
+    vat: VAT_LIABLE,
+  })
+  const small = await createTenant(superuser, {
+    code: `E2K-${runId}`,
+    name: `E2E Kleinbetrieb GmbH ${runId}`,
+    vat: { vatLiable: false },
+  })
+  const roleId = await rolesOf(superuser, tenant.id)
+  const roleIdOfSmall = await rolesOf(superuser, small.id)
 
   const users: World['users'] = {
     admin: await createUser(superuser, tenant.id, roleId('Administrator'), {
@@ -48,35 +60,51 @@ setup('Mandant, Benutzer und Stammdaten anlegen', async () => {
       username: `e2e-login-${runId}`.toLowerCase(),
       displayName: 'Anna Anmeldung',
     }),
+    untaxed: await createUser(superuser, small.id, roleIdOfSmall('Administrator'), {
+      username: `e2e-klein-${runId}`.toLowerCase(),
+      displayName: 'Karin Klein',
+    }),
   }
 
-  const customer = await createCustomer(superuser, tenant.id, runId)
-  const product = await createProduct(superuser, tenant.id, runId)
+  const trade = await createTrade(superuser, tenant.id, runId)
+  const untaxed = { tenant: small, ...(await createTrade(superuser, small.id, runId)) }
   await superuser.dispose()
 
-  saveWorld({ runId, tenant, users, customer, product })
-  for (const key of ['admin', 'reader'] as const) {
+  saveWorld({ runId, tenant, users, ...trade, untaxed })
+  for (const key of ['admin', 'reader', 'untaxed'] as const) {
     const session = await Api.signIn(BACKEND_URL, users[key].username, users[key].password)
     await session.saveSession(sessionFile(key))
     await session.dispose()
   }
 })
 
-async function createTenant(api: Api, runId: string): Promise<World['tenant']> {
-  const name = `E2E Haustechnik GmbH ${runId}`
+/**
+ * Reads the default roles of a new tenant, which a listener writes after the tenant.
+ *
+ * @returns the id of a role by its name
+ */
+async function rolesOf(api: Api, tenantId: number): Promise<(name: string) => number> {
+  const roles = await waitFor(
+    () => api.get<{ id: number; name: string }[]>(`/api/tenants/${tenantId}/roles`),
+    (list) => list.length > 0,
+  )
+  return (name) => {
+    const role = roles.find((candidate) => candidate.name === name)
+    if (!role) throw new Error(`Default role «${name}» is missing: ${roles.map((r) => r.name).join(', ')}`)
+    return role.id
+  }
+}
+
+async function createTenant(
+  api: Api,
+  { code, name, vat }: { code: string; name: string; vat: object },
+): Promise<World['tenant']> {
   const tenant = await api.post<Created & { code: string }>('/api/tenants', {
-    code: `E2E-${runId}`,
+    code,
     name,
     legalForm: 'GMBH',
     uid: randomUid(),
-    vat: {
-      vatLiable: true,
-      vatMethod: 'EFFECTIVE',
-      vatLiableFrom: '2020-01-01',
-      vatAccountingBasis: 'AGREED_CONSIDERATION',
-      // MWSTV Art. 45: a liable tenant names how foreign currencies are converted (ADR-0189).
-      vatExchangeRateMethod: 'DAILY_RATE',
-    },
+    vat,
     address: {
       street: 'Bahnhofstrasse',
       buildingNumber: '12',
@@ -127,7 +155,14 @@ async function createUser(
   return { ...user, password: PASSWORD }
 }
 
-async function createCustomer(api: Api, tenantId: number, runId: string): Promise<World['customer']> {
+async function createTrade(api: Api, tenantId: number, runId: string): Promise<Trade> {
+  return {
+    customer: await createCustomer(api, tenantId, runId),
+    product: await createProduct(api, tenantId, runId),
+  }
+}
+
+async function createCustomer(api: Api, tenantId: number, runId: string): Promise<Trade['customer']> {
   const name = `Meier Haustechnik AG ${runId}`
   const town = 'Lenzburg'
   const partner = await api.post<Created & { partnerNumber: string }>(
@@ -159,7 +194,7 @@ async function createCustomer(api: Api, tenantId: number, runId: string): Promis
   return { id: partner.id, number: partner.partnerNumber, name, town }
 }
 
-async function createProduct(api: Api, tenantId: number, runId: string): Promise<World['product']> {
+async function createProduct(api: Api, tenantId: number, runId: string): Promise<Trade['product']> {
   const name = `Wärmepumpe WP-450 ${runId}`
   const price = 1250
   const product = await api.post<Created & { productNumber: string }>(
