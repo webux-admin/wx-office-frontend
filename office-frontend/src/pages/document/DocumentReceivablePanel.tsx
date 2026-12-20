@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { Badge } from '../../components/Badge'
@@ -16,6 +16,7 @@ import { formatAmount, formatDate, formatDateTime, toIsoDate } from '../../lib/f
 import {
   PAYMENT_KINDS,
   REDUCES_CONSIDERATION,
+  creditedAfterTheMoney,
   fetchOpenItem,
   fetchOverpaymentAdvice,
   type OverpaymentAdvice,
@@ -28,8 +29,9 @@ import {
   recordPayment,
   reversePayment,
 } from '../../lib/receivable'
-import { CUSTOMER_CREDIT_PATH } from '../../lib/customerCredit'
+import { CUSTOMER_CREDIT_PATH, customerCreditsKey } from '../../lib/customerCredit'
 import { openItemsKey } from '../../lib/openItem'
+import { paymentReceiptsKey } from '../../lib/paymentReceipt'
 import { useDebouncedValue } from '../../components/useDebouncedValue'
 import {
   CREDIT_NOTE_KIND,
@@ -38,6 +40,7 @@ import {
 } from '../../lib/salesDocument'
 import { WriteOffDialog } from '../openitem/WriteOffDialog'
 import { latestPaymentValueDate } from '../openitem/writeOffForm'
+import { SurplusCreditDialog } from './SurplusCreditDialog'
 import type { SalesDocumentKind } from '../../lib/salesDocument'
 import type { Payment, PaymentKind } from '../../lib/types'
 
@@ -135,6 +138,11 @@ export function DocumentReceivablePanel({
   const [recording, setRecording] = useState(false)
   const [keepingSurplus, setKeepingSurplus] = useState(false)
   const [writingOff, setWritingOff] = useState(false)
+  /** What the dialog «Als Guthaben führen» was opened for, null while it is closed. */
+  const [creditingSurplus, setCreditingSurplus] = useState<number | null>(null)
+  /** What was carried on as a credit, until the next change; shows the way there. */
+  const [credited, setCredited] = useState<number | null>(null)
+  const creditLink = useRef<HTMLAnchorElement>(null)
   const [reversing, setReversing] = useState<Payment | null>(null)
   const [form, setForm] = useState<PaymentForm>(() => proposedForm(undefined, currency))
   const [reason, setReason] = useState('')
@@ -152,8 +160,14 @@ export function DocumentReceivablePanel({
     queryFn: () => fetchPayments(tenantId, documentId),
   })
 
+  // The button that opened the dialog goes with the surplus, and the focus would go with it.
+  useEffect(() => {
+    if (credited !== null) creditLink.current?.focus()
+  }, [credited])
+
   // The list shows «Offen» in a column of its own, so it is stale the moment a line lands.
   const refresh = () => {
+    setCredited(null)
     void queryClient.invalidateQueries({ queryKey: key })
     void queryClient.invalidateQueries({ queryKey: salesDocumentListKey(kind, tenantId) })
     void queryClient.invalidateQueries({ queryKey: openItemsKey(tenantId) })
@@ -224,6 +238,8 @@ export function DocumentReceivablePanel({
   // it is not kept and not moved to the customer credit, it is paid back. What arrived beyond
   // that is an ordinary overpayment and keeps its three ways (backend ADR-0157).
   const { fromCreditNotes: surplusFromCreditNote, overpaid } = surplusParts(surplus, rows)
+  // The server moves no payment before the Gutschrift is paid back (backend ADR-0206).
+  const refundFirst = surplusFromCreditNote > 0 && creditedAfterTheMoney(rows)
 
   const openCreate = () => {
     record.reset()
@@ -320,7 +336,9 @@ export function DocumentReceivablePanel({
 
         {/* Three ways out, and «stehen lassen» is the one that needs no click: until
             somebody keeps it the surplus belongs to the customer (OR Art. 62). Nothing here
-            books by itself (backend ADR-0105). */}
+            books by itself (backend ADR-0105). Paying it back goes over the customer credit,
+            and a surplus on a Rechnung is none until it is carried on as one (backend
+            ADR-0206). */}
         {surplusFromCreditNote > 0 && (
           <div className="grid gap-2 rounded-[var(--radius-lg)] border border-line-subtle bg-sunken px-4 py-3">
             <p className="text-body">
@@ -350,8 +368,8 @@ export function DocumentReceivablePanel({
               <span className="font-medium">
                 {formatAmount(overpaid)} {currency} zu viel bezahlt.
               </span>{' '}
-              Der Betrag bleibt als Guthaben des Kunden stehen, solange niemand etwas anderes
-              entscheidet.
+              Der Betrag gehört dem Kunden und bleibt auf der Rechnung stehen, solange niemand
+              etwas anderes entscheidet.
             </p>
             <span className="flex flex-wrap items-center gap-2">
               {mayWriteOff && (
@@ -365,19 +383,37 @@ export function DocumentReceivablePanel({
                   Einbehalten
                 </Button>
               )}
-              <Link
-                className="text-body underline"
-                to={`${CUSTOMER_CREDIT_PATH}`}
-              >
-                Zurückzahlen
-              </Link>
+              {mayRecord && (
+                <Button
+                  variant="secondary"
+                  onClick={() => setCreditingSurplus(overpaid)}
+                  disabled={refundFirst}
+                >
+                  Als Guthaben führen
+                </Button>
+              )}
             </span>
             <p className="text-small text-text-secondary">
+              {refundFirst && mayRecord
+                ? 'Als Guthaben führen lässt sich der Betrag, sobald das Guthaben aus der Gutschrift zurückbezahlt ist. '
+                : 'Zurückbezahlt oder auf eine andere Rechnung angerechnet wird der Betrag als Guthaben. '}
               Ein einbehaltener Überschuss ist zusätzliches Entgelt (MWSTG Art. 24 Abs. 1) —
               kein steuerfreies Trinkgeld.
             </p>
           </div>
         )}
+
+        {/* Always there: a region that appears together with its text is often not read out. */}
+        <p role="status" className={credited === null ? 'sr-only' : 'text-body'}>
+          {credited !== null && (
+            <>
+              {formatAmount(credited)} {currency} stehen jetzt als Guthaben des Kunden.{' '}
+              <Link className="underline" to={CUSTOMER_CREDIT_PATH} ref={creditLink}>
+                Zum Guthaben
+              </Link>
+            </>
+          )}
+        </p>
 
         {payments.isSuccess && rows.length === 0 && (
           <p className="text-body text-text-secondary">
@@ -610,6 +646,23 @@ export function DocumentReceivablePanel({
         }}
         onWritten={refresh}
       />
+
+      {creditingSurplus !== null && (
+        <SurplusCreditDialog
+          tenantId={tenantId}
+          documentId={documentId}
+          amount={creditingSurplus}
+          currency={currency}
+          onClose={() => setCreditingSurplus(null)}
+          onMoved={() => {
+            refresh()
+            void queryClient.invalidateQueries({ queryKey: customerCreditsKey(tenantId) })
+            void queryClient.invalidateQueries({ queryKey: paymentReceiptsKey(tenantId) })
+            setCredited(creditingSurplus)
+            setCreditingSurplus(null)
+          }}
+        />
+      )}
 
       <Dialog
         open={reversing !== null}

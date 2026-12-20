@@ -188,6 +188,17 @@ Als Administrator des zweiten Mandanten, der nicht MWST-pflichtig ist.
    Register «Zahlungen» stehen beide Zeilen, Zahlung 1'350.00 und Rundung 1.25; offen 0.00, Marke
    «ausgeglichen».
 
+### D11 Ein Überschuss auf der Rechnung wird als Guthaben geführt und zurückbezahlt
+
+Anders als in D7 liegt das Geld hier auf der Rechnung, nicht auf einem Zahlungseingang.
+
+1. Rechnung über 1'351.25, im Register «Zahlungen» 1'551.25 erfassen. Marke «überzahlt», Guthaben
+   des Kunden 200.00. «Als Guthaben führen» und im Dialog bestätigen.
+2. Die Rechnung ist ausgeglichen, 1'351.25. In der Liste stehen die Zahlung, ihre Gegenbuchung und
+   eine Zeile «aus Zahlungseingang» über 1'351.25. Der Hinweis führt zu den Kundenguthaben.
+3. *Guthaben*, Register «Eingänge»: der Eingang über 1'551.25 trägt 200.00 Guthaben.
+   «Zurückzahlen» schlägt 200.00 vor; danach ist die Zeile weg.
+
 ## E. Rechte
 
 Als Benutzer mit der Rolle «Nur lesen».

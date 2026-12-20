@@ -1,11 +1,15 @@
-import { describe, expect, it } from 'vitest'
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from './api'
 import {
   PAYMENT_KINDS,
   PAYMENT_KIND_ORDER,
   REDUCES_CONSIDERATION,
+  creditSurplus,
   offeredPaymentKinds,
   openState,
   paymentLabel,
+  creditedAfterTheMoney,
   surplusParts,
   isReversibleOnItsOwn,
   stillCounts,
@@ -269,5 +273,92 @@ describe('paymentLabel', () => {
   it('paymentLabelWithoutAVoucherNumberTest', () => {
     expect(paymentLabel(line())).toBe('Zahlung')
     expect(paymentLabel(line({ kind: 'DISCOUNT' }))).toBe('Skonto')
+  })
+})
+
+describe('creditSurplus', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  function answer(status: number, body: unknown) {
+    return Promise.resolve(
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+  }
+
+  /** A `POST` under the Rechnung; the answer is the receipts the credit stands on. */
+  it('creditSurplusTest', async () => {
+    let sent: { url: string; method?: string; body: unknown } | undefined
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+      sent = { url, method: init?.method, body: JSON.parse(String(init?.body)) }
+      return answer(201, [{ id: 31 }])
+    })
+
+    const receipts = await creditSurplus(7, 42, { amount: 200 })
+
+    expect(sent).toEqual({
+      url: '/api/tenants/7/invoices/42/surplus-credit',
+      method: 'POST',
+      body: { amount: 200 },
+    })
+    expect(receipts.map(({ id }) => id)).toEqual([31])
+  })
+
+  /** The dialog reads the field to know that it has to ask for the money account. */
+  it('creditSurplusWithoutAMoneyAccountTest', async () => {
+    const message = 'Geben Sie das Geldkonto an.'
+    vi.stubGlobal('fetch', () =>
+      answer(400, { detail: message, errors: [{ field: 'ledgerAccount', message }] }),
+    )
+
+    const failure = await creditSurplus(7, 42, { amount: 200 }).catch((error: unknown) => error)
+
+    expect(failure).toBeInstanceOf(ApiError)
+    expect((failure as ApiError).status).toBe(400)
+  })
+})
+
+describe('creditedAfterTheMoney', () => {
+  it('creditedAfterTheMoneyTest', () => {
+    expect(
+      creditedAfterTheMoney([
+        line({ id: 1, amount: 1010 }),
+        line({ id: 2, kind: 'CREDIT', amount: 100, creditNoteId: 21 }),
+      ]),
+    ).toBe(true)
+  })
+
+  /** The Gutschrift lowered what was still open; what was paid twice afterwards is no refund. */
+  it('creditedAfterTheMoneyWithALaterPaymentTest', () => {
+    expect(
+      creditedAfterTheMoney([
+        line({ id: 1, kind: 'CREDIT', amount: 100, creditNoteId: 21 }),
+        line({ id: 2, amount: 900 }),
+        line({ id: 3, amount: 900 }),
+      ]),
+    ).toBe(false)
+  })
+
+  it('creditedAfterTheMoneyAfterTheRefundTest', () => {
+    expect(
+      creditedAfterTheMoney([
+        line({ id: 1, amount: 1010 }),
+        line({ id: 2, kind: 'CREDIT', amount: 100, creditNoteId: 21 }),
+        line({ id: 3, amount: -100 }),
+      ]),
+    ).toBe(false)
+  })
+
+  it('creditedAfterTheMoneyWithoutAStandingGutschriftTest', () => {
+    expect(creditedAfterTheMoney([])).toBe(false)
+    expect(
+      creditedAfterTheMoney([
+        line({ id: 1, amount: 1010 }),
+        line({ id: 2, kind: 'CREDIT', amount: 100, creditNoteId: 21, reversedByPaymentId: 3 }),
+        line({ id: 3, kind: 'CREDIT', amount: -100, reversesPaymentId: 2 }),
+      ]),
+    ).toBe(false)
   })
 })

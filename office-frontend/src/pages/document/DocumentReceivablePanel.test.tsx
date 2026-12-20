@@ -6,6 +6,8 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext, type AuthState } from '../../auth/authContext'
 import { ACCOUNTING_RIGHTS } from '../../lib/accounting'
+import { customerCreditsKey } from '../../lib/customerCredit'
+import { paymentReceiptsKey } from '../../lib/paymentReceipt'
 import { salesDocumentFor } from '../../lib/salesDocument'
 import type { OpenItem, Payment } from '../../lib/types'
 import type { OverpaymentAdvice } from '../../lib/receivable'
@@ -58,6 +60,9 @@ let payments: Payment[]
 let given: OverpaymentAdvice
 /** What the dialog sent with «Erfassen». */
 let posted: unknown[]
+let client: QueryClient
+/** What the next POST is refused with, null while it succeeds. */
+let refusal: Record<string, unknown> | null
 
 function json(body: unknown) {
   return Promise.resolve(
@@ -68,10 +73,20 @@ function json(body: unknown) {
   )
 }
 
+function problem(body: Record<string, unknown>) {
+  return Promise.resolve(
+    new Response(JSON.stringify({ status: 400, ...body }), {
+      status: 400,
+      headers: { 'Content-Type': 'application/problem+json' },
+    }),
+  )
+}
+
 function stubFetch() {
   vi.stubGlobal('fetch', (url: string, options?: RequestInit) => {
     if (options?.method === 'POST') {
       posted.push(JSON.parse(String(options.body)))
+      if (refusal !== null) return problem(refusal)
       return json(payments[0] ?? {})
     }
     if (url.includes('/overpayment-advice')) return json(given)
@@ -86,6 +101,7 @@ beforeEach(() => {
   payments = []
   given = advice()
   posted = []
+  refusal = null
   stubFetch()
   container = document.createElement('div')
   document.body.appendChild(container)
@@ -159,7 +175,7 @@ async function render(
   session: AuthState = auth(),
   takesVouchers = true,
 ) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const kind = salesDocumentFor('INVOICE')!
   await act(async () => {
     root.render(
@@ -209,6 +225,13 @@ function creditLine(over: Partial<Payment>): Payment {
 
 function button(label: string): HTMLButtonElement | undefined {
   return [...document.querySelectorAll('button')].find(
+    (entry) => entry.textContent === label,
+  ) as HTMLButtonElement | undefined
+}
+
+/** A button of the open dialog, for a label the panel behind it carries as well. */
+function inDialog(label: string): HTMLButtonElement | undefined {
+  return [...document.querySelectorAll('[role="dialog"] button')].find(
     (entry) => entry.textContent === label,
   ) as HTMLButtonElement | undefined
 }
@@ -320,10 +343,135 @@ describe('DocumentReceivablePanel', () => {
     await render()
 
     expect(text()).toContain('0.40 CHF zu viel bezahlt')
-    expect(text()).toContain('bleibt als Guthaben des Kunden stehen')
+    expect(text()).toContain('gehört dem Kunden und bleibt auf der Rechnung stehen')
     expect(button('Einbehalten')).toBeDefined()
-    expect(text()).toContain('Zurückzahlen')
+    expect(button('Als Guthaben führen')?.disabled).toBe(false)
     expect(text()).toContain('kein steuerfreies Trinkgeld')
+  })
+
+  /**
+   * The surplus on the invoice is no customer credit until it is carried on as one, so the mask
+   * sends the whole of it and then shows the way there (backend ADR-0206).
+   */
+  it('documentReceivablePanelCarriesTheSurplusOnTest', async () => {
+    item = openItem({ open: -50, settled: 1347.2 })
+    await render()
+
+    await act(async () => {
+      button('Als Guthaben führen')?.click()
+    })
+    expect(text()).toContain('50.00 CHF werden zum Guthaben des Kunden.')
+    expect(field('Geldkonto')).toBeUndefined()
+
+    item = openItem({ open: 0, settled: 1297.2 })
+    await act(async () => {
+      inDialog('Als Guthaben führen')?.click()
+    })
+    await settle()
+
+    expect(posted).toEqual([{ amount: 50 }])
+    expect(text()).toContain('50.00 CHF stehen jetzt als Guthaben des Kunden.')
+    expect(text()).not.toContain('zu viel bezahlt')
+    expect(
+      [...document.querySelectorAll('a')].find(
+        (link) => link.textContent === 'Zum Guthaben',
+      )?.getAttribute('href'),
+    ).toBe('/guthaben')
+    // The button that opened the dialog is gone with the surplus.
+    expect(document.activeElement?.textContent).toBe('Zum Guthaben')
+  })
+
+  /** Both lists were read before and are wrong now: the credit is new, and so is its receipt. */
+  it('documentReceivablePanelRereadsTheCreditsAndReceiptsTest', async () => {
+    item = openItem({ open: -50, settled: 1347.2 })
+    await render()
+    client.setQueryData(customerCreditsKey(TENANT), [])
+    client.setQueryData(paymentReceiptsKey(TENANT), [])
+
+    await act(async () => {
+      button('Als Guthaben führen')?.click()
+    })
+    await act(async () => {
+      inDialog('Als Guthaben führen')?.click()
+    })
+    await settle()
+
+    expect(client.getQueryState(customerCreditsKey(TENANT))?.isInvalidated).toBe(true)
+    expect(client.getQueryState(paymentReceiptsKey(TENANT))?.isInvalidated).toBe(true)
+  })
+
+  /** A Gutschrift first, then the rest paid twice: nothing has to be paid back before. */
+  it('documentReceivablePanelCarriesOnAfterAnEarlierGutschriftTest', async () => {
+    item = openItem({ totalGross: 1000, settled: 1900, open: -900 })
+    payments = [
+      creditLine({ id: 1, kind: 'CREDIT', amount: 100, creditNoteId: 21 }),
+      creditLine({ id: 2, amount: 900 }),
+      creditLine({ id: 3, amount: 900 }),
+    ]
+
+    await render()
+
+    expect(button('Als Guthaben führen')?.disabled).toBe(false)
+    expect(text()).not.toContain('sobald das Guthaben aus der Gutschrift zurückbezahlt ist')
+  })
+
+  /** The payment was never booked: the server asks for the account, and the dialog then does. */
+  it('documentReceivablePanelAsksForTheMoneyAccountOfTheSurplusTest', async () => {
+    item = openItem({ open: -50, settled: 1347.2 })
+    refusal = {
+      detail: 'Der Zahlungseingang braucht ein Geldkonto.',
+      errors: [{ field: 'ledgerAccount', message: 'Der Zahlungseingang braucht ein Geldkonto.' }],
+    }
+    await render()
+    await act(async () => {
+      button('Als Guthaben führen')?.click()
+    })
+    await act(async () => {
+      inDialog('Als Guthaben führen')?.click()
+    })
+    await settle()
+
+    expect(text()).toContain('Der Zahlungseingang braucht ein Geldkonto.')
+    expect(inDialog('Als Guthaben führen')?.disabled).toBe(true)
+
+    refusal = null
+    await act(async () => {
+      type(field('Geldkonto')!, '1020')
+    })
+    await act(async () => {
+      inDialog('Als Guthaben führen')?.click()
+    })
+    await settle()
+
+    expect(posted).toEqual([{ amount: 50 }, { amount: 50, ledgerAccount: '1020' }])
+    expect(text()).toContain('stehen jetzt als Guthaben des Kunden')
+  })
+
+  /** A refusal about no field stays in the dialog, and the surplus stays where it is. */
+  it('documentReceivablePanelShowsWhyTheSurplusCannotMoveTest', async () => {
+    item = openItem({ open: -50, settled: 1347.2 })
+    refusal = { detail: 'Die Periode ist bis 31.12.2026 abgeschlossen.' }
+    await render()
+    await act(async () => {
+      button('Als Guthaben führen')?.click()
+    })
+    await act(async () => {
+      inDialog('Als Guthaben führen')?.click()
+    })
+    await settle()
+
+    expect(text()).toContain('Die Periode ist bis 31.12.2026 abgeschlossen.')
+    expect(field('Geldkonto')).toBeUndefined()
+    expect(text()).toContain('50.00 CHF zu viel bezahlt')
+  })
+
+  it('documentReceivablePanelHidesTheCreditWithoutTheRightTest', async () => {
+    item = openItem({ open: -50, settled: 1347.2 })
+
+    await render(false, true)
+
+    expect(button('Als Guthaben führen')).toBeUndefined()
+    expect(button('Einbehalten')).toBeDefined()
   })
 
   it('documentReceivablePanelHidesTheKeepWithoutTheRightTest', async () => {
@@ -352,7 +500,7 @@ describe('DocumentReceivablePanel', () => {
     expect(text()).toContain('125.00 CHF Guthaben aus Gutschrift')
     expect(text()).not.toContain('zu viel bezahlt')
     expect(button('Einbehalten')).toBeUndefined()
-    expect(text()).not.toContain('Zurückzahlen')
+    expect(button('Als Guthaben führen')).toBeUndefined()
 
     const refunds = [...document.querySelectorAll('button')]
       .filter((entry) => entry.textContent === 'Zahlung erfassen')
@@ -380,7 +528,9 @@ describe('DocumentReceivablePanel', () => {
     expect(text()).toContain('100.00 CHF Guthaben aus Gutschrift')
     expect(text()).toContain('10.00 CHF zu viel bezahlt')
     expect(button('Einbehalten')).toBeDefined()
-    expect(text()).toContain('Zurückzahlen')
+    // The server moves no payment while the Gutschrift is not paid back (backend ADR-0206).
+    expect(button('Als Guthaben führen')?.disabled).toBe(true)
+    expect(text()).toContain('sobald das Guthaben aus der Gutschrift zurückbezahlt ist')
 
     const refunds = [...document.querySelectorAll('button')]
       .filter((entry) => entry.textContent === 'Zahlung erfassen')

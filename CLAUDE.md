@@ -73,7 +73,11 @@ Stand der Module (in dieser Reihenfolge gebaut):
   (ADR-0079 bis ADR-0081, Backend ADR-0155 bis ADR-0157). Wer einen Überschuss **einbehält**,
   bekommt im Ausbuchungsdialog die Valuta der jüngsten Zahlung als Buchungsdatum und eine
   Warnung, wenn das Datum in einem anderen Kalenderquartal liegt; speichern bleibt möglich
-  (ADR-0104, Backend ADR-0193). Zahlungseingang, Vorauszahlung und Rückzahlung nennen ihr
+  (ADR-0104, Backend ADR-0193). «Als Guthaben führen» macht aus dem überzahlten Teil ein
+  Kundenguthaben (`SurplusCreditDialog`, `INVOICE_PAYMENT_RECORD`) und zeigt danach den Weg dorthin;
+  das Geldkonto fragt der Dialog erst, wenn der Server es am Feld verlangt, und nach einer Gutschrift
+  auf die bezahlte Rechnung ist der Knopf gesperrt, bis sie zurückbezahlt ist (ADR-0120, Backend ADR-0206). Zahlungseingang,
+  Vorauszahlung und Rückzahlung nennen ihr
   **Geldkonto** («Geldkonto»), wo die Buchhaltung läuft — aus dem Kontenplan gewählt mit
   `ACCOUNTING_READ`, sonst getippt —, und verlangen es, wo die Bücher den Tag halten und das Geld
   auf ihre Währung lautet (`moneyAccountRequired`; die Rückzahlung nur mit einem Konto auf 2030);

@@ -297,6 +297,51 @@ test('D10 Der Rest einer Unterzahlung wird aus den offenen Posten ausgebucht', a
   })
 })
 
+test('D11 Ein Überschuss auf der Rechnung wird als Guthaben geführt und zurückbezahlt', async ({
+  page,
+}) => {
+  await issueInvoice(page, 1)
+
+  await test.step('Zu viel auf die Rechnung erfassen und als Guthaben führen', async () => {
+    await recordPayment(page, '1551.25')
+    await expect(page.getByText('überzahlt', { exact: true })).toBeVisible()
+    await expect(figure(page, 'Guthaben des Kunden')).toContainText(amount('200.00'))
+
+    await page.getByRole('button', { name: 'Als Guthaben führen' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Als Guthaben führen' })
+    await expect(dialog).toContainText(amount('200.00'))
+    await dialog.getByRole('button', { name: 'Als Guthaben führen' }).click()
+    await expect(dialog).toBeHidden()
+  })
+
+  await test.step('Die Rechnung ist ausgeglichen und zeigt, woher das Geld kommt', async () => {
+    await expect(page.getByText('ausgeglichen', { exact: true })).toBeVisible()
+    await expect(figure(page, 'Ausgeglichen')).toContainText(amount("1'351.25"))
+    await expect(page.getByRole('row', { name: /aus Zahlungseingang/ })).toContainText(
+      amount("1'351.25"),
+    )
+    await expect(page.getByRole('row', { name: /[-−]1.551\.25/ })).toHaveCount(1)
+  })
+
+  const credit = page
+    .getByRole('row')
+    .filter({ has: page.getByRole('cell', { name: amount("1'551.25") }) })
+
+  await test.step('Der Hinweis führt zum Guthaben, und dort lässt es sich zurückzahlen', async () => {
+    await page.getByRole('link', { name: 'Zum Guthaben' }).click()
+    await page.getByRole('tab', { name: 'Eingänge' }).click()
+    await expect(credit.getByRole('cell', { name: amount('200.00') })).toBeVisible()
+
+    await credit.getByRole('button', { name: 'Zurückzahlen' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Guthaben zurückzahlen' })
+    await expect(field(dialog, 'Betrag in CHF')).toHaveValue('200.00')
+    await field(dialog, 'Grund').selectOption('Auf Wunsch des Kunden')
+    await dialog.getByRole('button', { name: 'Zurückzahlen' }).click()
+    await expect(dialog).toBeHidden()
+    await expect(credit).toHaveCount(0)
+  })
+})
+
 /** Opens «Vorauszahlung erfassen» on the credits and fills it in, without saving. */
 async function fillAdvance(
   page: Page,

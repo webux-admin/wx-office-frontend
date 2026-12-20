@@ -1,6 +1,7 @@
 # ADR-0081 — Ein Überschuss aus Gutschrift und Überzahlung wird geteilt
 
-- **Status:** Angenommen
+- **Status:** Angenommen; der Ausgang «Zurückzahlen» abgelöst durch
+  [ADR-0120](ADR-0120-ueberschuss-als-guthaben-fuehren.md)
 - **Datum:** 2026-11-23
 - **Verhältnis:** Löst aus [ADR-0080](ADR-0080-gutschrift-nach-der-gegenlese.md), Entscheidung 2,
   die Aussage «Steht ein Teil des Überschusses aus einer Überzahlung daneben, gilt die Meldung

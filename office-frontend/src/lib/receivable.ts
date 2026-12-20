@@ -1,5 +1,5 @@
 import { api } from './api'
-import type { OpenItem, Payment, PaymentKind } from './types'
+import type { OpenItem, Payment, PaymentKind, PaymentReceipt } from './types'
 
 /**
  * The calls behind the open item of a Rechnung: what was settled, and what is left.
@@ -242,6 +242,36 @@ export function reversePayment(
   )
 }
 
+/** What carrying a surplus on as a credit takes. */
+export type CreditSurplusBody = {
+  /** At most the surplus on the Rechnung, and no finer than a rappen. */
+  amount: number
+  /** Only where the payment was never booked and the server asked for it. */
+  ledgerAccount?: string
+}
+
+/**
+ * Carries what was paid too much on a Rechnung on as a credit of the customer.
+ *
+ * <p>The server takes the payment back, records it as a payment receipt of the same day and
+ * assigns what the Rechnung is owed, in one transaction (backend ADR-0206).
+ *
+ * @param tenantId   the tenant
+ * @param documentId the Rechnung
+ * @param body       how much, and the money account where the server asked for it
+ * @returns the receipts the credit now stands on
+ */
+export function creditSurplus(
+  tenantId: number,
+  documentId: number,
+  body: CreditSurplusBody,
+): Promise<PaymentReceipt[]> {
+  return api.post<PaymentReceipt[]>(
+    `/api/tenants/${tenantId}/invoices/${documentId}/surplus-credit`,
+    body,
+  )
+}
+
 /**
  * How an open amount should read: as a debt, as settled, or as a credit we owe back.
  *
@@ -326,4 +356,22 @@ export function surplusParts(surplus: number, payments: readonly Payment[]): Sur
     .reduce((cents, payment) => cents - Math.round(payment.amount * 100), 0)
   const fromCreditNotes = Math.min(surplusCents, Math.max(0, creditedCents - paidBackCents))
   return { fromCreditNotes: fromCreditNotes / 100, overpaid: (surplusCents - fromCreditNotes) / 100 }
+}
+
+/**
+ * Whether a Gutschrift lowered a Rechnung that was already paid, and nothing was paid back since.
+ *
+ * <p>As long as that is so the server carries no surplus on as a credit: the correction of the
+ * collected consideration belongs into the period in which the money goes back (backend ADR-0206).
+ * A Gutschrift that came before the money only lowered what was still owed and is no obstacle. The
+ * ids tell the order the lines were written in; the value date of a payment says when the money
+ * arrived, not when somebody recorded it.
+ *
+ * @param payments the settlement lines of the invoice
+ */
+export function creditedAfterTheMoney(payments: readonly Payment[]): boolean {
+  const lastOf = (lines: Payment[]) => Math.max(0, ...lines.map(({ id }) => id))
+  const credited = payments.filter((line) => stillCounts(line) && line.creditNoteId !== undefined)
+  const money = payments.filter(({ kind }) => kind === 'PAYMENT' || kind === 'ADVANCE_APPLIED')
+  return lastOf(credited) > lastOf(money)
 }

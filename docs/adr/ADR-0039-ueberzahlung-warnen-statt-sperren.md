@@ -1,6 +1,7 @@
 # ADR-0039 — Überzahlung: warnen statt sperren, und drei Ausgänge nach dem Erfassen
 
-- **Status:** Angenommen
+- **Status:** Angenommen; der Ausgang «Zurückzahlen» abgelöst durch
+  [ADR-0120](ADR-0120-ueberschuss-als-guthaben-fuehren.md)
 - **Datum:** 2026-08-31
 - **Verhältnis:** setzt Backend-ADR-0105 um. Ändert **nichts** an der Trennung von Erfassen und
   Ausbuchen aus [ADR-0024](ADR-0024-zahlungen-als-register-der-rechnung.md) — es bleiben zwei
