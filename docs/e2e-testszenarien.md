@@ -112,11 +112,34 @@ Als Benutzer mit der Rolle «Nur lesen».
 
 E3 ist der eigentliche Schutz: die Maske blendet nur aus, was ohnehin scheitern würde.
 
+## F. Belegfluss
+
+### F1 Eine Bestellung läuft von der Offerte über Auftrag und Lieferschein zur Rechnung
+
+Nur die Offerte wird getippt. Jeder weitere Beleg entsteht aus dem vorigen, geprüft wird also, was
+das Backend mitgibt. Eine Belegart «Bestellung» gibt es nicht: die Bestellnummer des Kunden steht
+als «Referenz des Kunden» auf dem Auftrag.
+
+1. **Offerte** — 3 Stück, «Ausstellen» gibt `OF-JJJJ-nnnn`. «Angenommen» setzt die Marke.
+2. **Auftrag** — «Auftrag erstellen…» öffnet den Dialog mit der Offerte vorgewählt, «Übernehmen»
+   führt auf den Entwurf. Bestellnummer unter «Texte» eintragen (Taste für Taste), «Übernehmen»,
+   «Ausstellen» gibt `AU-JJJJ-nnnn`.
+3. **Lieferschein** — in der Liste «Weitere Wege zu einem Lieferschein», «Aus Vorgängerbeleg
+   übernehmen…», den Auftrag wählen («1 offen»). Ausgestellt `LS-JJJJ-nnnn`.
+4. **Rechnung** — ebenso aus dem Lieferschein. Menge, Preis und Bestellnummer sind mitgereist;
+   Netto 3'750.00, MwSt 303.75, Total CHF 4'053.75. Ausgestellt `RE-JJJJ-nnnn`.
+5. **Zusammenhänge** — die Rechnung nennt alle vier Belege mit ihrer Nummer, sich selbst als
+   aktuellen.
+6. **Nichts doppelt** — beim nächsten Übernehmen steht der Lieferschein als «erledigt» da, mit dem
+   Satz «Aus LS-… ist nichts mehr offen», und «Übernehmen» ist gesperrt.
+
+Schritt 5 schützt vor einem veralteten Register: es nannte die eben ausgestellte Rechnung weiter
+«Entwurf ‹n›».
+
 ## Noch nicht abgedeckt
 
 Bewusst offen, als Kandidaten für die nächsten Szenarien:
 
-- Der Belegfluss Offerte → Auftrag → Lieferschein → Rechnung.
 - Zeiterfassung und Abrechnen in einen Rechnungsentwurf (braucht das Modul im Mandanten).
 - Bankauszug einlesen (camt.053) und Zahlung im Klärungskorb zuordnen.
 - Mahnwesen (im Mandanten der Welt abgeschaltet), Postausgang und Buchhaltung.

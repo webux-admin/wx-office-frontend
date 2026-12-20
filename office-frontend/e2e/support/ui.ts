@@ -40,6 +40,13 @@ export function field(scope: Page | Locator, label: string): Locator {
   return scope.getByLabel(label, { exact: true })
 }
 
+/** The panel of a mask with this title, for a button such as «Übernehmen» several of them have. */
+export function panel(page: Page, title: string): Locator {
+  return page
+    .locator('section')
+    .filter({ has: page.getByRole('heading', { level: 2, name: title, exact: true }) })
+}
+
 /**
  * Picks an entry in a search field: types the term, then clicks the option.
  *
@@ -66,6 +73,51 @@ export function figure(page: Page, label: string): Locator {
 }
 
 /**
+ * Adds the seeded product to the draft on screen, through «Aus Katalog».
+ *
+ * @param quantity how many pieces
+ */
+export async function addProduct(page: Page, quantity: number): Promise<void> {
+  const { product } = world()
+  await page.getByRole('button', { name: 'Aus Katalog' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Position aus dem Katalog' })
+  await choose(dialog, 'Produkt', product.number, literal(product.name))
+  await field(dialog, 'Menge').fill(String(quantity))
+  await dialog.getByRole('button', { name: 'Hinzufügen', exact: true }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByRole('row', { name: literal(product.name) })).toHaveCount(1)
+}
+
+/**
+ * Creates a draft for the seeded customer with one line over the seeded product.
+ *
+ * @param path route of the kind of document, for example `/rechnungen`
+ * @param quantity how many pieces
+ */
+export async function draftDocument(page: Page, path: string, quantity: number): Promise<void> {
+  const { customer } = world()
+  await page.goto(`${path}/neu`)
+  await choose(page, 'Kunde', customer.number, literal(customer.name))
+  // The kind arrives with the customer's defaults; a draft created before has none.
+  await expect(field(page, 'Belegart')).not.toHaveValue('')
+  await page.getByRole('button', { name: 'Entwurf anlegen' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: /^Entwurf \d+$/ })).toBeVisible()
+  await addProduct(page, quantity)
+}
+
+/**
+ * Issues the draft on screen and returns the number it received.
+ *
+ * @param prefix prefix of the number series, for example `RE`
+ */
+export async function issueDraft(page: Page, prefix: string): Promise<string> {
+  await page.getByRole('button', { name: 'Ausstellen', exact: true }).click()
+  const heading = page.getByRole('heading', { level: 1, name: new RegExp(`^${prefix}-\\d{4}-\\d{4}$`) })
+  await expect(heading).toBeVisible()
+  return (await heading.textContent()) ?? ''
+}
+
+/**
  * Creates and issues an invoice over the seeded product, through the screens.
  *
  * <p>For scenarios that start from an issued invoice; the scenario «Rechnung vom Entwurf bis
@@ -74,23 +126,6 @@ export function figure(page: Page, label: string): Locator {
  * @returns the number the invoice received
  */
 export async function issueInvoice(page: Page, quantity: number): Promise<string> {
-  const { customer, product } = world()
-  await page.goto('/rechnungen/neu')
-  await choose(page, 'Kunde', customer.number, literal(customer.name))
-  await expect(field(page, 'Belegart')).toHaveValue('RE · Rechnung')
-  await page.getByRole('button', { name: 'Entwurf anlegen' }).click()
-  await expect(page.getByRole('heading', { level: 1, name: /^Entwurf \d+$/ })).toBeVisible()
-
-  await page.getByRole('button', { name: 'Aus Katalog' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Position aus dem Katalog' })
-  await choose(dialog, 'Produkt', product.number, literal(product.name))
-  await field(dialog, 'Menge').fill(String(quantity))
-  await dialog.getByRole('button', { name: 'Hinzufügen', exact: true }).click()
-  await expect(dialog).toBeHidden()
-  await expect(page.getByRole('row', { name: literal(product.name) })).toHaveCount(1)
-
-  await page.getByRole('button', { name: 'Ausstellen', exact: true }).click()
-  const heading = page.getByRole('heading', { level: 1, name: /^RE-\d{4}-\d{4}$/ })
-  await expect(heading).toBeVisible()
-  return (await heading.textContent()) ?? ''
+  await draftDocument(page, '/rechnungen', quantity)
+  return issueDraft(page, 'RE')
 }
