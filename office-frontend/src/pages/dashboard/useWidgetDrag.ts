@@ -17,7 +17,7 @@ import {
 } from '../../dashboard/dragging'
 import type { Draft } from '../../dashboard/draft'
 import { sameArrangement, type SizeLimits } from '../../dashboard/grid'
-import type { Box } from '../../dashboard/menuPlacement'
+import type { Box } from '../../lib/besidePlacement'
 import { followPointer } from './followPointer'
 import { useGlide } from './useGlide'
 

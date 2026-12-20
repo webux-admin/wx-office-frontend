@@ -16,19 +16,24 @@ Stand der Module (in dieser Reihenfolge gebaut):
 - **auth** — Anmeldung, Sitzung, Mandantenwechsel, geschützte Routen. ✅ umgesetzt
 - **shell** — Seitenleiste, Kopfzeile, Navigation. ✅ umgesetzt
 - **dashboard** — die Übersicht, von jedem Benutzer selbst angeordnet: Widgets auf einem Raster von
-  zwölf Spalten, heute neun Kacheln und drei Listen. Ohne eigene Anordnung gilt der **Standard**,
-  lückenlos gerechnet aus dem, was Recht und Modulschalter erlauben. **«Anpassen»** ist ein eigener
-  Zustand: nur dort sind die Links stumm und Widgets beweglich — ziehen, am Rand und an der Ecke für
-  die Grösse, oder Pfeiltasten, Umschalt+Pfeil für die Grösse, dasselbe im Menü am Widget —, jede
-  Änderung wird angesagt, und erst «Fertig» speichert. Verdrängt wird nach unten, Lücken bleiben, und
-  jeder Schritt rechnet vom Stand, bevor das Widget angefasst wurde. **Ein Ziehen ist eine Vorschau**:
-  der Entwurf ändert sich erst beim Loslassen, Esc beendet nur das Ziehen, und das Raster fängt den
-  Zeiger ein, nicht das Widget. Das bewegte Widget schwebt mit `position: fixed`, darum trägt kein
-  Element über dem Raster `transform`, `filter` oder `contain` (ADR-0114). Das Modell ohne React liegt
-  in `src/dashboard/`, der **eine Katalog** in `pages/dashboard/catalogue.tsx` (Schlüssel, Recht,
-  Modul, Grössen, Zeichnung); ein **Schlüssel wird nie umbenannt**, und nur ein gezeichnetes Widget
-  fragt den Server. Unter 1024 px dieselben Widgets in Lesereihenfolge, ohne «Anpassen» (ADR-0113,
-  Backend ADR-0201). ✅ umgesetzt
+  zwölf Spalten, heute neun Kacheln, drei Listen und zwei Statistiken. Ohne eigene Anordnung gilt
+  der **Standard**, lückenlos gerechnet aus dem, was Recht und Modulschalter erlauben.
+  **«Anpassen»** ist ein eigener Zustand: nur dort sind die Links stumm und Widgets beweglich —
+  ziehen, am Rand und an der Ecke für die Grösse, oder Pfeiltasten, Umschalt+Pfeil für die Grösse,
+  dasselbe im Menü am Widget —, jede Änderung wird angesagt, und erst «Fertig» speichert. Verdrängt
+  wird nach unten, Lücken bleiben, und jeder Schritt rechnet vom Stand, bevor das Widget angefasst
+  wurde. **Ein Ziehen ist eine Vorschau**: der Entwurf ändert sich erst beim Loslassen, Esc beendet
+  nur das Ziehen, und das Raster fängt den Zeiger ein, nicht das Widget. Das bewegte Widget schwebt
+  mit `position: fixed`, darum trägt kein Element über dem Raster `transform`, `filter` oder
+  `contain` (ADR-0114). Das Modell ohne React liegt in `src/dashboard/`, der **eine Katalog** in
+  `pages/dashboard/catalogue.tsx` (Schlüssel, Recht, Modul, Grössen, Zeichnung); ein **Schlüssel
+  wird nie umbenannt**, und nur ein gezeichnetes Widget fragt den Server. Unter 1024 px dieselben
+  Widgets in Lesereihenfolge, ohne «Anpassen» (ADR-0113, Backend ADR-0201). Die **Statistiken**
+  «Fakturierter Umsatz» und «Umsatz nach Kunde» (`INVOICE_READ`) liegen im Katalog, nie im Standard,
+  und zeigen je Grösse mehr: klein die Zahl neben dem Vorjahr bis zum selben Tag, gross zwölf Monate
+  als Balken (`statisticForm`), die Rangliste so viele Kunden, wie passen — genau so viele fragt sie
+  an, die übrigen addiert der Server. Zwei Buchführungswährungen werden umgeschaltet, nie addiert
+  (ADR-0115, Backend ADR-0202). ✅ umgesetzt
 - **partner** — Kunden und Lieferanten. Pilot der Überarbeitung: Erfassen auf einer Seite —
   Stammdaten mit UID und Pflichtadresse links, die Vorgaben des Mandanten ausgefüllt rechts,
   Kontaktpersonen darunter (ADR-0051, ADR-0053); die Bearbeitungsmaske zeigt eine
@@ -431,6 +436,9 @@ src/
   liest die Wahl, der Bildschirm fragt mit `layout.keys` und gibt `layout.columns` der `DataTable`,
   und `ColumnChooser` steht in der Werkzeugleiste neben der Schnellsuche. Die Spaltenschlüssel sind
   die des Server-Katalogs, denn sie werden gespeichert (ADR-0100).
+- **Ein Diagramm ist `BarChart`**, gerechnet in `lib/chart.ts`, mit den Farben `chart-1`, `chart-2` und
+  `chart-comparison`. Es bringt Zeiger, Tastatur und die Tabelle für den Screenreader mit; auf und ab
+  werden nicht als gut und schlecht gefärbt (ADR-0115).
 - **Ein Hinweis zu einem Feld ist ein `tooltip`, kein Satz darunter** — und nur, wo er etwas
   sagt, das man dem Feld nicht ansieht. Fehler stehen mit `error` am Feld, Pflichtfelder tragen
   `required` (ADR-0050).

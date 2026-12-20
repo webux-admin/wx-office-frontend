@@ -4,9 +4,11 @@ import {
   countQuery,
   draftsQuery,
   dueRemindersQuery,
+  invoicedRevenueQuery,
   priceGroupsQuery,
   recentOrdersQuery,
   recentPartnersQuery,
+  revenueByCustomerQuery,
   rowsOf,
   totalOf,
 } from './queries'
@@ -53,6 +55,20 @@ describe('the cache keys', () => {
   it('recentQueriesOfAnotherLengthAreOtherQuestionsTest', () => {
     expect(recentPartnersQuery(1, 6).queryKey).not.toEqual(recentPartnersQuery(1, 24).queryKey)
     expect(recentOrdersQuery(1, 6).queryKey).not.toEqual(recentOrdersQuery(1, 24).queryKey)
+  })
+
+  it('statisticsAreFiledPerTenantAndQuestionTest', () => {
+    expect(invoicedRevenueQuery(1).queryKey).not.toEqual(invoicedRevenueQuery(2).queryKey)
+    expect(revenueByCustomerQuery(1, 5).queryKey).not.toEqual(revenueByCustomerQuery(2, 5).queryKey)
+    expect(revenueByCustomerQuery(1, 5).queryKey).not.toEqual(
+      revenueByCustomerQuery(1, 10).queryKey,
+    )
+  })
+
+  /** Many masks write an invoice or a Gutschrift, and none of them knows the statistics. */
+  it('statisticsAreAskedForEachTimeTest', () => {
+    expect(invoicedRevenueQuery(1).staleTime).toBe(0)
+    expect(revenueByCustomerQuery(1, 5).staleTime).toBe(0)
   })
 
   it('wholeListsAreFiledPerTenantTest', () => {

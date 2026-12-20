@@ -9,9 +9,11 @@ import {
 import type {
   DocumentSummary,
   DueOfferReminder,
+  InvoicedRevenue,
   Page,
   Partner,
   PriceGroup,
+  RevenueByCustomer,
 } from '../../lib/types'
 
 /**
@@ -138,5 +140,47 @@ export function dueRemindersQuery(tenantId: number) {
     queryKey: dueOfferRemindersKey(tenantId),
     queryFn: () =>
       api.get<DueOfferReminder[]>(`/api/tenants/${tenantId}/offers/reminders/due`),
+  }
+}
+
+/** Where the statistics of the invoices are asked for and filed. */
+const INVOICE_STATISTICS = 'invoice-statistics'
+
+/**
+ * Every invoice, Gutschrift and Storno changes these figures, and so many masks write one that the
+ * statistics do not wait for any of them: they are asked for again each time the overview opens.
+ */
+const ALWAYS_ASKED_AGAIN = 0
+
+/**
+ * The invoiced revenue of twelve months and of the year, each beside the year before.
+ *
+ * @param tenantId the active tenant
+ * @returns the question
+ */
+export function invoicedRevenueQuery(tenantId: number) {
+  return {
+    queryKey: [INVOICE_STATISTICS, tenantId, 'revenue'],
+    queryFn: () => api.get<InvoicedRevenue>(`/api/tenants/${tenantId}/${INVOICE_STATISTICS}/revenue`),
+    staleTime: ALWAYS_ASKED_AGAIN,
+  }
+}
+
+/**
+ * The customers with the largest invoiced revenue. The server adds up whoever is left out, so it
+ * has to know how many are shown.
+ *
+ * @param tenantId the active tenant
+ * @param top how many customers, 1 to 10
+ * @returns the question
+ */
+export function revenueByCustomerQuery(tenantId: number, top: number) {
+  return {
+    queryKey: [INVOICE_STATISTICS, tenantId, 'revenue-customers', top],
+    queryFn: () =>
+      api.get<RevenueByCustomer>(
+        `/api/tenants/${tenantId}/${INVOICE_STATISTICS}/revenue/customers?${listQuery({ top })}`,
+      ),
+    staleTime: ALWAYS_ASKED_AGAIN,
   }
 }

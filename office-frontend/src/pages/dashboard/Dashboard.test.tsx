@@ -86,6 +86,9 @@ function stubFetch() {
     if (url === DASHBOARD) return dashboardAnswer(request)
     if (url.includes('/catalogues')) return json({})
     if (url.includes('/price-groups')) return json([{ id: 1 }, { id: 2 }])
+    if (url.includes('/invoice-statistics/')) {
+      return json({ asOf: '2026-12-20', previousYearAsOf: '2025-12-20', currencies: [] })
+    }
     if (url.includes('/reminders/due')) {
       return json(
         Array.from({ length: records }, (_, index) => ({
@@ -234,6 +237,8 @@ describe('Dashboard without an arrangement', () => {
     await render()
 
     expect(keys()).toEqual([...ALL_TILES, 'dueReminders', 'recentPartners', 'recentOrders'])
+    // A statistic is there for whoever adds it.
+    expect(requested('/invoice-statistics')).toBe(false)
     expect(cells('offers')).toBe('1 / span 3 | 1 / span 2')
     expect(cells('invoices')).toBe('10 / span 3 | 1 / span 2')
     expect(cells('customers')).toBe('1 / span 3 | 3 / span 2')
@@ -370,6 +375,22 @@ describe('Dashboard with an arrangement', () => {
 
     expect(keys()).toEqual(['invoices'])
     expect(requested('/inventory')).toBe(false)
+  })
+
+  /** Stored while the right was there: without it nothing is drawn and nothing is asked. */
+  it('dashboardPassesOverAStatisticWithoutItsRightTest', async () => {
+    stored = {
+      widgets: [
+        at('offers', 0, 0),
+        at('invoicedRevenue', 0, 2, 6, 4),
+        at('revenueByCustomer', 6, 2, 6, 4),
+      ],
+      lockVersion: 0,
+    }
+    await render(session(['OFFER_READ', 'PARTNER_READ']))
+
+    expect(keys()).toEqual(['offers'])
+    expect(requested('/invoice-statistics')).toBe(false)
   })
 
   it('dashboardWithoutWidgetsTest', async () => {
@@ -542,6 +563,8 @@ describe('adjusting the dashboard', () => {
       'AufträgeAnzahl Entwürfe',
       'NachfassenIhre fälligen Erinnerungen zu Offerten',
       'Letzte AufträgeDie neusten Aufträge mit Betrag und Status',
+      'Fakturierter UmsatzLaufendes Jahr und zwölf Monate, neben dem Vorjahr',
+      'Umsatz nach KundeDie grössten Kunden der letzten zwölf Monate',
     ])
 
     await click('AufträgeAnzahl Entwürfe')
@@ -550,6 +573,21 @@ describe('adjusting the dashboard', () => {
     expect(cells('orders')).toBe('4 / span 3 | 1 / span 2')
     expect(document.activeElement).toBe(frame('orders'))
     expect(announced()).toBe('Aufträge hinzugefügt: Spalte 4, Zeile 1, 3 breit, 2 hoch.')
+  })
+
+  it('addAStatisticTest', async () => {
+    stored = { widgets: [at('invoices', 0, 0)], lockVersion: 0 }
+    await render(session(['INVOICE_READ']))
+    expect(requested('/invoice-statistics')).toBe(false)
+    await click('Anpassen')
+
+    await click('Widget hinzufügen')
+    await click('Fakturierter UmsatzLaufendes Jahr und zwölf Monate, neben dem Vorjahr')
+    expect(cells('invoicedRevenue')).toBe('4 / span 6 | 1 / span 4')
+    expect(frame('invoicedRevenue').textContent).toContain('Noch keine Rechnung ausgestellt.')
+
+    await click('Fertig')
+    expect(stored.widgets).toContainEqual(at('invoicedRevenue', 3, 0, 6, 4))
   })
 
   it('addWithNothingLeftTest', async () => {

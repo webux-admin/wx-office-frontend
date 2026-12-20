@@ -6,6 +6,7 @@ import type { Widget } from './catalogue'
 const GROUPS: { kind: Widget['kind']; title: string }[] = [
   { kind: 'tile', title: 'Kacheln' },
   { kind: 'list', title: 'Listen' },
+  { kind: 'statistic', title: 'Statistiken' },
 ]
 
 /**

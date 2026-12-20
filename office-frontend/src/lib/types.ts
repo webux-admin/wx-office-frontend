@@ -578,6 +578,65 @@ export type DashboardAnswer = {
   layout?: DashboardLayout
 }
 
+// --- invoice statistics --------------------------------------------------------
+
+/**
+ * The invoiced revenue: issued invoices less issued Gutschriften, without VAT, by document date
+ * (backend `InvoicedRevenueDto`, ADR-0202).
+ */
+export type InvoicedRevenue = {
+  /** Today in Zurich; the year runs up to this day. */
+  asOf: string
+  /** The same day a year before. */
+  previousYearAsOf: string
+  /** One entry per bookkeeping currency, never added up; empty before the first invoice. */
+  currencies: RevenueInCurrency[]
+}
+
+/** The invoiced revenue in one bookkeeping currency. */
+export type RevenueInCurrency = {
+  currencyCode: string
+  yearToDate: number
+  previousYearToDate: number
+  /** In per cent, to one decimal. Missing where the year before was not above 0.00. */
+  changePercent?: number
+  /** Twelve months, oldest first, the last one the running month. */
+  months: RevenueMonth[]
+}
+
+/** One whole calendar month. */
+export type RevenueMonth = {
+  /** `yyyy-MM` */
+  month: string
+  net: number
+  /** How many invoices, Gutschriften not counted. */
+  invoices: number
+  previousYearNet: number
+}
+
+/**
+ * The customers with the largest invoiced revenue of the last twelve months (backend
+ * `RevenueByCustomerDto`, ADR-0202).
+ */
+export type RevenueByCustomer = {
+  from: string
+  to: string
+  /** One entry per bookkeeping currency; empty before the first invoice. */
+  currencies: CustomersInCurrency[]
+}
+
+/** The ranking in one bookkeeping currency; customers and others add up to the total. */
+export type CustomersInCurrency = {
+  currencyCode: string
+  total: number
+  customers: RankedCustomer[]
+  /** How many customers are not in the list, and what they were invoiced together. */
+  otherCustomers: number
+  otherNet: number
+}
+
+export type RankedCustomer = { partnerId: number; name: string; net: number }
+
 // --- product -----------------------------------------------------------------
 
 export type ProductType = 'GOODS' | 'SERVICE'

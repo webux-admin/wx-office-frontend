@@ -1,5 +1,7 @@
 import {
   BellRing,
+  ChartColumn,
+  ChartBarDecreasing,
   ClipboardList,
   FileText,
   ListOrdered,
@@ -29,7 +31,9 @@ import {
   type SalesDocumentKind,
 } from '../../lib/salesDocument'
 import { CountTile, type CountTileContent } from './CountTile'
+import { CustomerRanking } from './CustomerRanking'
 import { DueReminders } from './DueReminders'
+import { InvoicedRevenue } from './InvoicedRevenue'
 import {
   countQuery,
   draftsQuery,
@@ -62,8 +66,11 @@ export type Widget = {
   /** What it shows, for the dialog that adds it. */
   description: string
   icon: LucideIcon
-  /** Tiles come first in the standard, lists below them. */
-  kind: StandardWidget['kind']
+  /**
+   * Tiles come first in the standard, lists below them. A statistic is not part of the standard:
+   * whoever wants one adds it.
+   */
+  kind: StandardWidget['kind'] | 'statistic'
   permission: string
   /** Set where it belongs to a module the tenant may have switched off. */
   module?: LicensedModuleCode
@@ -87,6 +94,12 @@ const LIST: Pick<Widget, 'kind' | 'size' | 'limits'> = {
   kind: 'list',
   size: { width: 6, height: 4 },
   limits: { min: { width: 4, height: 2 }, max: { width: 12, height: 12 } },
+}
+
+/** Half the width, like a list, with the figure and its chart. */
+const STATISTIC: Pick<Widget, 'kind' | 'size'> = {
+  kind: 'statistic',
+  size: { width: 6, height: 4 },
 }
 
 /** A tile with one number on it. */
@@ -123,7 +136,7 @@ function draftsTile(
 
 /**
  * Every widget of the overview, in the order of the standard: the sale, the master data, then the
- * lists.
+ * lists. The statistics come last and are not part of it.
  *
  * <p>The one place a widget is named. A module without a controller has none: a number nobody
  * computed is worse than no tile at all.
@@ -242,5 +255,25 @@ export const WIDGETS: readonly Widget[] = [
     records: (tenantId) =>
       recentOrdersQuery(tenantId, listRowsThatFit(LIST.size.height, BADGE_ROW_REM)),
     draw: ({ tenantId, size }) => <RecentOrders tenantId={tenantId} height={size.height} />,
+  },
+  {
+    ...STATISTIC,
+    key: 'invoicedRevenue',
+    name: 'Fakturierter Umsatz',
+    description: 'Laufendes Jahr und zwölf Monate, neben dem Vorjahr',
+    icon: ChartColumn,
+    permission: INVOICE_KIND.rights.read,
+    limits: { min: { width: 4, height: 2 }, max: { width: 12, height: 8 } },
+    draw: (place) => <InvoicedRevenue {...place} />,
+  },
+  {
+    ...STATISTIC,
+    key: 'revenueByCustomer',
+    name: 'Umsatz nach Kunde',
+    description: 'Die grössten Kunden der letzten zwölf Monate',
+    icon: ChartBarDecreasing,
+    permission: INVOICE_KIND.rights.read,
+    limits: { min: { width: 4, height: 3 }, max: { width: 12, height: 6 } },
+    draw: ({ tenantId, size }) => <CustomerRanking tenantId={tenantId} height={size.height} />,
   },
 ]

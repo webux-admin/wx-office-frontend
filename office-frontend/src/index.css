@@ -120,6 +120,13 @@
   --color-module-zahlungen: #4a5d2a;
   --color-module-system: #4a3f6b;
 
+  /* The marks of a chart (frontend ADR-0115): the series in their fixed order, and the neutral
+     line of what a period is measured against. Both series hold 3:1 on a card and stay apart for
+     colour-blind eyes; text in a chart wears the text colours, never these. */
+  --color-chart-1: #1a7a58;
+  --color-chart-2: #bd7a1c;
+  --color-chart-comparison: #6c675e;
+
   --shadow-card: 0 0.125rem 1rem rgba(26, 25, 23, 0.06);
   /* Something held in the hand, above everything else on the page. */
   --shadow-lifted: 0 0.25rem 0.5rem rgba(26, 25, 23, 0.1), 0 1rem 2.5rem rgba(26, 25, 23, 0.18);
@@ -268,6 +275,10 @@
     --color-module-buchhaltung: #8b5074;
     --color-module-zahlungen: #64803c;
     --color-module-system: #66599b;
+
+    --color-chart-1: #3fa07a;
+    --color-chart-2: #b5812f;
+    --color-chart-comparison: #a8a29a;
 
     --shadow-card: 0 0.125rem 1rem rgba(0, 0, 0, 0.45);
     --shadow-lifted: 0 0.25rem 0.5rem rgba(0, 0, 0, 0.5), 0 1rem 2.5rem rgba(0, 0, 0, 0.6);

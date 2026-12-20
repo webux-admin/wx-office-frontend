@@ -14,7 +14,7 @@ import {
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import type { Step } from '../../dashboard/draft'
-import { menuPlacement } from '../../dashboard/menuPlacement'
+import { besidePlacement } from '../../lib/besidePlacement'
 import { remInPixels } from '../../lib/dropdownPlacement'
 import { nextIndex } from '../../lib/keyboardList'
 
@@ -76,7 +76,7 @@ export function WidgetMenu({
     menu.current = element
     const widget = button.current?.closest('[data-widget]')
     if (element === null || !widget) return
-    const { left, top } = menuPlacement(
+    const { left, top } = besidePlacement(
       widget.getBoundingClientRect(),
       element.getBoundingClientRect(),
       { width: window.innerWidth, height: window.innerHeight },

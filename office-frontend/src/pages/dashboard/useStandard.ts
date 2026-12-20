@@ -23,7 +23,7 @@ export type Standard = {
  *
  * <p>A list without a row is left out, as the overview has always done; one that could not be
  * read stays and says so. The reminders show every one that is due, so their list grows with
- * them.
+ * them. A statistic is never part of it.
  *
  * @param tenantId the active tenant
  * @param widgets the widgets this user may see
@@ -45,11 +45,11 @@ export function useStandard(
   const rows = new Map(lists.map(({ key }, index) => [key, answers[index].data]))
   const failed = new Set(lists.filter((_, index) => answers[index].isError).map(({ key }) => key))
 
-  const sized = widgets.map(({ key, kind, size }) => ({
-    key,
-    kind,
-    size: { ...size, height: heightForListRows(rows.get(key) ?? 0, size.height) },
-  }))
+  const sized = widgets.flatMap(({ key, kind, size }) =>
+    kind === 'statistic'
+      ? []
+      : [{ key, kind, size: { ...size, height: heightForListRows(rows.get(key) ?? 0, size.height) } }],
+  )
   const hasSomething = (key: string) =>
     !rows.has(key) || failed.has(key) || (rows.get(key) ?? 0) > 0
   const shown = sized.filter((widget) => hasSomething(widget.key))

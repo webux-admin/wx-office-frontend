@@ -9,6 +9,7 @@ import {
   formatPercent,
   formatQuantity,
   formatRelativeTime,
+  formatShortAmount,
   formatUid,
   initialsOf,
   isCompleteIsoDate,
@@ -55,6 +56,22 @@ describe('formatCount', () => {
 
   it('formatCountWithoutValueTest', () => {
     expect(formatCount(undefined)).toBe('-')
+  })
+})
+
+describe('formatShortAmount', () => {
+  it('formatShortAmountTest', () => {
+    expect(formatShortAmount(20000)).toBe(`20${GROUP}000`)
+    expect(formatShortAmount(2500000)).toBe('2.5\u00a0Mio.')
+    expect(formatShortAmount(3000000000)).toBe('3\u00a0Mrd.')
+  })
+
+  /** Every mark of one scale is written alike, the small ones and those below zero too. */
+  it('formatShortAmountAtTheEdgesTest', () => {
+    expect(formatShortAmount(0)).toBe('0')
+    expect(formatShortAmount(-5000)).toBe(`-5${GROUP}000`)
+    expect(formatShortAmount(2.5)).toBe('2.5')
+    expect(formatShortAmount(0.05)).toBe('0.05')
   })
 })
 

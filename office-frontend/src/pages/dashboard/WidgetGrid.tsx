@@ -9,7 +9,7 @@ import {
   rowCount,
   type Placement,
 } from '../../dashboard/grid'
-import type { Box } from '../../dashboard/menuPlacement'
+import type { Box } from '../../lib/besidePlacement'
 import type { Widget } from './catalogue'
 import { ResizeGrips } from './ResizeGrips'
 import { useWidgetDrag } from './useWidgetDrag'
@@ -58,9 +58,9 @@ const GRID_STYLE: StyleWithVariables = {
  * The widgets on their grid.
  *
  * <p>From 1024 px on every widget lies in its cells. Below, the same widgets follow one another in
- * reading order, tiles two abreast and lists over the full width: twelve columns on a telephone
- * would be twelve slivers. Both come from one tree and the stylesheet, so nothing is drawn twice
- * and no window width has to be watched.
+ * reading order, tiles two abreast and everything else over the full width: twelve columns on a
+ * telephone would be twelve slivers. Both come from one tree and the stylesheet, so nothing is
+ * drawn twice and no window width has to be watched.
  *
  * <p>The widgets stand in the tree in reading order too, which is the order Tab goes through.
  * During a drag they keep the order from before it: the new one counts once the widget is let go.
@@ -234,7 +234,9 @@ function WidgetFrame({
     ...(floating ? floatingAt(dragging.taken) : {}),
   }
   const className = `${enterIndex === undefined ? '' : 'dashboard-enter'} relative min-w-0 rounded-[var(--radius-lg)] lg:col-(--widget-columns) lg:row-(--widget-rows) ${
-    widget.kind === 'list' ? `max-lg:col-span-2 ${listInset(placement, adjusting !== undefined)}` : ''
+    widget.kind === 'tile' ? '' : 'max-lg:col-span-2'
+  } ${
+    widget.kind === 'list' ? listInset(placement, adjusting !== undefined) : ''
   }`
   // `inert` takes the content off the pointer, the keyboard and the screen reader at once. The
   // wrapper stands there in both states, so switching over mounts and asks nothing again.

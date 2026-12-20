@@ -7,6 +7,13 @@ const AMOUNT = new Intl.NumberFormat('de-CH', {
 
 const COUNT = new Intl.NumberFormat('de-CH')
 
+const SHORT_AMOUNT = new Intl.NumberFormat('de-CH', {
+  notation: 'compact',
+  maximumFractionDigits: 1,
+  // Otherwise 5000 would stand over 10'000.
+  useGrouping: 'always',
+})
+
 const QUANTITY = new Intl.NumberFormat('de-CH', { maximumFractionDigits: 3 })
 
 // `numeric: 'auto'` so a distance of zero reads "jetzt" rather than "in 0 Sekunden".
@@ -38,6 +45,17 @@ const LONG_DATE = new Intl.DateTimeFormat('de-CH', {
 export function formatAmount(value: number | undefined | null): string {
   if (value === undefined || value === null || Number.isNaN(value)) return '-'
   return AMOUNT.format(value)
+}
+
+/**
+ * Formats a round amount as short as it can be, for the scale of a chart: `20'000`, `2.5 Mio.`,
+ * `0.50`. Never for an amount somebody relies on, because it rounds.
+ *
+ * @param value the amount
+ * @returns the short notation
+ */
+export function formatShortAmount(value: number): string {
+  return value !== 0 && Math.abs(value) < 1 ? formatAmount(value) : SHORT_AMOUNT.format(value)
 }
 
 /**

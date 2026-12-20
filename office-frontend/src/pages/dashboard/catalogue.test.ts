@@ -28,8 +28,21 @@ describe('WIDGETS', () => {
         'dueReminders',
         'recentPartners',
         'recentOrders',
+        'invoicedRevenue',
+        'revenueByCustomer',
       ]),
     )
+  })
+
+  /** What a tenant turns over is for whoever may read the invoices, whichever module runs. */
+  it('statisticsOfTheInvoicesNeedTheirRightTest', () => {
+    const statistics = WIDGETS.filter(({ kind }) => kind === 'statistic')
+
+    expect(statistics.map(({ key }) => key)).toEqual(['invoicedRevenue', 'revenueByCustomer'])
+    for (const { permission, module } of statistics) {
+      expect(permission).toBe('INVOICE_READ')
+      expect(module).toBeUndefined()
+    }
   })
 
   it('widgetSizesLieWithinTheirLimitsAndTheGridTest', () => {
