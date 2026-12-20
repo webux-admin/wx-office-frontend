@@ -1,5 +1,4 @@
 import { useEffect, type RefObject } from 'react'
-import type { Draft } from '../../dashboard/draft'
 
 /** Where the keyboard goes on after a change: a button of the page head, or a widget. */
 export type FocusTarget = { on: 'adjust' } | { on: 'add' } | { on: 'widget'; key: string }
@@ -10,12 +9,13 @@ export type FocusTarget = { on: 'adjust' } | { on: 'add' } | { on: 'widget'; key
  * widget, the button «Anpassen» itself.
  *
  * @param target what comes next; a new object moves the focus again, also to the same place
- * @param draft the arrangement being worked on; the widget being moved in it is kept on screen
+ * @param stepped the widget that just took a step, which is kept on screen. A dragged one is not:
+ *   it lies where the user sees it, and the page must not move under the pointer
  * @param places where those things are on the page
  */
 export function useFocusTarget(
   target: FocusTarget | null,
-  draft: Draft | null,
+  stepped: { key: string } | null,
   places: {
     board: RefObject<HTMLElement | null>
     adjustButton: RefObject<HTMLElement | null>
@@ -32,9 +32,9 @@ export function useFocusTarget(
   }, [target, board, adjustButton, addButton])
 
   useEffect(() => {
-    const held = draft?.held
-    if (held) frameOf(board.current, held.key)?.scrollIntoView?.({ block: 'nearest' })
-  }, [draft, board])
+    if (stepped === null) return
+    frameOf(board.current, stepped.key)?.scrollIntoView?.({ block: 'nearest' })
+  }, [stepped, board])
 }
 
 /** The frame of a widget on the page. */

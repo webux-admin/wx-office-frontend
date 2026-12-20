@@ -121,6 +121,8 @@
   --color-module-system: #4a3f6b;
 
   --shadow-card: 0 0.125rem 1rem rgba(26, 25, 23, 0.06);
+  /* Something held in the hand, above everything else on the page. */
+  --shadow-lifted: 0 0.25rem 0.5rem rgba(26, 25, 23, 0.1), 0 1rem 2.5rem rgba(26, 25, 23, 0.18);
 
   /*
    * The print form designer. Paper is paper: the sheet and everything drawn on it keep the
@@ -268,6 +270,7 @@
     --color-module-system: #66599b;
 
     --shadow-card: 0 0.125rem 1rem rgba(0, 0, 0, 0.45);
+    --shadow-lifted: 0 0.25rem 0.5rem rgba(0, 0, 0, 0.5), 0 1rem 2.5rem rgba(0, 0, 0, 0.6);
 
     /* The table under the sheet goes dark; the sheet itself stays white. */
     --color-workspace: #100f0d;
@@ -498,6 +501,27 @@
      than the widgets between them. */
   :root[data-theme='dark'] .dashboard-cells {
     opacity: 0.4;
+  }
+
+  /* Where a dragged widget snaps to (frontend ADR-0114). It reaches out as far as the frame of a
+     widget, so it shows around the one that floats right above it. */
+  .dashboard-landing {
+    position: absolute;
+    inset: -0.25rem;
+    border: 0.125rem solid var(--color-accent-text);
+    border-radius: var(--radius-lg);
+    background-color: color-mix(in srgb, var(--color-accent-text) 16%, transparent);
+  }
+
+  /* The grip in the lower right corner of a widget: its frame, drawn strong there. */
+  .dashboard-corner {
+    right: 0.25rem;
+    bottom: 0.25rem;
+    width: 0.875rem;
+    height: 0.875rem;
+    border: solid currentColor;
+    border-width: 0 0.1875rem 0.1875rem 0;
+    border-bottom-right-radius: var(--radius-lg);
   }
 
   /* The tiles of the overview come in one after the other, once, when the page opens. */

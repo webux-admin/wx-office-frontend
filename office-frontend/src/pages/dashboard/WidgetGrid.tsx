@@ -1,5 +1,6 @@
-import type { CSSProperties, KeyboardEvent } from 'react'
-import type { Step } from '../../dashboard/draft'
+import { useRef, type CSSProperties, type KeyboardEvent } from 'react'
+import { SPARE_ROWS, type Grip } from '../../dashboard/dragging'
+import { widgetOf, type Draft, type Step } from '../../dashboard/draft'
 import { placeText } from '../../dashboard/describe'
 import {
   GRID_COLUMNS,
@@ -8,7 +9,10 @@ import {
   rowCount,
   type Placement,
 } from '../../dashboard/grid'
+import type { Box } from '../../dashboard/menuPlacement'
 import type { Widget } from './catalogue'
+import { ResizeGrips } from './ResizeGrips'
+import { useWidgetDrag } from './useWidgetDrag'
 import { WidgetMenu } from './WidgetMenu'
 
 /** Styles that hand custom properties to the stylesheet, which `CSSProperties` does not know. */
@@ -16,15 +20,26 @@ type StyleWithVariables = CSSProperties & Record<`--${string}`, string>
 
 /** What the grid needs to let its widgets be moved. */
 export type Adjusting = {
-  /** The id of the sentence that explains the keys. */
+  /** The id of the sentence that explains how to move a widget. */
   helpId: string
+  /** The arrangement being worked on. */
+  draft: Draft
+  /** Whether it is being stored, when nothing can be dragged any more. */
+  saving: boolean
   canStep: (key: string, step: Step) => boolean
   onStep: (key: string, step: Step) => void
   onRemove: (key: string) => void
+  /** A widget was let go at another place or in another size; the draft has that in it. */
+  onDrop: (key: string, changed: Draft) => void
 }
 
-/** Free rows under the last widget while adjusting, so there is always somewhere to go. */
-const SPARE_ROWS = 2
+/** What the pointer looks like while it holds a widget. */
+const CURSOR_OF: Record<Grip, string> = {
+  move: 'cursor-grabbing',
+  right: 'cursor-ew-resize',
+  bottom: 'cursor-ns-resize',
+  corner: 'cursor-nwse-resize',
+}
 
 /** The arrow keys, as steps of one cell: alone they move, with Shift they change the size. */
 const ARROWS: Partial<Record<string, { columns: number; rows: number }>> = {
@@ -48,6 +63,7 @@ const GRID_STYLE: StyleWithVariables = {
  * and no window width has to be watched.
  *
  * <p>The widgets stand in the tree in reading order too, which is the order Tab goes through.
+ * During a drag they keep the order from before it: the new one counts once the widget is let go.
  */
 export function WidgetGrid({
   tenantId,
@@ -66,14 +82,31 @@ export function WidgetGrid({
   /** Left out, the overview is only looked at. */
   adjusting?: Adjusting
 }) {
+  const board = useRef<HTMLDivElement>(null)
+  const { drag: underWay, onPointerDown } = useWidgetDrag(
+    board,
+    adjusting === undefined || adjusting.saving ? null : adjusting.draft,
+    (key) => widgets.get(key)?.limits,
+    (key, changed) => adjusting?.onDrop(key, changed),
+  )
+  const drag = adjusting === undefined ? null : underWay
+  const landing = drag?.grip === 'move' ? widgetOf(drag.preview, drag.key) : undefined
+  // Every place a widget can be dropped at stays on the page, also while the lowest one is held.
+  const rows = Math.max(rowCount(placements), rowCount(drag?.preview.placements ?? []))
   const spareRow: StyleWithVariables = {
-    '--widget-rows': `${rowCount(placements) + 1} / span ${SPARE_ROWS}`,
+    '--widget-rows': `${rows + 1} / span ${SPARE_ROWS}`,
   }
 
   return (
     <div
-      style={GRID_STYLE}
-      className="relative grid grid-cols-2 gap-(--dashboard-gap) lg:auto-rows-(--dashboard-row) lg:grid-cols-12"
+      ref={board}
+      onPointerDown={onPointerDown}
+      style={{ ...GRID_STYLE, minHeight: drag?.keptHeight }}
+      className={`relative grid grid-cols-2 gap-(--dashboard-gap) lg:auto-rows-(--dashboard-row) lg:grid-cols-12 ${
+        // A press that misses a widget by a hair must not select the text of the page instead, and
+        // the browser must not scroll after a widget that gives way.
+        adjusting === undefined ? '' : 'select-none [overflow-anchor:none]'
+      } ${drag === null ? '' : CURSOR_OF[drag.grip]}`}
     >
       {adjusting !== undefined && (
         <>
@@ -81,6 +114,7 @@ export function WidgetGrid({
           <div aria-hidden style={spareRow} className="hidden lg:row-(--widget-rows) lg:block" />
         </>
       )}
+      {landing !== undefined && <Landing placement={landing} />}
       {placements.map((placement, index) => {
         const widget = widgets.get(placement.key)
         return widget === undefined ? null : (
@@ -91,11 +125,42 @@ export function WidgetGrid({
             placement={placement}
             enterIndex={entering && widget.kind === 'tile' ? index : undefined}
             adjusting={adjusting}
+            dragging={
+              drag === null
+                ? undefined
+                : {
+                    grip: drag.key === placement.key ? drag.grip : undefined,
+                    taken: drag.taken,
+                    placement: widgetOf(drag.preview, placement.key) ?? placement,
+                  }
+            }
           />
         )
       })}
     </div>
   )
+}
+
+/** The cells a dragged widget snaps to when it is let go. */
+function Landing({ placement }: { placement: Placement }) {
+  return (
+    <div
+      aria-hidden
+      data-landing
+      style={cellsOf(placement)}
+      className="relative hidden lg:col-(--widget-columns) lg:row-(--widget-rows) lg:block"
+    >
+      <span className="dashboard-landing" />
+    </div>
+  )
+}
+
+/** The cells of a widget, for the stylesheet, which counts from 1. */
+function cellsOf({ column, row, width, height }: Placement): StyleWithVariables {
+  return {
+    '--widget-columns': `${column + 1} / span ${width}`,
+    '--widget-rows': `${row + 1} / span ${height}`,
+  }
 }
 
 /** The empty cells behind the widgets, so it shows where one can go. */
@@ -124,29 +189,49 @@ function listInset({ column, width }: Placement, framed: boolean): string {
   return `${column > 0 ? 'lg:pl-2' : ''} ${column + width < GRID_COLUMNS ? 'lg:pr-2' : ''}`
 }
 
+/** What a drag under way means for one widget. */
+type Dragging = {
+  /** What this widget is held by, undefined for all the others. */
+  grip: Grip | undefined
+  /** Where the held widget was taken, in pixels of the window. */
+  taken: Box
+  /** Where this one lies as long as the drag stays there: giving way, or in its new size. */
+  placement: Placement
+}
+
 /**
  * One widget in its place. While the overview is adjusted it is a thing to be moved: its links are
- * mute, the arrow keys move it and its menu offers the same.
+ * mute, it can be dragged and resized, the arrow keys do the same and so does its menu.
+ *
+ * <p>A widget being moved leaves the grid and floats in the window, so it stays under the pointer
+ * while the page scrolls and never makes the page any longer.
  */
 function WidgetFrame({
   tenantId,
   widget,
-  placement,
+  placement: settled,
   enterIndex,
   adjusting,
+  dragging,
 }: {
   tenantId: number
   widget: Widget
+  /** Where it lies, apart from a drag under way. */
   placement: Placement
   /** When it comes in, counted from 0. Left out, it is simply there. */
   enterIndex?: number
   adjusting?: Adjusting
+  /** Left out, nothing is being dragged. */
+  dragging?: Dragging
 }) {
-  const { key, column, row, width, height } = placement
+  const { key } = settled
+  const floating = dragging?.grip === 'move'
+  const placement = dragging === undefined || floating ? settled : dragging.placement
+  const { width, height } = placement
   const style: StyleWithVariables = {
-    '--widget-columns': `${column + 1} / span ${width}`,
-    '--widget-rows': `${row + 1} / span ${height}`,
+    ...cellsOf(placement),
     ...(enterIndex === undefined ? {} : { '--widget-index': `${enterIndex}` }),
+    ...(floating ? floatingAt(dragging.taken) : {}),
   }
   const className = `${enterIndex === undefined ? '' : 'dashboard-enter'} relative min-w-0 rounded-[var(--radius-lg)] lg:col-(--widget-columns) lg:row-(--widget-rows) ${
     widget.kind === 'list' ? `max-lg:col-span-2 ${listInset(placement, adjusting !== undefined)}` : ''
@@ -180,28 +265,48 @@ function WidgetFrame({
     )
   }
 
+  const resizing = dragging?.grip !== undefined && !floating
   return (
     <div
       data-widget={key}
       style={style}
       tabIndex={0}
       role="group"
-      aria-label={`${widget.name}, ${placeText(placement)}`}
+      // Where it lies and not where it is being dragged: a reader would say every cell of the way.
+      aria-label={`${widget.name}, ${placeText(settled)}`}
       aria-describedby={adjusting.helpId}
       onKeyDown={onKeyDown}
-      className={`${className} group/widget scroll-my-6 cursor-default bg-canvas outline-offset-4`}
+      className={`${className} group/widget scroll-my-6 bg-canvas outline-offset-4 lg:touch-none ${
+        dragging === undefined ? 'lg:cursor-grab' : ''
+      } ${floating || resizing ? 'z-20 outline-none' : ''} ${floating ? 'shadow-lifted' : ''}`}
     >
       {content}
       <span
         aria-hidden
-        className="pointer-events-none absolute -inset-1 rounded-[var(--radius-lg)] border border-dashed border-text-tertiary/60 group-focus-visible/widget:border-transparent"
+        className={`pointer-events-none absolute rounded-[var(--radius-lg)] border ${
+          floating
+            ? 'inset-0 border-text-tertiary/60'
+            : resizing
+              ? '-inset-1 border-accent-text'
+              : '-inset-1 border-dashed border-text-tertiary/60 group-focus-visible/widget:border-transparent'
+        }`}
       />
-      <WidgetMenu
-        name={widget.name}
-        canStep={(step) => adjusting.canStep(key, step)}
-        onStep={(step) => adjusting.onStep(key, step)}
-        onRemove={() => adjusting.onRemove(key)}
-      />
+      {!floating && (
+        <>
+          <ResizeGrips flat={height === 1} held={dragging?.grip} idle={dragging === undefined} />
+          <WidgetMenu
+            name={widget.name}
+            canStep={(step) => adjusting.canStep(key, step)}
+            onStep={(step) => adjusting.onStep(key, step)}
+            onRemove={() => adjusting.onRemove(key)}
+          />
+        </>
+      )}
     </div>
   )
+}
+
+/** Out of the grid and into the window, where the widget was taken. The pointer does the rest. */
+function floatingAt({ left, top, width, height }: Box): CSSProperties {
+  return { position: 'fixed', left, top, width, height }
 }

@@ -47,9 +47,12 @@ export type AdjustingState = {
   announcement: string
   /** Where the keyboard goes on, null before the first change. */
   focus: FocusTarget | null
+  /** The widget that took the last step, null before the first; a new object with each step. */
+  stepped: { key: string } | null
   start: () => void
   canStep: (key: string, step: Step) => boolean
   step: (key: string, step: Step) => void
+  drop: (key: string, changed: Draft) => void
   remove: (key: string) => void
   add: (widget: Widget) => void
   reset: () => void
@@ -79,6 +82,7 @@ export function useAdjusting({
   const [draft, setDraft] = useState<Draft | null>(null)
   const [announcement, setAnnouncement] = useState('')
   const [focus, setFocus] = useState<FocusTarget | null>(null)
+  const [stepped, setStepped] = useState<{ key: string } | null>(null)
 
   const finish = (said: string) => {
     setDraft(null)
@@ -123,7 +127,14 @@ export function useAdjusting({
     if (draft === null) return
     const next = after(draft, key, taken)
     setDraft(next)
+    setStepped({ key })
     setAnnouncement(changeText(nameOf(key), draft, next, key))
+  }
+
+  const drop = (key: string, changedDraft: Draft) => {
+    if (draft === null) return
+    setDraft(changedDraft)
+    setAnnouncement(changeText(nameOf(key), draft, changedDraft, key))
   }
 
   const remove = (key: string) => {
@@ -170,9 +181,11 @@ export function useAdjusting({
     error: save.error,
     announcement,
     focus,
+    stepped,
     start,
     canStep: (key, taken) => draft !== null && after(draft, key, taken) !== draft,
     step,
+    drop,
     remove,
     add,
     reset,

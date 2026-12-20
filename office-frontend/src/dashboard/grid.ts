@@ -5,7 +5,7 @@ import type { WidgetPlacement } from '../lib/types'
  * when one of them moves.
  *
  * <p>Pure arithmetic in cells, without React and without pixels, so every way of moving a widget
- * — the keyboard, the menu, later the pointer — ends in the same arrangement (ADR-0113). The
+ * — the keyboard, the menu, the pointer — ends in the same arrangement (ADR-0113). The
  * bounds are those the server checks (backend ADR-0201).
  */
 

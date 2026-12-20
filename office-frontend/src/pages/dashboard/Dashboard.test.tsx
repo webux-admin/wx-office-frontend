@@ -655,3 +655,310 @@ describe('adjusting the dashboard', () => {
     expect(stored.widgets).toEqual([at('offers', 1, 0), at('inventory', 3, 2)])
   })
 })
+
+describe('dragging on the dashboard', () => {
+  /** A cell every 100 pixels to the right and every 88 down, as on a wide window. */
+  const CELL = { width: 84, height: 72, gap: 16 }
+  let columns: number
+
+  /** First cell and how many, as the stylesheet gets them; the grid itself begins at 0. */
+  function cellsIn({ style }: HTMLElement, name: string): [number, number] {
+    const [, first, span] = /^(\d+) \/ span (\d+)$/.exec(style.getPropertyValue(name)) ?? []
+    return first === undefined ? [0, 0] : [Number(first) - 1, Number(span)]
+  }
+
+  /** The grid as a browser would lay it out; jsdom lays out nothing. */
+  function layOut() {
+    const styleOf = window.getComputedStyle.bind(window)
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((element) =>
+      element.querySelector(':scope > [data-widget]') === null
+        ? styleOf(element)
+        : // The three values the grid is asked for; the other hundreds are never read.
+          ({
+            gridTemplateColumns: Array.from({ length: columns }, () => `${CELL.width}px`).join(' '),
+            gridAutoRows: `${CELL.height}px`,
+            columnGap: `${CELL.gap}px`,
+          } as CSSStyleDeclaration),
+    )
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const [column, width] = cellsIn(this, '--widget-columns')
+      const [row, height] = cellsIn(this, '--widget-rows')
+      return new DOMRect(
+        column * 100,
+        row * 88,
+        Math.max(0, width * 100 - CELL.gap),
+        Math.max(0, height * 88 - CELL.gap),
+      )
+    })
+  }
+
+  beforeEach(() => {
+    columns = 12
+    layOut()
+    stored = { widgets: [at('offers', 0, 0), at('orders', 3, 0)], lockVersion: 4 }
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  async function point(
+    type: string,
+    on: Element,
+    [clientX, clientY]: [number, number],
+    rest: PointerEventInit = {},
+  ): Promise<void> {
+    await act(async () => {
+      const event = new PointerEvent(type, {
+        pointerId: 1,
+        isPrimary: true,
+        button: type === 'pointermove' ? -1 : 0,
+        buttons: type === 'pointerup' ? 0 : 1,
+        clientX,
+        clientY,
+        bubbles: true,
+        cancelable: true,
+        ...rest,
+      })
+      on.dispatchEvent(event)
+    })
+  }
+
+  /** Takes something and pulls it along, without letting go. */
+  async function pull(on: Element, ...way: [number, number][]): Promise<void> {
+    await point('pointerdown', on, [500, 300])
+    for (const [right, down] of way) {
+      await point('pointermove', on, [500 + right, 300 + down])
+    }
+  }
+
+  async function letGo(on: Element): Promise<void> {
+    await point('pointerup', on, [500, 300])
+  }
+
+  function grip(key: string, name: string): Element {
+    const found = frame(key).querySelector(`[data-grip="${name}"]`)
+    if (found === null) throw new Error(`Kein Griff «${name}» an ${key}`)
+    return found
+  }
+
+  /** Where the held widget would land, undefined while none is being moved. */
+  function landing(): string | undefined {
+    const found = document.querySelector<HTMLElement>('[data-landing]')
+    if (found === null) return undefined
+    const { style } = found
+    return `${style.getPropertyValue('--widget-columns')} | ${style.getPropertyValue('--widget-rows')}`
+  }
+
+  it('dragMovesAWidgetAndDoneStoresItTest', async () => {
+    await render()
+    await click('Anpassen')
+
+    await pull(frame('offers'), [120, 10], [290, 30])
+
+    // It follows the pointer by itself, what is in its way has gone, and nothing is said yet.
+    expect(frame('offers').style.position).toBe('fixed')
+    expect(frame('offers').style.translate).toBe('290px 30px')
+    expect(landing()).toBe('4 / span 3 | 1 / span 2')
+    expect(cells('orders')).toBe('4 / span 3 | 3 / span 2')
+    expect(announced()).toBe('Die Übersicht wird angepasst.')
+
+    await letGo(frame('offers'))
+
+    expect(landing()).toBeUndefined()
+    expect(frame('offers').style.position).toBe('')
+    expect(frame('offers').style.translate).toBe('')
+    expect(cells('offers')).toBe('4 / span 3 | 1 / span 2')
+    expect(document.activeElement).toBe(frame('offers'))
+    expect(announced()).toBe(
+      'Offerten: Spalte 4, Zeile 1, 3 breit, 2 hoch. Ein anderes Widget ist verschoben.',
+    )
+
+    await click('Fertig')
+
+    expect(writes().map(({ body }) => body)).toEqual([
+      { widgets: [at('offers', 3, 0), at('orders', 3, 2)], lockVersion: 4 },
+    ])
+  })
+
+  /** The tree keeps its order as long as something is held, and Tab has the new one after it. */
+  it('dragOrdersTheWidgetsOnceItIsOverTest', async () => {
+    await render()
+    await click('Anpassen')
+
+    await pull(frame('orders'), [-310, 0])
+    expect(cells('offers')).toBe('1 / span 3 | 3 / span 2')
+    expect(keys()).toEqual(['offers', 'orders'])
+    await letGo(frame('orders'))
+
+    expect(keys()).toEqual(['orders', 'offers'])
+  })
+
+  it('dragThereAndBackChangesNothingTest', async () => {
+    await render()
+    await click('Anpassen')
+
+    await pull(frame('offers'), [300, 0], [600, 200], [20, 30])
+    expect(cells('orders')).toBe('4 / span 3 | 1 / span 2')
+    await letGo(frame('offers'))
+
+    expect(cells('offers')).toBe('1 / span 3 | 1 / span 2')
+    expect(announced()).toBe('Die Übersicht wird angepasst.')
+    await click('Abbrechen')
+    expect(text()).not.toContain('Änderungen verwerfen?')
+  })
+
+  it('escapeEndsTheDragAndNothingElseTest', async () => {
+    await render()
+    await click('Anpassen')
+    await pull(frame('offers'), [300, 0])
+
+    await press('Escape')
+
+    expect(landing()).toBeUndefined()
+    expect(cells('offers')).toBe('1 / span 3 | 1 / span 2')
+    expect(cells('orders')).toBe('4 / span 3 | 1 / span 2')
+    expect(frame('offers').style.translate).toBe('')
+    expect(text()).toContain('Fertig')
+
+    // What follows of the same press does nothing more, and nothing is left to ask about.
+    await point('pointermove', frame('offers'), [900, 300])
+    await letGo(frame('offers'))
+    expect(cells('offers')).toBe('1 / span 3 | 1 / span 2')
+    await press('Escape')
+    expect(text()).not.toContain('Änderungen verwerfen?')
+    expect(document.activeElement).toBe(button('Anpassen'))
+  })
+
+  it('dragTakenAwayByTheBrowserTest', async () => {
+    await render()
+    await click('Anpassen')
+    await pull(frame('offers'), [300, 0])
+
+    await point('pointercancel', frame('offers'), [800, 300])
+
+    expect(cells('offers')).toBe('1 / span 3 | 1 / span 2')
+    expect(cells('orders')).toBe('4 / span 3 | 1 / span 2')
+  })
+
+  it('clickWithoutAMovementMovesNothingTest', async () => {
+    await render()
+    await click('Anpassen')
+
+    await pull(frame('offers'), [2, 2])
+    expect(landing()).toBeUndefined()
+    await letGo(frame('offers'))
+
+    expect(cells('offers')).toBe('1 / span 3 | 1 / span 2')
+  })
+
+  it('dragOutsideOfAdjustingTest', async () => {
+    await render()
+
+    await pull(frame('offers'), [300, 0])
+    await letGo(frame('offers'))
+
+    expect(landing()).toBeUndefined()
+    expect(cells('offers')).toBe('1 / span 3 | 1 / span 2')
+    expect(frame('offers').querySelector('[data-grip]')).toBeNull()
+    expect(frame('offers').querySelector('a')?.closest('[inert]')).toBeNull()
+  })
+
+  it('dragInANarrowWindowTest', async () => {
+    await render()
+    await click('Anpassen')
+    columns = 2
+
+    await pull(frame('offers'), [300, 0])
+
+    expect(landing()).toBeUndefined()
+  })
+
+  it('dragOnlyWithThePrimaryButtonAndTheFirstFingerTest', async () => {
+    await render()
+    await click('Anpassen')
+
+    for (const other of [{ button: 2 }, { button: 1 }, { isPrimary: false }]) {
+      await point('pointerdown', frame('offers'), [500, 300], other)
+      await point('pointermove', frame('offers'), [800, 300])
+      expect(landing()).toBeUndefined()
+    }
+
+    await pull(frame('offers'), [600, 0])
+    await point('pointerdown', frame('orders'), [500, 300], { pointerId: 2 })
+    await point('pointermove', frame('orders'), [500, 600], { pointerId: 2 })
+    expect(landing()).toBe('7 / span 3 | 1 / span 2')
+  })
+
+  it('menuButtonDoesNotDragTest', async () => {
+    await render()
+    await click('Anpassen')
+
+    await pull(button('Offerten anordnen'), [300, 0])
+
+    expect(landing()).toBeUndefined()
+  })
+
+  /** Otherwise a step in the middle of a drag, or a save, would be lost with the release. */
+  it('keysWaitForTheEndOfTheDragTest', async () => {
+    await render()
+    await click('Anpassen')
+    await pull(frame('offers'), [600, 0])
+
+    await press('ArrowDown')
+    await act(async () => {
+      document.body.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true, cancelable: true }),
+      )
+    })
+    await settle()
+    expect(writes()).toEqual([])
+    await letGo(frame('offers'))
+
+    expect(cells('offers')).toBe('7 / span 3 | 1 / span 2')
+    await press('ArrowDown')
+    expect(cells('offers')).toBe('7 / span 3 | 2 / span 2')
+  })
+
+  it('gripsChangeTheSizeCellByCellTest', async () => {
+    await render()
+    await click('Anpassen')
+
+    await pull(grip('offers', 'corner'), [110, 80])
+    // It stays in its cells and grows there, so there is no other place to show.
+    expect(landing()).toBeUndefined()
+    expect(frame('offers').style.position).toBe('')
+    expect(cells('offers')).toBe('1 / span 4 | 1 / span 3')
+    expect(cells('orders')).toBe('4 / span 3 | 4 / span 2')
+    await letGo(grip('offers', 'corner'))
+    expect(announced()).toBe(
+      'Offerten: Spalte 1, Zeile 1, 4 breit, 3 hoch. Ein anderes Widget ist verschoben.',
+    )
+
+    await pull(grip('offers', 'right'), [-200, 170])
+    await letGo(grip('offers', 'right'))
+    expect(cells('offers')).toBe('1 / span 2 | 1 / span 3')
+    expect(cells('orders')).toBe('4 / span 3 | 1 / span 2')
+
+    // The smallest and the biggest a tile can be.
+    await pull(grip('offers', 'bottom'), [400, -900])
+    await letGo(grip('offers', 'bottom'))
+    expect(cells('offers')).toBe('1 / span 2 | 1 / span 1')
+    await pull(grip('offers', 'corner'), [2000, 2000])
+    await letGo(grip('offers', 'corner'))
+    expect(cells('offers')).toBe('1 / span 6 | 1 / span 4')
+  })
+
+  it('escapeGivesBackTheSizeTest', async () => {
+    await render()
+    await click('Anpassen')
+    await pull(grip('offers', 'corner'), [110, 80])
+
+    await press('Escape')
+
+    expect(cells('offers')).toBe('1 / span 3 | 1 / span 2')
+    expect(cells('orders')).toBe('4 / span 3 | 1 / span 2')
+  })
+})

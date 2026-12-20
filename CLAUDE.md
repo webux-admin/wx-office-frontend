@@ -18,13 +18,17 @@ Stand der Module (in dieser Reihenfolge gebaut):
 - **dashboard** — die Übersicht, von jedem Benutzer selbst angeordnet: Widgets auf einem Raster von
   zwölf Spalten, heute neun Kacheln und drei Listen. Ohne eigene Anordnung gilt der **Standard**,
   lückenlos gerechnet aus dem, was Recht und Modulschalter erlauben. **«Anpassen»** ist ein eigener
-  Zustand: nur dort sind die Links stumm und Widgets beweglich — Pfeiltasten, Umschalt+Pfeil für die
-  Grösse, dasselbe im Menü am Widget —, jede Änderung wird angesagt, und erst «Fertig» speichert.
-  Verdrängt wird nach unten, Lücken bleiben, und jeder Schritt rechnet vom Stand, bevor das Widget
-  angefasst wurde. Das Modell ohne React liegt in `src/dashboard/`, der **eine Katalog** in
-  `pages/dashboard/catalogue.tsx` (Schlüssel, Recht, Modul, Grössen, Zeichnung); ein **Schlüssel wird
-  nie umbenannt**, und nur ein gezeichnetes Widget fragt den Server. Unter 1024 px dieselben Widgets
-  in Lesereihenfolge, ohne «Anpassen» (ADR-0113, Backend ADR-0201). ✅ umgesetzt
+  Zustand: nur dort sind die Links stumm und Widgets beweglich — ziehen, am Rand und an der Ecke für
+  die Grösse, oder Pfeiltasten, Umschalt+Pfeil für die Grösse, dasselbe im Menü am Widget —, jede
+  Änderung wird angesagt, und erst «Fertig» speichert. Verdrängt wird nach unten, Lücken bleiben, und
+  jeder Schritt rechnet vom Stand, bevor das Widget angefasst wurde. **Ein Ziehen ist eine Vorschau**:
+  der Entwurf ändert sich erst beim Loslassen, Esc beendet nur das Ziehen, und das Raster fängt den
+  Zeiger ein, nicht das Widget. Das bewegte Widget schwebt mit `position: fixed`, darum trägt kein
+  Element über dem Raster `transform`, `filter` oder `contain` (ADR-0114). Das Modell ohne React liegt
+  in `src/dashboard/`, der **eine Katalog** in `pages/dashboard/catalogue.tsx` (Schlüssel, Recht,
+  Modul, Grössen, Zeichnung); ein **Schlüssel wird nie umbenannt**, und nur ein gezeichnetes Widget
+  fragt den Server. Unter 1024 px dieselben Widgets in Lesereihenfolge, ohne «Anpassen» (ADR-0113,
+  Backend ADR-0201). ✅ umgesetzt
 - **partner** — Kunden und Lieferanten. Pilot der Überarbeitung: Erfassen auf einer Seite —
   Stammdaten mit UID und Pflichtadresse links, die Vorgaben des Mandanten ausgefüllt rechts,
   Kontaktpersonen darunter (ADR-0051, ADR-0053); die Bearbeitungsmaske zeigt eine

@@ -61,7 +61,7 @@ export function Dashboard({ tenantId }: { tenantId: number }) {
   const board = useRef<HTMLDivElement>(null)
   const adjustButton = useRef<HTMLButtonElement>(null)
   const addButton = useRef<HTMLButtonElement>(null)
-  useFocusTarget(adjusting.focus, draft, { board, adjustButton, addButton })
+  useFocusTarget(adjusting.focus, adjusting.stepped, { board, adjustButton, addButton })
   const placements = draft?.placements ?? (own === undefined ? standard.view : shown)
 
   return (
@@ -160,9 +160,12 @@ export function Dashboard({ tenantId }: { tenantId: number }) {
                 ? undefined
                 : {
                     helpId,
+                    draft,
+                    saving: adjusting.saving,
                     canStep: adjusting.canStep,
                     onStep: adjusting.step,
                     onRemove: adjusting.remove,
+                    onDrop: adjusting.drop,
                   }
             }
           />
@@ -184,12 +187,12 @@ export function Dashboard({ tenantId }: { tenantId: number }) {
   )
 }
 
-/** How the keyboard works here, in the place of the date. The widgets point to it as well. */
+/** How it works here, in the place of the date. The widgets point to it as well. */
 function AdjustingHelp({ id }: { id: string }) {
   return (
-    <p id={id} className="max-w-[44ch] max-lg:hidden">
-      Pfeiltasten verschieben, mit Umschalt ändern sie die Grösse. Dasselbe und mehr im Menü am
-      Widget.
+    <p id={id} className="max-lg:hidden">
+      <span className="block">Verschieben: ziehen oder Pfeiltasten.</span>{' '}
+      <span className="block">Grösse: am Rand ziehen oder Umschalt und Pfeiltasten.</span>
     </p>
   )
 }
