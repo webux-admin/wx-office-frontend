@@ -97,13 +97,31 @@ describe('writeOffForm', () => {
   })
 
   /**
-   * The one reason that moves the other way has no ceiling: an overpayment kept is additional
-   * consideration, not a remainder being given up.
+   * The one reason that moves the other way is measured against the surplus, not against what
+   * is open: an overpayment kept is additional consideration, not a remainder being given up.
    */
   it('writeOffComplaintOfAKeptOverpaymentTest', () => {
     expect(
       writeOffComplaint(form({ reason: 'UEBERZAHLUNG', amount: '0.20' }), -0.2, TODAY),
     ).toBeNull()
+  })
+
+  /** Keeping more than came in too much would leave the invoice open again. */
+  it('writeOffComplaintAboveTheSurplusTest', () => {
+    const kept = form({ reason: 'UEBERZAHLUNG', amount: '0.80' })
+
+    expect(writeOffComplaint(kept, -0.75, TODAY)).toBe(
+      'Es sind nur 0.75 zu viel bezahlt; mehr lässt sich nicht einbehalten.',
+    )
+    expect(writeOffComplaint({ ...kept, amount: '0.75' }, -0.75, TODAY)).toBeNull()
+  })
+
+  /** The catalogue offers the reason on an open invoice too, where there is nothing to keep. */
+  it('writeOffComplaintOfAKeepWithoutASurplusTest', () => {
+    const kept = form({ reason: 'UEBERZAHLUNG', amount: '0.20' })
+
+    expect(writeOffComplaint(kept, 0.2, TODAY)).toContain('nichts zu viel bezahlt')
+    expect(writeOffComplaint(kept, 0, TODAY)).toContain('nichts zu viel bezahlt')
   })
 
   it('writeOffComplaintWithATooLongTextTest', () => {
@@ -124,6 +142,11 @@ describe('writeOffForm', () => {
       evidence: 'Verlustschein 4711',
       note: 'Rest',
     })
+  })
+
+  /** Typed as the surplus, sent as what takes it off again: positive it would double it. */
+  it('toWriteOffPayloadOfAKeptOverpaymentTest', () => {
+    expect(toWriteOffPayload(proposedWriteOff(-0.75, TODAY, 'UEBERZAHLUNG')).amount).toBe(-0.75)
   })
 
   /** An empty evidence is «keiner», and a stored empty string would read as one entered. */

@@ -115,7 +115,8 @@ function quarterOf(isoDate: string): string {
  * Checks what can be checked here, before anything is sent.
  *
  * <p>Deliberately little. The one rule worth spelling out on screen is that more than open
- * cannot be given up — everything beyond that is the backend's, including whether the period
+ * cannot be given up, nor more kept than was overpaid — everything beyond that is the
+ * backend's, including whether the period
  * is still open and what the tax correction comes to.
  *
  * @param form  what is typed
@@ -153,6 +154,13 @@ export function writeOffComplaint(
     if (keepMaximum !== undefined && amount > keepMaximum) {
       return `Über ${formatAmount(keepMaximum)} lässt sich eine Überzahlung nicht einbehalten; sie bleibt ein Guthaben des Kunden.`
     }
+    // Keeping more than the surplus would leave the Rechnung open again by the difference.
+    if (open !== undefined && open >= 0) {
+      return 'Auf dieser Rechnung ist nichts zu viel bezahlt; es gibt nichts einzubehalten.'
+    }
+    if (open !== undefined && amount > -open) {
+      return `Es sind nur ${formatAmount(-open)} zu viel bezahlt; mehr lässt sich nicht einbehalten.`
+    }
     if (keepLimit !== undefined && amount > keepLimit && form.note.trim() === '') {
       return `Über ${formatAmount(keepLimit)} braucht ein Einbehalt eine Bemerkung; «aufgerundet» ist dann eine Behauptung.`
     }
@@ -171,15 +179,20 @@ export function writeOffComplaint(
  * <p>Empty text fields are left out rather than sent as `""`: an empty evidence is «keiner»,
  * and a stored empty string would read as one that was entered.
  *
+ * <p><b>A kept overpayment goes out negative.</b> It is typed as the surplus it is, but its
+ * settlement line takes the surplus off again, and the backend stores the amount as it comes
+ * (backend ADR-0105, ADR-0193). Sent positive it would double the surplus instead.
+ *
  * @param form what is typed
  * @returns the payload, with the amount as a number
  */
 export function toWriteOffPayload(form: WriteOffForm): WriteOffBody {
   const evidence = form.evidence.trim()
   const note = form.note.trim()
+  const amount = parseDecimal(form.amount) ?? 0
   return {
     reason: form.reason,
-    amount: parseDecimal(form.amount) ?? 0,
+    amount: form.reason === 'UEBERZAHLUNG' ? -amount : amount,
     bookingDate: form.bookingDate,
     evidence: evidence === '' ? undefined : evidence,
     note: note === '' ? undefined : note,
