@@ -15,6 +15,7 @@ import {
   STATISTICS_INVOICES_PATH,
   STATISTICS_PATH,
   STATISTICS_PRODUCTS_PATH,
+  STATISTICS_RIGHTS,
   WITHOUT_PRODUCT_HINTS,
   WITHOUT_PRODUCT_LABELS,
   comparedCountText,
@@ -24,6 +25,7 @@ import {
   formatDays,
   invoiceCountOf,
   invoiceCountText,
+  invoiceExportUrl,
   invoiceListChoiceOf,
   invoiceListKey,
   invoiceListUrl,
@@ -39,10 +41,12 @@ import {
   quantityText,
   rangeText,
   rankingChoiceOf,
+  rankingExportUrl,
   rankingKey,
   rankingSearchOf,
   rankingTotalOf,
   rankingUrl,
+  salesExportUrl,
   salesOverviewKey,
   salesOverviewUrl,
   sectionDays,
@@ -103,6 +107,16 @@ describe('STATISTICS_ACCESS', () => {
       permissions: ['REPORT_VIEW', 'INVOICE_READ'],
       module: 'STATISTICS',
     })
+  })
+
+  /** The export asks for a third right, and the menu entry does not: the screen opens without it. */
+  it('statisticsRightsTest', () => {
+    expect(STATISTICS_RIGHTS).toEqual({
+      view: 'REPORT_VIEW',
+      invoices: 'INVOICE_READ',
+      export: 'DATA_EXPORT',
+    })
+    expect(STATISTICS_ACCESS.permissions).not.toContain(STATISTICS_RIGHTS.export)
   })
 })
 
@@ -295,6 +309,30 @@ describe('salesOverviewUrl', () => {
     expect(salesOverviewKey(5, DEFAULT_CHOICE, undefined)).not.toEqual(key)
     expect(salesOverviewKey(4, DEFAULT_CHOICE, 'MONTH')).not.toEqual(key)
     expect(salesOverviewKey(4, { ...DEFAULT_CHOICE, compare: 'NONE' }, undefined)).not.toEqual(key)
+  })
+})
+
+describe('salesExportUrl', () => {
+  /** The file of the overview is asked like the overview: same period, same size of a section. */
+  it('salesExportUrlTest', () => {
+    expect(salesExportUrl(4, { ...DEFAULT_CHOICE, period: 'LAST_MONTH' }, 'WEEK')).toBe(
+      '/api/tenants/4/statistics/sales.csv?period=LAST_MONTH&compare=PREVIOUS_YEAR&groupBy=WEEK',
+    )
+  })
+
+  /** Without a chosen size none is sent: the server chooses, as for the screen. */
+  it('salesExportUrlWithoutAGroupingTest', () => {
+    expect(salesExportUrl(4, DEFAULT_CHOICE, undefined)).toBe(
+      '/api/tenants/4/statistics/sales.csv?period=THIS_FISCAL_YEAR&compare=PREVIOUS_YEAR',
+    )
+  })
+
+  /** Named days travel into the file, those of the comparison too. */
+  it('salesExportUrlOfNamedDaysTest', () => {
+    expect(salesExportUrl(4, NAMED, 'DAY')).toBe(
+      `/api/tenants/4/statistics/sales.csv?${statisticsRangeQuery(NAMED).toString()}&groupBy=DAY`,
+    )
+    expect(salesExportUrl(4, NAMED, 'DAY')).toContain('from=')
   })
 })
 
@@ -515,6 +553,31 @@ describe('rankingUrl', () => {
     expect(rankingUrl(4, 'customers', DEFAULT_CHOICE, DEFAULT_RANKING)).toBe(
       '/api/tenants/4/statistics/customers?period=THIS_FISCAL_YEAR&compare=PREVIOUS_YEAR&page=0&size=50&sort=revenue%2Cdesc',
     )
+  })
+
+  /** The file takes term, order and the currency on screen, and no page: it holds every row. */
+  it('rankingExportUrlTest', () => {
+    const choice: StatisticsChoice = { ...DEFAULT_CHOICE, period: 'LAST_MONTH' }
+
+    expect(rankingExportUrl(4, 'customers', choice, RANKED, 'EUR')).toBe(
+      '/api/tenants/4/statistics/customers.csv?period=LAST_MONTH&compare=PREVIOUS_YEAR&currency=EUR&search=Meier&sort=change%2Casc',
+    )
+    expect(rankingExportUrl(4, 'products', choice, RANKED, 'EUR')).toBe(
+      '/api/tenants/4/statistics/products.csv?period=LAST_MONTH&compare=PREVIOUS_YEAR&currency=EUR&search=Meier&sort=change%2Casc',
+    )
+  })
+
+  /**
+   * Without a term none is sent. The currency is the one the server listed, also where the
+   * address names none: the file is the ranking on screen, not the first currency of another day.
+   */
+  it('rankingExportUrlWithoutSearchTest', () => {
+    expect(rankingExportUrl(4, 'customers', DEFAULT_CHOICE, DEFAULT_RANKING, 'CHF')).toBe(
+      '/api/tenants/4/statistics/customers.csv?period=THIS_FISCAL_YEAR&compare=PREVIOUS_YEAR&currency=CHF&sort=revenue%2Cdesc',
+    )
+    expect(
+      rankingExportUrl(4, 'products', DEFAULT_CHOICE, { ...DEFAULT_RANKING, page: 7 }, 'CHF'),
+    ).not.toContain('page=')
   })
 
   /** One key per question: tenant, ranking, period, term, page, order and currency. */
@@ -813,6 +876,27 @@ describe('invoiceListUrl', () => {
     expect(invoiceListUrl(4, DEFAULT_CHOICE, DEFAULT_INVOICE_LIST, 'CHF')).toBe(
       '/api/tenants/4/statistics/invoices?period=THIS_FISCAL_YEAR&compare=PREVIOUS_YEAR'
         + '&state=ALL&currency=CHF&page=0&size=50&sort=documentDate%2Cdesc',
+    )
+  })
+
+  /** The file takes state, customer, currency and order of the screen, and no page. */
+  it('invoiceExportUrlTest', () => {
+    expect(invoiceExportUrl(4, { ...DEFAULT_CHOICE, period: 'LAST_MONTH' }, LISTED, 'EUR')).toBe(
+      '/api/tenants/4/statistics/invoices.csv?period=LAST_MONTH&compare=PREVIOUS_YEAR'
+        + '&state=OVERDUE&partnerId=42&currency=EUR&sort=openAmount%2Cdesc',
+    )
+  })
+
+  /** Without a customer none is sent, and whichever page is on screen the file is the same. */
+  it('invoiceExportUrlOfTheDefaultsTest', () => {
+    const file = invoiceExportUrl(4, DEFAULT_CHOICE, DEFAULT_INVOICE_LIST, 'CHF')
+
+    expect(file).toBe(
+      '/api/tenants/4/statistics/invoices.csv?period=THIS_FISCAL_YEAR&compare=PREVIOUS_YEAR'
+        + '&state=ALL&currency=CHF&sort=documentDate%2Cdesc',
+    )
+    expect(invoiceExportUrl(4, DEFAULT_CHOICE, { ...DEFAULT_INVOICE_LIST, page: 3 }, 'CHF')).toBe(
+      file,
     )
   })
 

@@ -25,7 +25,8 @@ Das Setup-Projekt `seed.setup.ts` legt vor allen Szenarien über die REST-API an
 |---|---|
 | Mandant | «E2E Haustechnik GmbH ‹runId›», MWST-pflichtig (effektiv, vereinbarte Entgelte), QR-IBAN mit QR-Referenz |
 | Zweiter Mandant | «E2E Kleinbetrieb GmbH ‹runId›», **ohne** MWST-Pflicht, mit eigenem Kunden, Produkt und Administrator «Karin Klein» — nur dort gibt es eine Vorauszahlung ohne Rechnung (D9) |
-| Nummernkreise | OF, AU, LS, RE, GS des laufenden Jahres, vierstellig |
+| Dritter Mandant | «E2E Statistik GmbH ‹runId›», MWST-pflichtig wie der erste, mit eigenem Kunden und Produkt. Nur H1 stellt dort Rechnungen aus — die Zahlen der Statistik sind darum genau die des Szenarios. Drei Benutzer: Administrator «Stefan Statistik», «Nur lesen» «Lina Leser» (sieht die Statistik, hat aber kein `DATA_EXPORT`) und «Olga Ohne» mit der eigenen Rolle «Ohne Statistik» (kein `REPORT_VIEW`) |
+| Nummernkreise | OF, AU, LS, RE, GS des laufenden Jahres, vierstellig; im dritten Mandanten dazu RE für das Jahr des Vormonats, wenn es ein anderes ist |
 | Benutzer | Administrator «Erika Tester», «Nur lesen» «Lea Leser», ein Administrator nur für die Anmeldetests, «Zoe Zweifach» als Administrator in beiden Mandanten (A5) |
 | Kunde | «Meier Haustechnik AG ‹runId›», Industriestrasse 7, 5600 Lenzburg |
 | Produkt | «Wärmepumpe WP-450 ‹runId›», Ware, Stück, Normalsatz, Grundpreis 1'250.00 CHF |
@@ -248,6 +249,43 @@ Als Administrator des zweiten Mandanten, in dem das Projektmodul abgeschaltet be
 4. Modul abschalten: die Kachel ist weg, ohne graue Stelle und ohne Hinweis, die übrigen Kacheln
    stehen, wo sie standen.
 5. Modul einschalten: die Kachel ist zurück.
+
+## H. Statistik
+
+### H1 Die Statistik zeigt, was ausgestellt und bezahlt wurde, und gibt es als CSV mit
+
+Als Administrator des dritten Mandanten, in dem das Statistikmodul abgeschaltet beginnt und nur
+dieses Szenario Rechnungen ausstellt. Jede geprüfte Zahl hat das Backend gerechnet: zwei
+Rechnungen über je 1 × 1'250.00 CHF zu 8.1 %, also 1'351.25 inkl. MWST.
+
+1. **Abgeschaltet** — der Menüeintrag «Statistik» fehlt. *Systemeinstellungen → Module*:
+   «Statistik verwenden» einschalten, speichern. Der Eintrag steht in der Seitenleiste.
+2. **Rechnungen in zwei Monaten** — eine Rechnung mit dem Belegdatum 15. des Vormonats ausstellen
+   und mit 1'351.25 bezahlen; eine zweite mit dem Datum von heute ausstellen und offen lassen.
+3. **Übersicht** — über den Menüeintrag, Zeitraum «Letzte 12 Monate», verglichen mit «Kein Vergleich». Umsatz
+   CHF 2'500.00 mit «Inkl. MWST CHF 2'702.50, davon MWST 202.50», Anzahl Rechnungen 2,
+   Durchschnitt je Rechnung 1'250.00. Der Verlauf je Monat hat genau zwei Monate mit 1'250.00, der
+   laufende ist einer davon; Total 2'500.00 aus 2 Rechnungen.
+4. **Rechnungen** — das Register übernimmt den Zeitraum. Fakturiert 2'702.50, Bezahlt 1'351.25,
+   Offen 1'351.25. Die Zustände zählen «Alle 2», «Offen 1», «Bezahlt 1»; die Liste nennt beide
+   Rechnungen mit ihrer Nummer, die erste «Bezahlt», die zweite «Offen».
+5. **Kunden** — der Kunde steht mit 2'500.00, 100 % Anteil und 2 Rechnungen da; Total 2'500.00.
+6. **Produkte** — das Produkt mit «2 Stk», Durchschnittspreis 1'250.00 und Umsatz 2'500.00; Total
+   2'500.00.
+7. **Export** — unter «Rechnungen» den Zustand «Bezahlt» wählen, «Als CSV exportieren». Der
+   Browser lädt `statistik-rechnungen-‹von›-‹bis›.csv`, und «Heruntergeladen: …» nennt die Datei.
+   Sie beginnt mit dem BOM und der Kopfzeile «Nummer;Datum;Kunde;Kundennummer;Fällig;Währung;
+   Betrag;Offen;Zustand;Überfällig;Bezahlt am;Tage bis Zahlung» und hält genau eine Zeile: die
+   bezahlte Rechnung mit `1351.25`, offen `0.00`, «Bezahlt». Die offene Rechnung steht nicht darin.
+8. **Ohne `DATA_EXPORT`** — «Lina Leser» sieht unter «Rechnungen» dieselben Zahlen, aber keinen
+   Knopf «Als CSV exportieren»; `GET …/statistics/invoices.csv` antwortet `403`, die Liste daneben
+   `200`.
+9. **Ohne `REPORT_VIEW`** — «Olga Ohne» hat keinen Menüeintrag «Statistik»;
+   `GET …/statistics/sales` antwortet `403`.
+
+Schritt 7 schützt davor, dass die Datei etwas anderes hält als der Bildschirm: sie folgt dem
+Zustand, der gewählt ist, nicht der ganzen Liste. Schritt 8 und 9 prüfen die Rechte am Backend
+vorbei an der Maske, wie E3 — der Knopf und der Menüeintrag blenden nur aus, was ohnehin scheitert.
 
 ## Noch nicht abgedeckt
 

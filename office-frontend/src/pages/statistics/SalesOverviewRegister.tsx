@@ -13,6 +13,7 @@ import {
   moneyText,
   nothingInvoiced,
   nothingToCompare,
+  salesExportUrl,
   salesOverviewKey,
   salesOverviewUrl,
   signedAmount,
@@ -23,6 +24,7 @@ import { NOTHING_INVOICED, REVENUE_EXPLANATION } from '../dashboard/InvoicedReve
 import { ComparedTile } from './ComparedTile'
 import { PeriodChooser } from './PeriodChooser'
 import { NOTHING_IN_PERIOD, SalesTrend } from './SalesTrend'
+import { StatisticsExport } from './StatisticsExport'
 import type { useStatisticsAddress } from './useStatisticsAddress'
 
 /**
@@ -36,6 +38,9 @@ import type { useStatisticsAddress } from './useStatisticsAddress'
  *
  * <p>Two bookkeeping currencies are never added: each has its block, and a switch chooses between
  * them. A tenant with one currency never sees the switch.
+ *
+ * <p>«Als CSV exportieren» takes the trend along as a file, one line per section and currency:
+ * the file holds every currency, whichever block is on screen (#185).
  *
  * @param tenantId the tenant
  * @param address the question as the address holds it, and the ways to change it
@@ -106,6 +111,7 @@ export function SalesOverviewRegister({
           aria-busy={overview.isPlaceholderData || undefined}
           className={`grid gap-4 transition-opacity ${overview.isPlaceholderData ? 'opacity-60' : ''}`}
         >
+          <StatisticsExport url={salesExportUrl(tenantId, choice, groupBy)} />
           {data.currencies.length > 1 && (
             <SegmentedControl
               label="Buchführungswährung"

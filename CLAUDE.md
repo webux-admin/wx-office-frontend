@@ -391,8 +391,19 @@ Stand der Module (in dieser Reihenfolge gebaut):
   (`invoicesOfCustomerPath`), die Zahl der Rechnungen ist derselbe Weg als Link für die Tastatur,
   der Name führt mit `PARTNER_READ` zum Kunden; ein Produkt führt mit `PRODUCT_READ` zum Produkt,
   ohne das Recht nirgends hin. Mehrere Buchführungswährungen: ein Umschalter, nie eine gemischte
-  Rangliste (ADR-0123, Backend ADR-0209). 🚧 im Bau: die vier Register stehen (#182–#184), der
-  Export folgt (#185)
+  Rangliste (ADR-0123, Backend ADR-0209). **«Als CSV exportieren»** steht in jedem Register über
+  den Zahlen, nur im beantworteten Zustand (`pages/statistics/StatisticsExport`): der Baustein
+  bekommt **eine Adresse** — `salesExportUrl`, `invoiceExportUrl`, `rankingExportUrl` in
+  `lib/statistics.ts`, gebaut aus denselben Teilen wie die Abfrage — und holt sie wie der
+  Zeitexport über `api.file` und `downloadFile`. Die Datei ist die Frage am Bildschirm **ohne die
+  Seite**: Zeitraum, Vergleich, Einteilung, Zustand, Kunde, Suche, Sortierung und die Währung der
+  Liste; die der «Übersicht» hält jede Währung. Ohne `DATA_EXPORT` (`STATISTICS_RIGHTS.export`)
+  fehlt der Knopf, unterwegs ist er `busy`, danach steht «Heruntergeladen: ‹Name›» — der Name
+  kommt vom Server —, und ein `422` (über 50'000 Zeilen) oder `409` zeigt seinen Satz darunter;
+  beides nur, solange die Frage dieselbe ist. Der Browsertest H1 (`e2e/statistics.e2e.ts`) geht in
+  einem **dritten Mandanten der Welt**, in dem nur er Rechnungen ausstellt, durch alle vier
+  Register, liest die heruntergeladene Datei und prüft beide Rechte am Backend vorbei an der Maske
+  (ADR-0124, Backend ADR-0210). ✅ umgesetzt (#182–#185)
 
 ## Tech-Stack (nicht ohne Rückfrage ändern)
 

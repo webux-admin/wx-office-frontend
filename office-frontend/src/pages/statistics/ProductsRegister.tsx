@@ -16,6 +16,7 @@ import {
   isAskable,
   isRangeCompared,
   quantityText,
+  rankingExportUrl,
   rankingKey,
   rankingTotalOf,
   rankingUrl,
@@ -30,6 +31,7 @@ import {
   type SummaryRow,
 } from './RankingParts'
 import { NOTHING_IN_PERIOD } from './SalesTrend'
+import { StatisticsExport } from './StatisticsExport'
 import { useRankingSearch, useRankingStatisticsAddress } from './useStatisticsAddress'
 
 /**
@@ -94,6 +96,9 @@ export function ProductsRegister({ tenantId }: { tenantId: number }) {
         }
         return (
           <>
+            <StatisticsExport
+              url={rankingExportUrl(tenantId, 'products', choice, ranking, data.currencyCode)}
+            />
             <Panel padded={false}>
               <div className="flex flex-wrap items-end gap-4 border-b border-line-subtle px-5 py-4">
                 <QuickSearchField

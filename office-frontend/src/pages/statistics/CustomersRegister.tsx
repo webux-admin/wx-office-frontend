@@ -15,6 +15,7 @@ import {
   invoicesOfCustomerPath,
   isAskable,
   isRangeCompared,
+  rankingExportUrl,
   rankingKey,
   rankingTotalOf,
   rankingUrl,
@@ -29,6 +30,7 @@ import {
   ShareCell,
 } from './RankingParts'
 import { NOTHING_IN_PERIOD } from './SalesTrend'
+import { StatisticsExport } from './StatisticsExport'
 import { useRankingSearch, useRankingStatisticsAddress } from './useStatisticsAddress'
 
 /**
@@ -43,6 +45,9 @@ import { useRankingSearch, useRankingStatisticsAddress } from './useStatisticsAd
  *
  * <p>A row leads to the register «Rechnungen» with that customer and the same period. The name
  * leads to the customer for whoever may read them.
+ *
+ * <p>«Als CSV exportieren» takes the ranking along as a file: every customer of the search on
+ * screen, in the order on screen, in the currency listed (#185).
  *
  * @param tenantId the tenant
  */
@@ -75,6 +80,9 @@ export function CustomersRegister({ tenantId }: { tenantId: number }) {
         const origin = originState(`${STATISTICS_CUSTOMERS_PATH}${location}`, 'Statistik')
         return (
           <>
+            <StatisticsExport
+              url={rankingExportUrl(tenantId, 'customers', choice, ranking, data.currencyCode)}
+            />
             <Panel padded={false}>
               <div className="flex flex-wrap items-end gap-4 border-b border-line-subtle px-5 py-4">
                 <QuickSearchField

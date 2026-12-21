@@ -24,6 +24,7 @@ import {
   formatDays,
   invoiceCountOf,
   invoiceCountText,
+  invoiceExportUrl,
   invoiceListKey,
   invoiceListUrl,
   invoiceSummaryKey,
@@ -44,6 +45,7 @@ import type {
 } from '../../lib/types'
 import { ComparedTile } from './ComparedTile'
 import { PeriodChooser } from './PeriodChooser'
+import { StatisticsExport } from './StatisticsExport'
 import { useInvoiceStatisticsAddress } from './useStatisticsAddress'
 
 /** What the register says where the period holds no invoice at all. */
@@ -327,7 +329,11 @@ function Amount({ value }: { value: number | undefined }) {
   return <span className="whitespace-nowrap tabular-nums">{formatAmount(value)}</span>
 }
 
-/** The choice of the state with the count beside each, and the invoices behind it. */
+/**
+ * The choice of the state with the count beside each, and the invoices behind it — on screen page
+ * by page, and as a file all of them, with the state, the customer, the currency and the order of
+ * the screen (#185).
+ */
 function InvoiceTable({
   tenantId,
   address,
@@ -351,38 +357,41 @@ function InvoiceTable({
   const page = invoices.data?.invoices
 
   return (
-    <div>
-      <Tabs
-        label="Zustand der Rechnungen"
-        tabs={INVOICE_STATE_OPTIONS.map((option) => ({
-          id: option.value,
-          label: option.label,
-          count: invoiceCountOf(block, option.value),
-        }))}
-        active={list.state}
-        onChange={address.setState}
-      />
-      <Panel padded={false}>
-        <div
-          aria-busy={invoices.isPlaceholderData || undefined}
-          className={`transition-opacity ${invoices.isPlaceholderData ? 'opacity-60' : ''}`}
-        >
-          <DataTable
-            columns={columnsOf(currencyCode, origin)}
-            rows={page?.content ?? []}
-            keyOf={(row) => row.documentId}
-            rowTo={(row) => invoicePath(row)}
-            rowState={origin}
-            page={page}
-            onPageChange={address.setPage}
-            sort={list.sort}
-            onSortChange={address.setSort}
-            loading={invoices.isPending}
-            error={invoices.error ?? undefined}
-            empty={<EmptyState title={NO_INVOICE_IN_STATE[list.state].replace(/\.$/, '')} />}
-          />
-        </div>
-      </Panel>
+    <div className="grid gap-4">
+      <StatisticsExport url={invoiceExportUrl(tenantId, choice, list, currencyCode)} />
+      <div>
+        <Tabs
+          label="Zustand der Rechnungen"
+          tabs={INVOICE_STATE_OPTIONS.map((option) => ({
+            id: option.value,
+            label: option.label,
+            count: invoiceCountOf(block, option.value),
+          }))}
+          active={list.state}
+          onChange={address.setState}
+        />
+        <Panel padded={false}>
+          <div
+            aria-busy={invoices.isPlaceholderData || undefined}
+            className={`transition-opacity ${invoices.isPlaceholderData ? 'opacity-60' : ''}`}
+          >
+            <DataTable
+              columns={columnsOf(currencyCode, origin)}
+              rows={page?.content ?? []}
+              keyOf={(row) => row.documentId}
+              rowTo={(row) => invoicePath(row)}
+              rowState={origin}
+              page={page}
+              onPageChange={address.setPage}
+              sort={list.sort}
+              onSortChange={address.setSort}
+              loading={invoices.isPending}
+              error={invoices.error ?? undefined}
+              empty={<EmptyState title={NO_INVOICE_IN_STATE[list.state].replace(/\.$/, '')} />}
+            />
+          </div>
+        </Panel>
+      </div>
     </div>
   )
 }

@@ -52,11 +52,13 @@ export const STATISTICS_MODULE: LicensedModuleCode = 'STATISTICS'
 
 /**
  * The two rights every endpoint of the statistics asks for, both of them: there is no right of
- * its own, because every figure is one of the invoices.
+ * its own, because every figure is one of the invoices. Taking a statistic along as a file asks
+ * for `export` as a third (backend ADR-0210).
  */
 export const STATISTICS_RIGHTS = {
   view: 'REPORT_VIEW',
   invoices: 'INVOICE_READ',
+  export: 'DATA_EXPORT',
 } as const
 
 /** What the menu entry needs: both rights and the module. */
@@ -554,6 +556,22 @@ export function salesOverviewUrl(
 /**
  * @param tenantId the tenant
  * @param choice the period and its comparison
+ * @param groupBy the size of a section of the trend, `undefined` to let the server choose
+ * @returns address of the sales overview as a CSV file: one line per section and currency
+ */
+export function salesExportUrl(
+  tenantId: number,
+  choice: StatisticsChoice,
+  groupBy: StatisticsGrouping | undefined,
+): string {
+  const params = statisticsRangeQuery(choice)
+  if (groupBy !== undefined) params.set('groupBy', groupBy)
+  return `/api/tenants/${tenantId}/statistics/sales.csv?${params.toString()}`
+}
+
+/**
+ * @param tenantId the tenant
+ * @param choice the period and its comparison
  * @param groupBy the size of a section of the trend
  * @returns cache key of the sales overview for that question
  */
@@ -602,6 +620,26 @@ export function invoiceSummaryKey(
 }
 
 /**
+ * What narrows the list of invoices: the period, the state, the customer and the currency.
+ *
+ * @param choice the period and its comparison
+ * @param list the state and the customer
+ * @param currency the currency of the block on screen
+ * @returns the query without a page and an order
+ */
+function invoiceFilterQuery(
+  choice: StatisticsChoice,
+  list: InvoiceListChoice,
+  currency: string,
+): URLSearchParams {
+  const params = statisticsRangeQuery(choice)
+  params.set('state', list.state)
+  if (list.partnerId !== undefined) params.set('partnerId', String(list.partnerId))
+  params.set('currency', currency)
+  return params
+}
+
+/**
  * The query of the list of invoices: the period, the filters, the page and the order.
  *
  * @param choice the period and its comparison
@@ -614,10 +652,7 @@ function invoiceListQuery(
   list: InvoiceListChoice,
   currency: string,
 ): URLSearchParams {
-  const params = statisticsRangeQuery(choice)
-  params.set('state', list.state)
-  if (list.partnerId !== undefined) params.set('partnerId', String(list.partnerId))
-  params.set('currency', currency)
+  const params = invoiceFilterQuery(choice, list, currency)
   params.set('page', String(list.page))
   params.set('size', String(PAGE_SIZE))
   params.set('sort', list.sort)
@@ -638,6 +673,25 @@ export function invoiceListUrl(
   currency: string,
 ): string {
   return `/api/tenants/${tenantId}/statistics/invoices?${invoiceListQuery(choice, list, currency).toString()}`
+}
+
+/**
+ * @param tenantId the tenant
+ * @param choice the period and its comparison
+ * @param list the state, order and customer; its page plays no part
+ * @param currency the currency of the block on screen
+ * @returns address of the list as a CSV file: every invoice behind the state on screen, in the
+ *     order on screen; more than 50’000 are answered 422
+ */
+export function invoiceExportUrl(
+  tenantId: number,
+  choice: StatisticsChoice,
+  list: InvoiceListChoice,
+  currency: string,
+): string {
+  const params = invoiceFilterQuery(choice, list, currency)
+  params.set('sort', list.sort)
+  return `/api/tenants/${tenantId}/statistics/invoices.csv?${params.toString()}`
 }
 
 /**
@@ -692,6 +746,29 @@ export function rankingUrl(
   ranking: RankingChoice,
 ): string {
   return `/api/tenants/${tenantId}/statistics/${RANKING_ENDPOINTS[kind]}?${rankingQuery(choice, ranking).toString()}`
+}
+
+/**
+ * @param tenantId the tenant
+ * @param kind which ranking
+ * @param choice the period and its comparison
+ * @param ranking the term and the order; its page plays no part
+ * @param currency the currency the screen lists, as the server named it
+ * @returns address of the ranking as a CSV file: every row of the search on screen, in the order
+ *     on screen, and the total below; more than 50’000 rows are answered 422
+ */
+export function rankingExportUrl(
+  tenantId: number,
+  kind: RankingKind,
+  choice: StatisticsChoice,
+  ranking: RankingChoice,
+  currency: string,
+): string {
+  const params = statisticsRangeQuery(choice)
+  params.set('currency', currency)
+  if (ranking.search !== '') params.set('search', ranking.search)
+  params.set('sort', ranking.sort)
+  return `/api/tenants/${tenantId}/statistics/${RANKING_ENDPOINTS[kind]}.csv?${params.toString()}`
 }
 
 /**

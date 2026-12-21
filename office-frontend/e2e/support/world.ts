@@ -47,6 +47,12 @@ export type World = Trade & {
     twoTenants: SeededUser
     /** Role «Administrator» in the tenant without VAT, and in no other. */
     untaxed: SeededUser
+    /** Role «Administrator» in the tenant of the statistics scenario, and in no other. */
+    statistics: SeededUser
+    /** Role «Nur lesen» there: sees the statistics, but holds no `DATA_EXPORT`. */
+    statisticsReader: SeededUser
+    /** A role of its own there, «Ohne Statistik»: reads invoices, but holds no `REPORT_VIEW`. */
+    statisticsWithout: SeededUser
   }
   /**
    * A second tenant that is not liable to VAT, with a customer and a product of its own.
@@ -55,6 +61,14 @@ export type World = Trade & {
    * the rate and is sent to the Akontorechnung (MWSTG Art. 40 Abs. 1 Bst. c).
    */
   untaxed: Trade & { tenant: World['tenant'] }
+  /**
+   * A third tenant, liable to VAT, with a customer and a product of its own.
+   *
+   * <p>Only the statistics scenario issues invoices there, so every figure of the statistics is
+   * one the scenario made — in a tenant other scenarios write to, the totals would depend on
+   * which of them ran before.
+   */
+  statistics: Trade & { tenant: World['tenant'] }
 }
 
 const WORLD_FILE = path.join(STATE_DIR, 'world.json')

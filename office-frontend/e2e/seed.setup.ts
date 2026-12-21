@@ -44,8 +44,20 @@ setup('Mandant, Benutzer und Stammdaten anlegen', async () => {
     name: `E2E Kleinbetrieb GmbH ${runId}`,
     vat: { vatLiable: false },
   })
+  const measured = await createTenant(superuser, {
+    code: `E2S-${runId}`,
+    name: `E2E Statistik GmbH ${runId}`,
+    vat: VAT_LIABLE,
+    invoiceYears: [lastMonthsYear()],
+  })
   const roleId = await rolesOf(superuser, tenant.id)
   const roleIdOfSmall = await rolesOf(superuser, small.id)
+  const roleIdOfMeasured = await rolesOf(superuser, measured.id)
+  const withoutStatistics = await createRole(superuser, measured.id, {
+    name: 'Ohne Statistik',
+    description: 'Liest Kunden und Rechnungen, aber keine Auswertung.',
+    permissions: ['TENANT_READ', 'PARTNER_READ', 'INVOICE_READ'],
+  })
 
   const users: World['users'] = {
     admin: await createUser(superuser, tenant.id, roleId('Administrator'), {
@@ -71,14 +83,35 @@ setup('Mandant, Benutzer und Stammdaten anlegen', async () => {
       username: `e2e-klein-${runId}`.toLowerCase(),
       displayName: 'Karin Klein',
     }),
+    statistics: await createUser(superuser, measured.id, roleIdOfMeasured('Administrator'), {
+      username: `e2e-statistik-${runId}`.toLowerCase(),
+      displayName: 'Stefan Statistik',
+    }),
+    statisticsReader: await createUser(superuser, measured.id, roleIdOfMeasured('Nur lesen'), {
+      username: `e2e-statistik-leser-${runId}`.toLowerCase(),
+      displayName: 'Lina Leser',
+    }),
+    statisticsWithout: await createUser(superuser, measured.id, withoutStatistics, {
+      username: `e2e-statistik-ohne-${runId}`.toLowerCase(),
+      displayName: 'Olga Ohne',
+    }),
   }
 
   const trade = await createTrade(superuser, tenant.id, runId)
   const untaxed = { tenant: small, ...(await createTrade(superuser, small.id, runId)) }
+  const statistics = { tenant: measured, ...(await createTrade(superuser, measured.id, runId)) }
   await superuser.dispose()
 
-  saveWorld({ runId, tenant, users, ...trade, untaxed })
-  for (const key of ['admin', 'reader', 'untaxed'] as const) {
+  saveWorld({ runId, tenant, users, ...trade, untaxed, statistics })
+  const signedIn = [
+    'admin',
+    'reader',
+    'untaxed',
+    'statistics',
+    'statisticsReader',
+    'statisticsWithout',
+  ] as const
+  for (const key of signedIn) {
     const session = await Api.signIn(BACKEND_URL, users[key].username, users[key].password)
     await session.saveSession(sessionFile(key))
     await session.dispose()
@@ -102,9 +135,44 @@ async function rolesOf(api: Api, tenantId: number): Promise<(name: string) => nu
   }
 }
 
+/**
+ * The year of the month before this one, in Zurich: the statistics scenario issues an invoice
+ * dated there, and in January that is the year before.
+ */
+function lastMonthsYear(): number {
+  const [year, month] = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Zurich' })
+    .format(new Date())
+    .split('-')
+    .map(Number)
+  return month === 1 ? year - 1 : year
+}
+
+/**
+ * Creates a role of a tenant's own.
+ *
+ * @returns the id of the role
+ */
+async function createRole(
+  api: Api,
+  tenantId: number,
+  role: { name: string; description: string; permissions: string[] },
+): Promise<number> {
+  const created = await api.post<Created>(`/api/tenants/${tenantId}/roles`, role)
+  return created.id
+}
+
+/**
+ * @param invoiceYears further years that get a number range for invoices, beside every range of
+ *     the current year
+ */
 async function createTenant(
   api: Api,
-  { code, name, vat }: { code: string; name: string; vat: object },
+  {
+    code,
+    name,
+    vat,
+    invoiceYears = [],
+  }: { code: string; name: string; vat: object; invoiceYears?: number[] },
 ): Promise<World['tenant']> {
   const tenant = await api.post<Created & { code: string }>('/api/tenants', {
     code,
@@ -138,6 +206,12 @@ async function createTenant(
   for (const type of DOCUMENT_TYPES) {
     await api.put(`/api/tenants/${tenant.id}/number-ranges/${type}/${year}`, {
       prefix: type,
+      padding: 4,
+    })
+  }
+  for (const earlier of invoiceYears.filter((candidate) => candidate !== year)) {
+    await api.put(`/api/tenants/${tenant.id}/number-ranges/RE/${earlier}`, {
+      prefix: 'RE',
       padding: 4,
     })
   }
