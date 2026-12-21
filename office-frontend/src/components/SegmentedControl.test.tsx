@@ -59,6 +59,27 @@ describe('SegmentedControl', () => {
     expect(container.querySelector('fieldset legend')?.textContent).toBe('Art')
   })
 
+  /** Hidden or not, the group keeps its name; stretched, the options share the width. */
+  it('segmentedControlWithoutALabelAcrossTheWidthTest', () => {
+    act(() =>
+      root.render(
+        <SegmentedControl
+          label="Spalte"
+          options={KINDS}
+          value="PERSON"
+          onChange={() => {}}
+          labelHidden
+          block
+        />,
+      ),
+    )
+
+    const legend = container.querySelector('legend')
+    expect(legend?.textContent).toBe('Spalte')
+    expect(legend?.className).toBe('sr-only')
+    expect(radio('Firma').closest('label')?.className).toContain('flex-auto')
+  })
+
   it('segmentedControlDisabledTest', () => {
     act(() =>
       root.render(

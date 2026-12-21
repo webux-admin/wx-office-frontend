@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import { Route, Routes } from 'react-router'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { rememberTicketView } from '../lib/ticket'
 import { TicketListPage } from './TicketListPage'
 import { LOGO, OLD, READ, TEXTS, WRITE, ticketStage } from './ticket/ticketTesting'
 
@@ -9,6 +10,9 @@ import { LOGO, OLD, READ, TEXTS, WRITE, ticketStage } from './ticket/ticketTesti
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const stage = ticketStage()
+
+// The board opens where nothing was chosen; it has a test file of its own.
+beforeEach(() => rememberTicketView('liste'))
 
 const render = (path = '/tickets', permissions = WRITE, modules?: string[]) =>
   stage.render(
@@ -89,6 +93,22 @@ describe('the list', () => {
     expect(stage.buttons()).not.toContain('Neues Ticket')
     expect(stage.buttons()).not.toContain('Zuweisen an …')
     expect(document.querySelectorAll('tbody input[type="checkbox"]')).toHaveLength(0)
+  })
+
+  /** The backend takes no new ticket then, and moves those that are there. */
+  it('ticketListPageWithoutTheProjectModuleTest', async () => {
+    stage.holds([LOGO])
+    await render('/tickets', WRITE, ['TICKET'])
+    expect(stage.buttons()).not.toContain('Neues Ticket')
+    expect(document.querySelectorAll('tbody input[type="checkbox"]')).toHaveLength(1)
+  })
+
+  it('ticketListPageOnTheBoardWithoutTheProjectModuleTest', async () => {
+    stage.holds([LOGO])
+    await render('/tickets?ansicht=board', WRITE, ['TICKET'])
+    expect(stage.buttons()).not.toContain('Neues Ticket')
+    expect(document.querySelector('[aria-label="Ticket direkt erfassen"]')).toBeNull()
+    expect(document.querySelector('[aria-label="Aktionen zu T-00007"]')).not.toBeNull()
   })
 
   it('ticketListPageWithReadOnlyAndWithoutTicketsTest', async () => {

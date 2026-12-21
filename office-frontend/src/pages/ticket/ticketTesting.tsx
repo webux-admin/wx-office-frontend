@@ -6,7 +6,16 @@ import { afterEach, beforeEach, vi } from 'vitest'
 import { AuthContext, type AuthState } from '../../auth/authContext'
 import { chooseOption, typeIntoField } from '../../components/choiceTesting'
 import { fillRichText } from '../../components/richTextTesting'
-import type { Page, Ticket, TicketAssignee, TicketProjectChoice, TicketRow } from '../../lib/types'
+import { TICKET_STATUS_LABELS } from '../../lib/ticket'
+import { compareTickets } from '../../lib/ticketBoard'
+import type {
+  Page,
+  Ticket,
+  TicketAssignee,
+  TicketBoard,
+  TicketProjectChoice,
+  TicketRow,
+} from '../../lib/types'
 import { TestAddress } from './TestAddress'
 
 /** For tests: the records, the session and a small server the ticket screens are rendered with. */
@@ -110,6 +119,17 @@ function ticketPage(content: TicketRow[], totalElements = content.length): Page<
   }
 }
 
+/** The board of these rows; whatever `totalElements` counts beyond them stands on «Offen». */
+function ticketBoard(rows: TicketRow[], totalElements = rows.length): TicketBoard {
+  return {
+    columns: (['OPEN', 'IN_PROGRESS', 'IN_REVIEW', 'DONE'] as const).map((status) => {
+      const tickets = rows.filter((row) => row.status === status).sort(compareTickets)
+      const unseen = status === 'OPEN' ? totalElements - rows.length : 0
+      return { status, total: tickets.length + unseen, tickets }
+    }),
+  }
+}
+
 /** A session of Mara Muster with these rights, on a tenant running these modules. */
 function ticketSession(permissions: string[], modules = ['TICKET', 'PROJECT']): AuthState {
   return {
@@ -155,6 +175,8 @@ export function ticketStage() {
   let tickets: Ticket[] = []
   let total: number | undefined
   let refusal: { status: number; body: unknown; after: number } | null = null
+  /** What every write waits for, while a test holds the answers back. */
+  let gate: Promise<void> | null = null
 
   function answer(body: unknown, status = 200) {
     return Promise.resolve(
@@ -178,6 +200,7 @@ export function ticketStage() {
       refusal = after === 0 ? null : { ...refusal, after: after - 1 }
       if (after === 0) return answer(refused, status)
     }
+    if (path === '/board' || path.startsWith('/board?')) return answer(ticketBoard(tickets, total))
     if (path === '/lookups/assignees') return answer([ANNA, BEAT, ME])
     if (path === '/lookups/projects/12') return answer(WEBSITE)
     if (path.startsWith('/lookups/projects/')) return answer({ detail: 'Nicht gefunden.' }, 404)
@@ -214,6 +237,10 @@ export function ticketStage() {
       tickets = tickets.filter((ticket) => ticket.id !== id)
       return Promise.resolve(new Response(null, { status: 204 }))
     }
+    if (body.from !== stored.status) {
+      const label = TICKET_STATUS_LABELS[stored.status]
+      return answer({ detail: `Das Ticket ${stored.ticketNumber} steht inzwischen auf «${label}».` }, 409)
+    }
     return answer(store(id, { status: body.to as Ticket['status'] }))
   }
 
@@ -222,15 +249,18 @@ export function ticketStage() {
     tickets = []
     total = undefined
     refusal = null
+    gate = null
     vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
       const method = init?.method ?? 'GET'
       const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined
       requests.push({ method, url, body })
-      return handle(
-        method,
-        url.replace(`/api/tenants/${TICKET_TENANT}/tickets`, ''),
-        (body ?? {}) as Record<string, unknown>,
-      )
+      const answered = () =>
+        handle(
+          method,
+          url.replace(`/api/tenants/${TICKET_TENANT}/tickets`, ''),
+          (body ?? {}) as Record<string, unknown>,
+        )
+      return method === 'GET' || gate === null ? answered() : gate.then(answered)
     })
     container = document.createElement('div')
     document.body.appendChild(container)
@@ -240,6 +270,8 @@ export function ticketStage() {
   afterEach(() => {
     act(() => root.unmount())
     container.remove()
+    // The view chosen last belongs to the test that chose it.
+    localStorage.clear()
     vi.unstubAllGlobals()
   })
 
@@ -267,6 +299,11 @@ export function ticketStage() {
     requests: () => requests,
     /** What was written, without the reading. */
     written: () => requests.filter(({ method }) => method !== 'GET'),
+    /** The last board that was asked for, by its query string; undefined without one. */
+    boardAsked: () => {
+      const url = requests.filter((request) => request.url.includes('/tickets/board')).at(-1)?.url
+      return url === undefined ? undefined : (url.split('?')[1] ?? '')
+    },
     /** The last page of the list that was asked for. */
     listAsked: () =>
       requests.filter(({ url }) => /\/tickets\?/.test(url)).at(-1)?.url.split('?')[1] ?? '',
@@ -281,6 +318,19 @@ export function ticketStage() {
     /** Refuses one write: the next, or the one after as many that go through. */
     refuse: (status: number, body: unknown, after = 0) => {
       refusal = { status, body, after }
+    },
+
+    /** Holds the answer to every write back until the returned function is called. */
+    holdWrites: (): (() => Promise<void>) => {
+      let open = () => {}
+      gate = new Promise((resolve) => {
+        open = resolve
+      })
+      return async () => {
+        gate = null
+        await act(async () => open())
+        await settle()
+      }
     },
 
     async render(screen: ReactNode, path: string, permissions = WRITE, modules?: string[]) {

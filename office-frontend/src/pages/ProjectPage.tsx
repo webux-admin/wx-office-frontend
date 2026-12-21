@@ -47,7 +47,7 @@ import {
   type ProjectRegister,
   type ProjectStep,
 } from '../lib/project'
-import { TICKET_MODULE, TICKET_RIGHTS, ticketsKey } from '../lib/ticket'
+import { TICKET_MODULE, TICKET_RIGHTS, ticketsKey, withTicketView } from '../lib/ticket'
 import { TIMETRACKING_MODULE, TIMETRACKING_RIGHTS } from '../lib/timetracking'
 import type { Project, ProjectContact, ProjectCustomer, ProjectResponsible } from '../lib/types'
 import { PartnerQuickSearch } from './document/PartnerQuickSearch'
@@ -126,7 +126,8 @@ function ProjectMask({ tenantId, project }: { tenantId: number; project: Project
   const openRegister = (next: ProjectRegister) => {
     setChosen(next)
     if (!params.has(PROJECT_REGISTER_PARAM)) return
-    const updated = new URLSearchParams(params)
+    // The view of the tickets stands beside their register and goes with it.
+    const updated = withTicketView(params, null)
     updated.delete(PROJECT_REGISTER_PARAM)
     setParams(updated, { replace: true, state: arrival })
   }

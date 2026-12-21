@@ -8,17 +8,11 @@ import {
   type RefObject,
 } from 'react'
 import { flushSync } from 'react-dom'
-import {
-  RESIZE_GRIPS,
-  dragTo,
-  gridMetrics,
-  type Grip,
-  type Point,
-} from '../../dashboard/dragging'
+import { RESIZE_GRIPS, dragTo, gridMetrics, type Grip } from '../../dashboard/dragging'
 import type { Draft } from '../../dashboard/draft'
 import { sameArrangement, type SizeLimits } from '../../dashboard/grid'
 import type { Box } from '../../lib/besidePlacement'
-import { followPointer } from './followPointer'
+import { followPointer, type Point } from '../../lib/followPointer'
 import { useGlide } from './useGlide'
 
 /** A widget in the hand of the user. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dragTo, edgeScroll, gridMetrics, nearestCell, type GridMetrics } from './dragging'
+import { dragTo, gridMetrics, nearestCell, type GridMetrics } from './dragging'
 import { isChanged, moveBy, startDraft } from './draft'
 import { at, drawn } from './fixtures'
 import type { SizeLimits } from './grid'
@@ -152,23 +152,5 @@ describe('dragTo resizing', () => {
     const draft = dragTo(atTheEdge, 'a', 'right', cornerAfter(20, 2), METRICS, LIMITS)
 
     expect(drawn(draft.placements)).toEqual(['a 8/0 4x2'])
-  })
-})
-
-describe('edgeScroll', () => {
-  it('edgeScrollTest', () => {
-    expect(edgeScroll(780, 800, 80)).toBe(0.75)
-    expect(edgeScroll(20, 800, 80)).toBe(-0.75)
-  })
-
-  it('edgeScrollAwayFromTheEdgesTest', () => {
-    expect(edgeScroll(400, 800, 80)).toBe(0)
-    expect(edgeScroll(80, 800, 80)).toBe(0)
-    expect(edgeScroll(720, 800, 80)).toBe(0)
-  })
-
-  it('edgeScrollBeyondTheWindowTest', () => {
-    expect(edgeScroll(-300, 800, 80)).toBe(-1)
-    expect(edgeScroll(1200, 800, 80)).toBe(1)
   })
 })

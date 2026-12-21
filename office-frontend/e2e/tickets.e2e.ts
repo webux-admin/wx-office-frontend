@@ -1,0 +1,137 @@
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { FRONTEND_URL } from './support/environment.mjs'
+import { field, unique } from './support/ui'
+import { sessionFile } from './support/world'
+
+/**
+ * I. Tickets — docs/e2e-testszenarien.md. Dragging needs what jsdom has not: columns that lie
+ * somewhere, a pointer that is captured, and a click the browser sends after the release.
+ */
+
+test('I1 Ein Ticket entsteht auf dem Board und wandert durch die Spalten bis «Erledigt»', async ({
+  page,
+  browser,
+}) => {
+  const project = unique('Webauftritt')
+  const title = unique('Kontaktformular prüfen')
+  let board = ''
+
+  await test.step('Projekte und Tickets einschalten, ein internes Projekt anlegen', async () => {
+    await page.goto('/module')
+    await field(page, 'Projekte verwenden').setChecked(true)
+    await field(page, 'Tickets verwenden').setChecked(true)
+    await page.getByRole('button', { name: 'Speichern' }).click()
+    await expect(page.getByText('Keine Änderungen')).toBeVisible()
+
+    await page.goto('/projekte/neu')
+    await field(page, 'Name').fill(project)
+    await page.getByText('Internes Projekt', { exact: true }).click()
+    await page.getByRole('button', { name: 'Speichern' }).click()
+    // Saving returns to the list, which links the project.
+    const address = await page.getByRole('link', { name: project }).getAttribute('href')
+    expect(address).toMatch(/^\/projekte\/\d+$/)
+    board = `${address}?register=tickets&ansicht=board`
+  })
+
+  await test.step('Im Kopf von «Offen» genügen ein Titel und Enter', async () => {
+    await page.goto(board)
+    await expect(column(page, 'Offen')).toContainText('Keine Tickets')
+
+    await column(page, 'Offen').getByRole('button', { name: 'Ticket direkt erfassen' }).click()
+    await expect(field(page, 'Titel')).toBeFocused()
+    await field(page, 'Titel').fill(title)
+    await field(page, 'Titel').press('Enter')
+
+    await expect(card(page, 'Offen', title)).toBeVisible()
+    await expect(page.getByText(`«${title}» ist erfasst.`)).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(field(page, 'Titel')).toHaveCount(0)
+  })
+
+  await test.step('Escape gibt das Ziehen auf', async () => {
+    await hold(page, 'Offen', title, 'Zu prüfen')
+    await expect(column(page, 'Offen')).toContainText('Keine Tickets')
+    await page.keyboard.press('Escape')
+    await page.mouse.up()
+
+    await expect(card(page, 'Offen', title)).toBeVisible()
+    // The click after the release opened nothing.
+    await expect(page).toHaveURL(new RegExp('ansicht=board$'))
+  })
+
+  await test.step('Nach «In Arbeit» ziehen, und nach dem Neuladen liegt es dort', async () => {
+    await drag(page, 'Offen', title, 'In Arbeit')
+    await expect(card(page, 'In Arbeit', title)).toBeVisible()
+
+    await page.reload()
+    await expect(card(page, 'In Arbeit', title)).toBeVisible()
+    await expect(column(page, 'Offen')).toContainText('Keine Tickets')
+  })
+
+  await test.step('Nach «Erledigt» ziehen, und nach dem Neuladen liegt es dort', async () => {
+    await drag(page, 'In Arbeit', title, 'Erledigt')
+    await expect(card(page, 'Erledigt', title)).toBeVisible()
+
+    await page.reload()
+    await expect(card(page, 'Erledigt', title)).toBeVisible()
+  })
+
+  await test.step('Nur mit der Tastatur zurück nach «Zu prüfen»', async () => {
+    await card(page, 'Erledigt', title).getByRole('link').focus()
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('menuitem', { name: 'Offen' })).toBeFocused()
+    await page.keyboard.press('End')
+    await page.keyboard.press('ArrowUp')
+    await expect(page.getByRole('menuitem', { name: 'Zu prüfen' })).toBeFocused()
+    await page.keyboard.press('Enter')
+
+    await expect(card(page, 'Zu prüfen', title).getByRole('link')).toBeFocused()
+    await expect(page.getByRole('status').filter({ hasText: 'steht jetzt auf «Zu prüfen»' })).toHaveCount(1)
+  })
+
+  await test.step('Wer nur lesen darf, sieht es über alle Projekte und bewegt nichts', async () => {
+    const context = await browser.newContext({
+      baseURL: FRONTEND_URL,
+      storageState: sessionFile('reader'),
+      locale: 'de-CH',
+      timezoneId: 'Europe/Zurich',
+    })
+    const colleague = await context.newPage()
+    await colleague.goto('/tickets')
+
+    const seen = card(colleague, 'Zu prüfen', title)
+    await expect(seen).toContainText(project)
+    await expect(seen.getByRole('button')).toHaveCount(0)
+    await seen.getByRole('link').press('Enter')
+    await expect(colleague.getByRole('heading', { level: 1, name: title })).toBeVisible()
+    await context.close()
+  })
+})
+
+/** A column of the board by its name. */
+function column(page: Page, name: string): Locator {
+  return page.getByRole('region', { name, exact: true })
+}
+
+/** The card of a ticket in a column. */
+function card(page: Page, name: string, title: string): Locator {
+  return column(page, name).getByRole('listitem').filter({ hasText: title })
+}
+
+/** Takes a card and pulls it over another column, without letting go. */
+async function hold(page: Page, from: string, title: string, to: string): Promise<void> {
+  await card(page, from, title).hover()
+  await page.mouse.down()
+  const target = await column(page, to).boundingBox()
+  if (target === null) throw new Error(`The column «${to}» is not on screen`)
+  await page.mouse.move(target.x + target.width / 2, target.y + 100, { steps: 10 })
+}
+
+/** Drags a card to another column and waits until the backend has it there. */
+async function drag(page: Page, from: string, title: string, to: string): Promise<void> {
+  await hold(page, from, title, to)
+  const moved = page.waitForResponse((answer) => /\/tickets\/\d+\/status$/.test(answer.url()))
+  await page.mouse.up()
+  expect((await moved).status()).toBe(200)
+}

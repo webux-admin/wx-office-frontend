@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronUp, ChevronsUp, Equal, TriangleAlert, type LucideIcon } from 'lucide-react'
 import { Badge } from '../../components/Badge'
-import { formatDate } from '../../lib/format'
+import { formatDate, initialsOf } from '../../lib/format'
 import { TICKET_PRIORITY_LABELS, TICKET_STATUS_LABELS, TICKET_STATUS_TONES } from '../../lib/ticket'
 import type { TicketPriority, TicketRow, TicketStatus } from '../../lib/types'
 
@@ -46,6 +46,31 @@ export function TicketDueDate({ ticket }: { ticket: Pick<TicketRow, 'dueDate' | 
         <TriangleAlert size={12} aria-hidden className="shrink-0" />
         überfällig
       </span>
+    </span>
+  )
+}
+
+/**
+ * Who takes care of a ticket by the initials, where there is no room for the name. The name is
+ * read out and shows under the mouse; nobody is an empty place, which is said as well.
+ */
+export function TicketAssigneeInitials({
+  ticket,
+}: {
+  ticket: Pick<TicketRow, 'assigneeUserId' | 'assigneeName' | 'assigneeActive'>
+}) {
+  if (ticket.assigneeUserId == null) return <span className="sr-only">Niemandem zugewiesen</span>
+  const name = ticket.assigneeName ?? `Benutzer ${ticket.assigneeUserId}`
+  const said = ticket.assigneeActive ? name : `${name} (deaktiviert)`
+  return (
+    <span
+      title={said}
+      className={`grid size-6 shrink-0 place-items-center rounded-[var(--radius-full)] bg-sunken text-micro font-semibold ${
+        ticket.assigneeActive ? 'text-text-secondary' : 'text-text-tertiary'
+      }`}
+    >
+      <span aria-hidden>{initialsOf(name)}</span>
+      <span className="sr-only">Zugewiesen an {said}</span>
     </span>
   )
 }

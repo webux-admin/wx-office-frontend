@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it } from 'vitest'
 import { MODULE_NAMES } from './modules'
 import {
   NO_TICKET_FILTER,
@@ -10,8 +11,10 @@ import {
   isTicketPriority,
   isTicketStatus,
   isTicketType,
+  namedTicketView,
   newTicketForm,
   rebaseTicketForm,
+  rememberTicketView,
   takesNewTickets,
   ticketAssigneeChoices,
   ticketAssigneeFilterChoices,
@@ -19,6 +22,9 @@ import {
   ticketAssigneeFilterValue,
   ticketAssigneesUrl,
   ticketAssignmentsUrl,
+  ticketBoardQuery,
+  ticketBoardUrl,
+  ticketBoardsKey,
   ticketComplaints,
   ticketCountText,
   ticketFilterOf,
@@ -34,12 +40,14 @@ import {
   ticketStatusFilterValue,
   ticketStatusUrl,
   ticketUrl,
+  ticketViewOf,
   ticketsAssignedText,
   ticketsKey,
   ticketsQuery,
   ticketsUrl,
   toTicketForm,
   toTicketRequest,
+  withTicketView,
   type TicketFilter,
 } from './ticket'
 import type { Ticket, TicketAssignee } from './types'
@@ -241,6 +249,91 @@ describe('ticketsQuery', () => {
     expect(ticketsQuery({ ...NO_TICKET_FILTER, assignee: 'NONE' }, 0)).toBe(
       'unassigned=true&page=0&size=50',
     )
+  })
+})
+
+describe('the board as the backend reads it', () => {
+  it('ticketBoardQueryTest', () => {
+    const filter = ticketFilterOf(
+      new URLSearchParams('suche= logo &person=31&prioritaet=HIGH&art=BUG&projekt=12&ueberfaellig=ja'),
+    )
+
+    expect(ticketBoardQuery(filter)).toBe(
+      'projectId=12&assigneeUserId=31&type=BUG&priority=HIGH&overdue=true&search=logo',
+    )
+    expect(ticketBoardUrl(4, ticketBoardQuery(filter))).toMatch(
+      /^\/api\/tenants\/4\/tickets\/board\?projectId=12&/,
+    )
+  })
+
+  /** The columns are the status. */
+  it('ticketBoardQueryWithoutTheStatusTest', () => {
+    expect(ticketBoardQuery({ ...NO_TICKET_FILTER, status: 'DONE' })).toBe('')
+    expect(ticketBoardQuery({ ...NO_TICKET_FILTER, assignee: 'NONE' })).toBe('unassigned=true')
+    expect(ticketBoardUrl(4, '')).toBe('/api/tenants/4/tickets/board')
+  })
+
+  it('ticketBoardsKeyTest', () => {
+    expect(ticketBoardsKey(4).slice(0, 2)).toEqual(ticketsKey(4))
+  })
+})
+
+describe('board or list', () => {
+  afterEach(() => localStorage.clear())
+
+  const opened = (search: string) => ticketViewOf(new URLSearchParams(search))
+
+  it('ticketViewOfTest', () => {
+    expect(opened('ansicht=board')).toBe('board')
+    expect(opened('ansicht=liste&suche=logo')).toBe('liste')
+    expect(opened('ansicht=board&status=DONE')).toBe('board')
+  })
+
+  it('ticketViewOfAnAddressWithoutAViewTest', () => {
+    expect(opened('')).toBe('board')
+    expect(opened('ansicht=kalender')).toBe('board')
+
+    rememberTicketView('liste')
+    expect(opened('')).toBe('liste')
+    expect(opened('ansicht=board')).toBe('board')
+  })
+
+  /** A link from before there was a board means the list. */
+  it('ticketViewOfAnAddressWithAStatusTest', () => {
+    rememberTicketView('board')
+
+    expect(opened('status=DONE')).toBe('liste')
+    expect(opened('status=alle')).toBe('liste')
+    expect(opened('status=unbekannt')).toBe('board')
+  })
+
+  it('ticketViewOfAForeignPreferenceTest', () => {
+    localStorage.setItem('webux.tickets.view', 'kalender')
+
+    expect(opened('')).toBe('board')
+  })
+
+  it('namedTicketViewTest', () => {
+    rememberTicketView('liste')
+
+    expect(namedTicketView(new URLSearchParams('ansicht=board'))).toBe('board')
+    expect(namedTicketView(new URLSearchParams(''))).toBeNull()
+  })
+
+  it('ticketSearchOfWithAViewTest', () => {
+    expect(ticketSearchOf({ ...NO_TICKET_FILTER, priority: 'HIGH' }, 'board')).toBe(
+      'prioritaet=HIGH&ansicht=board',
+    )
+    expect(ticketListPath(NO_TICKET_FILTER, 'liste')).toBe('/tickets?ansicht=liste')
+  })
+
+  it('withTicketViewTest', () => {
+    const params = new URLSearchParams('register=tickets')
+
+    const viewed = withTicketView(params, 'liste')
+    expect(viewed.toString()).toBe('register=tickets&ansicht=liste')
+    expect(withTicketView(viewed, null).toString()).toBe('register=tickets')
+    expect(params.toString()).toBe('register=tickets')
   })
 })
 

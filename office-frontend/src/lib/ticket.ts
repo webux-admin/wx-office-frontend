@@ -3,6 +3,7 @@ import type { Choice } from './choices'
 import type { FieldErrors } from './fieldErrors'
 import { formatCount } from './format'
 import { PAGE_SIZE, listQuery } from './paging'
+import { readText, writeText } from './preferences'
 import type {
   ProjectStatus,
   Ticket,
@@ -148,6 +149,15 @@ export function ticketStatusUrl(tenantId: number, ticketId: number): string {
 
 /**
  * @param tenantId the tenant
+ * @param query the query string of {@link ticketBoardQuery}
+ * @returns address of the board
+ */
+export function ticketBoardUrl(tenantId: number, query: string): string {
+  return `${ticketsUrl(tenantId)}/board${query === '' ? '' : `?${query}`}`
+}
+
+/**
+ * @param tenantId the tenant
  * @returns address that gives one or several tickets to a person, all of them or none
  */
 export function ticketAssignmentsUrl(tenantId: number): string {
@@ -193,6 +203,14 @@ export function ticketAssigneesUrl(tenantId: number): string {
  */
 export function ticketsKey(tenantId: number): readonly unknown[] {
   return ['tickets', tenantId]
+}
+
+/**
+ * @param tenantId the tenant
+ * @returns cache key every board starts with, whatever it is narrowed by
+ */
+export function ticketBoardsKey(tenantId: number): readonly unknown[] {
+  return [...ticketsKey(tenantId), 'board']
 }
 
 /**
@@ -259,6 +277,7 @@ const PARAM = {
   type: 'art',
   project: 'projekt',
   overdue: 'ueberfaellig',
+  view: 'ansicht',
 } as const
 
 /** What stands in `status` for every status; none at all means «nicht abgeschlossen». */
@@ -297,9 +316,10 @@ export function ticketFilterOf(params: URLSearchParams): TicketFilter {
  * Writes the filter into the address; what does not narrow stays out.
  *
  * @param filter the filter
- * @returns the search part, without `?`; empty for the list as it opens
+ * @param view the view the address names, `null` where it names none
+ * @returns the search part, without `?`; empty for the tickets as they open
  */
-export function ticketSearchOf(filter: TicketFilter): string {
+export function ticketSearchOf(filter: TicketFilter, view: TicketView | null = null): string {
   const params = new URLSearchParams()
   if (filter.search !== '') params.set(PARAM.search, filter.search)
   setUnlessEmpty(params, PARAM.status, ticketStatusFilterValue(filter.status))
@@ -308,15 +328,17 @@ export function ticketSearchOf(filter: TicketFilter): string {
   setUnlessEmpty(params, PARAM.type, filter.type)
   if (filter.projectId !== null) params.set(PARAM.project, String(filter.projectId))
   if (filter.overdue) params.set(PARAM.overdue, YES_PARAM)
+  if (view !== null) params.set(PARAM.view, view)
   return params.toString()
 }
 
 /**
  * @param filter the filter
+ * @param view the view the address names, `null` where it names none
  * @returns the address of «Alle Tickets» asking exactly this, to link and to come back to
  */
-export function ticketListPath(filter: TicketFilter): string {
-  const search = ticketSearchOf(filter)
+export function ticketListPath(filter: TicketFilter, view: TicketView | null = null): string {
+  const search = ticketSearchOf(filter, view)
   return search === '' ? TICKET_PATH : `${TICKET_PATH}?${search}`
 }
 
@@ -382,15 +404,33 @@ export function ticketsQuery(filter: TicketFilter, page: number): string {
     projectId: filter.projectId,
     // Without a status the backend leaves out what is closed, so «alle» has to name them all.
     status: filter.status === 'ALL' ? Object.keys(TICKET_STATUS_LABELS) : [filter.status],
+    ...narrowing(filter),
+    page,
+    size: PAGE_SIZE,
+  })
+}
+
+/**
+ * The board as the backend reads it: the filter of the list without its status, because the
+ * columns are the status, and without a page.
+ *
+ * @param filter the filter
+ * @returns the query string, without `?`; empty for the whole board
+ */
+export function ticketBoardQuery(filter: TicketFilter): string {
+  return listQuery({ projectId: filter.projectId, ...narrowing(filter) })
+}
+
+/** What list and board are narrowed by in the same way. */
+function narrowing(filter: TicketFilter) {
+  return {
     assigneeUserId: typeof filter.assignee === 'number' ? filter.assignee : undefined,
     unassigned: filter.assignee === 'NONE' ? true : undefined,
     type: filter.type,
     priority: filter.priority,
     overdue: filter.overdue ? true : undefined,
     search: filter.search.trim(),
-    page,
-    size: PAGE_SIZE,
-  })
+  }
 }
 
 function setUnlessEmpty(params: URLSearchParams, name: string, value: string): void {
@@ -401,6 +441,69 @@ function idOf(value: string | null): number | null {
   if (value === null || !/^\d{1,15}$/.test(value)) return null
   const id = Number(value)
   return id > 0 ? id : null
+}
+
+// --- board or list -----------------------------------------------------------------------
+
+/** The two views of the same tickets, spelled as the address names them. */
+export type TicketView = 'board' | 'liste'
+
+/** What each view is called, in the order they are offered. */
+export const TICKET_VIEW_LABELS: Record<TicketView, string> = { board: 'Board', liste: 'Liste' }
+
+/** Under what the browser remembers the view chosen last, for every ticket screen. */
+const VIEW_PREFERENCE = 'tickets.view'
+
+/**
+ * @param params the search part of the address
+ * @returns the view it names, `null` where it names none
+ */
+export function namedTicketView(params: URLSearchParams): TicketView | null {
+  return ticketViewFrom(params.get(PARAM.view))
+}
+
+/**
+ * Which view an address opens.
+ *
+ * <p>The view it names. An address with a status but no view opens the list: the board has no
+ * filter for the status, and the links that went out before there was a board mean the list. All
+ * others open what was chosen last in this browser, and the board where nothing was.
+ *
+ * @param params the search part of the address
+ * @returns the view to show
+ */
+export function ticketViewOf(params: URLSearchParams): TicketView {
+  const named = namedTicketView(params)
+  if (named !== null) return named
+  if (ticketFilterOf(params).status !== '') return 'liste'
+  return ticketViewFrom(readText(VIEW_PREFERENCE)) ?? 'board'
+}
+
+/**
+ * Remembers the view for the next time tickets are opened in this browser.
+ *
+ * @param view the view that was chosen
+ */
+export function rememberTicketView(view: TicketView): void {
+  writeText(VIEW_PREFERENCE, view)
+}
+
+/**
+ * Writes the view into an address that belongs to another screen, such as the mask of a project.
+ *
+ * @param params the search part of that address
+ * @param view the view, `null` to take it out
+ * @returns the search part with it; `params` itself stays as it was
+ */
+export function withTicketView(params: URLSearchParams, view: TicketView | null): URLSearchParams {
+  const next = new URLSearchParams(params)
+  if (view === null) next.delete(PARAM.view)
+  else next.set(PARAM.view, view)
+  return next
+}
+
+function ticketViewFrom(value: string | null): TicketView | null {
+  return value === 'board' || value === 'liste' ? value : null
 }
 
 // --- wording ---------------------------------------------------------------------------

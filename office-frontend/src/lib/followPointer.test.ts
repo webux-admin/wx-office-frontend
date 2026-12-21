@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
-import type { Point } from '../../dashboard/dragging'
-import { followPointer } from './followPointer'
+import { edgeScroll, followPointer, type Point } from './followPointer'
 
 /** One finger, pen or mouse. */
 const POINTER = 7
@@ -257,5 +256,159 @@ describe('followPointer at the edge of the window', () => {
     drawFrames(1)
 
     expect(window.scrollBy).toHaveBeenLastCalledWith(0, 48)
+  })
+})
+
+describe('followPointer beside a row that scrolls to the side', () => {
+  let row: HTMLElement
+  let scrolled: Mock<(x: number, y: number) => void>
+
+  /** Presses in the middle of a row that is 1000 pixels wide and reaches past the window. */
+  function pressOnTheRow(x = 500): void {
+    followPointer(surface, pointer('pointerdown', x, 400), { onDrag, onEnd, sideways: row })
+  }
+
+  beforeEach(() => {
+    vi.stubGlobal('innerWidth', 900)
+    row = document.createElement('div')
+    scrolled = vi.fn()
+    row.scrollBy = scrolled as unknown as typeof row.scrollBy
+    row.getBoundingClientRect = () => new DOMRect(200, 100, 1000, 600)
+  })
+
+  it('followPointerScrollsTheRowAlongTest', () => {
+    pressOnTheRow()
+    move(600, 400)
+    drawFrames(2)
+    expect(scrolled).not.toHaveBeenCalled()
+
+    // 40 pixels from where the window cuts the row off, half way into the zone of 80.
+    move(860, 400)
+    drawFrames(1)
+    expect(scrolled).toHaveBeenLastCalledWith(4.8, 0)
+
+    move(100, 400)
+    drawFrames(1)
+    expect(scrolled).toHaveBeenLastCalledWith(-9.6, 0)
+    expect(window.scrollBy).not.toHaveBeenCalled()
+  })
+
+  /** Whoever takes something at the left side to carry it right does not want to go left. */
+  it('followPointerTakenAtTheSideTest', () => {
+    pressOnTheRow(230)
+    move(240, 400)
+    drawFrames(2)
+    expect(scrolled).not.toHaveBeenCalled()
+
+    move(210, 400)
+    drawFrames(1)
+
+    expect(scrolled).toHaveBeenCalledTimes(1)
+  })
+
+  it('followPointerTellsWhenTheRowScrollsTest', () => {
+    pressOnTheRow()
+    move(600, 400)
+
+    row.dispatchEvent(new Event('scroll'))
+
+    expect(onDrag).toHaveBeenCalledTimes(2)
+    surface.dispatchEvent(pointer('pointerup', 600, 400, { buttons: 0 }))
+    row.dispatchEvent(new Event('scroll'))
+    expect(onDrag).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('followPointer on something a click opens', () => {
+  let opened: Mock<() => void>
+
+  function pressOnTheLink(): void {
+    followPointer(surface, pointer('pointerdown', 100, 400), { onDrag, onEnd, clickable: true })
+  }
+
+  function click(detail: number): void {
+    surface.dispatchEvent(new MouseEvent('click', { detail, bubbles: true, cancelable: true }))
+  }
+
+  beforeEach(() => {
+    opened = vi.fn()
+    surface.addEventListener('click', opened)
+  })
+
+  afterEach(() => {
+    // Whatever still waits for a click is over with the next press.
+    document.body.dispatchEvent(pointer('pointerdown', 0, 0))
+  })
+
+  it('followPointerLeavesAPlainClickAloneTest', () => {
+    pressOnTheLink()
+
+    surface.dispatchEvent(pointer('pointerup', 101, 400, { buttons: 0 }))
+    click(1)
+
+    expect(surface.setPointerCapture).not.toHaveBeenCalled()
+    expect(opened).toHaveBeenCalledTimes(1)
+  })
+
+  it('followPointerSwallowsTheClickAfterADragTest', () => {
+    pressOnTheLink()
+    move(130, 420)
+    expect(surface.setPointerCapture).toHaveBeenCalledTimes(1)
+
+    surface.dispatchEvent(pointer('pointerup', 130, 420, { buttons: 0 }))
+    click(1)
+    expect(opened).not.toHaveBeenCalled()
+
+    click(1)
+    expect(opened).toHaveBeenCalledTimes(1)
+  })
+
+  /** Given up with Escape, the button is still down; its release must not open anything either. */
+  it('followPointerSwallowsTheClickAfterEscapeTest', () => {
+    pressOnTheLink()
+    move(130, 420)
+    key('Escape')
+
+    click(1)
+
+    expect(opened).not.toHaveBeenCalled()
+  })
+
+  /** Enter on a link arrives as a click too, and it belongs to nobody's drag. */
+  it('followPointerLetsTheKeyboardThroughTest', () => {
+    pressOnTheLink()
+    move(130, 420)
+    surface.dispatchEvent(pointer('pointerup', 130, 420, { buttons: 0 }))
+
+    click(0)
+
+    expect(opened).toHaveBeenCalledTimes(1)
+  })
+
+  /** A quick pointer has left the surface before its first movement arrives. */
+  it('followPointerThatLeftTheSurfaceAtOnceTest', () => {
+    pressOnTheLink()
+
+    document.body.dispatchEvent(pointer('pointermove', 400, 700))
+
+    expect(onDrag.mock.calls).toEqual([[{ x: 300, y: 300 }]])
+  })
+})
+
+describe('edgeScroll', () => {
+  it('edgeScrollTest', () => {
+    expect(edgeScroll(780, 800, 80)).toBe(0.75)
+    expect(edgeScroll(20, 800, 80)).toBe(-0.75)
+  })
+
+  it('edgeScrollAwayFromTheEdgesTest', () => {
+    expect(edgeScroll(400, 800, 80)).toBe(0)
+    expect(edgeScroll(80, 800, 80)).toBe(0)
+    expect(edgeScroll(720, 800, 80)).toBe(0)
+  })
+
+  it('edgeScrollBeyondTheWindowTest', () => {
+    expect(edgeScroll(-300, 800, 80)).toBe(-1)
+    expect(edgeScroll(1200, 800, 80)).toBe(1)
   })
 })

@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import { useAuth } from '../../auth/useAuth'
 import { Button } from '../../components/Button'
 import { CheckboxField } from '../../components/CheckboxField'
 import { ChoiceField } from '../../components/ChoiceField'
@@ -19,18 +21,25 @@ import {
   ticketStatusFilterOf,
   ticketStatusFilterValue,
   type TicketFilter,
+  type TicketView,
 } from '../../lib/ticket'
 import { TicketProjectField } from './TicketProjectField'
 import { useTicketAssignees } from './useTicketAssignees'
 
 /**
- * What a ticket list is narrowed by, above the list. Every field holds at once; nothing waits for
- * a button.
+ * What the tickets are narrowed by, above the list and above the board. Every field holds at once;
+ * nothing waits for a button.
  *
  * <p>Without a filter the list shows what is not closed. «Alle Tickets» keeps the filter in the
  * address, the register of a project keeps it for itself and has no field «Projekt».
  *
+ * <p>The board has the four quick filters only: search, person, «Nur meine» and priority. Its
+ * columns are the status, so that field is gone. The others show where they narrow already, and
+ * then stay until the view changes: nothing narrows a board without being seen, and no field goes
+ * away under the hand that empties it.
+ *
  * @param filter the filter as on screen, the search as typed
+ * @param view what the filter stands above
  * @param showsProject off where the project is given
  * @param onChange takes the whole filter after a change
  * @param onSearch takes what was typed into the search, keystroke by keystroke
@@ -38,16 +47,36 @@ import { useTicketAssignees } from './useTicketAssignees'
 export function TicketFilters({
   tenantId,
   filter,
+  view,
   showsProject,
   onChange,
   onSearch,
 }: {
   tenantId: number
   filter: TicketFilter
+  view: TicketView
   showsProject: boolean
   onChange: (next: TicketFilter) => void
   onSearch: (value: string) => void
 }) {
+  const { user } = useAuth()
+  const onBoard = view === 'board'
+  const [kept, setKept] = useState({ view, project: false, type: false, overdue: false })
+  const shows = {
+    view,
+    project: filter.projectId !== null || (kept.view === view && kept.project),
+    type: filter.type !== '' || (kept.view === view && kept.type),
+    overdue: filter.overdue || (kept.view === view && kept.overdue),
+  }
+  if (
+    shows.view !== kept.view ||
+    shows.project !== kept.project ||
+    shows.type !== kept.type ||
+    shows.overdue !== kept.overdue
+  ) {
+    setKept(shows)
+  }
+
   const people = useTicketAssignees(tenantId)
   const assignee = ticketAssigneeFilterValue(filter.assignee)
   const offered = ticketAssigneeFilterChoices(people)
@@ -56,6 +85,120 @@ export function TicketFilters({
     people.length === 0 || offered.some((choice) => choice.value === assignee)
       ? offered
       : [...offered, { value: assignee, label: `Benutzer ${assignee}`, quiet: true }]
+
+  const search = (
+    <QuickSearchField
+      value={filter.search}
+      onChange={onSearch}
+      placeholder="Nummer oder Titel"
+      maxLength={TICKET_SEARCH_MAX_LENGTH}
+      className=""
+    />
+  )
+  const person = (
+    <ChoiceField
+      label="Zugewiesen"
+      choices={choices}
+      value={assignee}
+      onChoose={(value) => onChange({ ...filter, assignee: ticketAssigneeFilterOf(value) })}
+      placeholder="Alle"
+    />
+  )
+  const project = (
+    <TicketProjectField
+      tenantId={tenantId}
+      projectId={filter.projectId}
+      takingNew={false}
+      onChange={(projectId) => onChange({ ...filter, projectId })}
+      placeholder="Alle"
+    />
+  )
+  const priority = (
+    <SelectField
+      label="Priorität"
+      value={filter.priority}
+      onChange={(event) => {
+        const value = event.target.value
+        onChange({ ...filter, priority: isTicketPriority(value) ? value : '' })
+      }}
+    >
+      <option value="">Alle</option>
+      {Object.entries(TICKET_PRIORITY_LABELS).map(([code, label]) => (
+        <option key={code} value={code}>
+          {label}
+        </option>
+      ))}
+    </SelectField>
+  )
+  const type = (
+    <SelectField
+      label="Art"
+      value={filter.type}
+      onChange={(event) => {
+        const value = event.target.value
+        onChange({ ...filter, type: isTicketType(value) ? value : '' })
+      }}
+    >
+      <option value="">Alle</option>
+      {Object.entries(TICKET_TYPE_LABELS).map(([code, label]) => (
+        <option key={code} value={code}>
+          {label}
+        </option>
+      ))}
+    </SelectField>
+  )
+  const overdue = (
+    <CheckboxField
+      label="Nur überfällige"
+      checked={filter.overdue}
+      onChange={(event) => onChange({ ...filter, overdue: event.target.checked })}
+    />
+  )
+  const reset = isTicketFilterNarrowed(filter) && (
+    <Button variant="ghost" onClick={() => onChange(NO_TICKET_FILTER)}>
+      Filter zurücksetzen
+    </Button>
+  )
+
+  if (onBoard) {
+    return (
+      <div
+        role="search"
+        aria-label="Tickets filtern"
+        className="flex flex-wrap items-end gap-x-4 gap-y-3 border-b border-line-subtle px-5 py-4"
+      >
+        {[
+          search,
+          person,
+          showsProject && shows.project && project,
+          priority,
+          shows.type && type,
+        ].map(
+          (field, index) =>
+            field !== false && (
+              // The place in the row is what a field is known by; it never holds another one.
+              <div key={index} className="min-w-0 basis-full sm:flex-1 sm:basis-36 sm:first:basis-52">
+                {field}
+              </div>
+            ),
+        )}
+        <div className="flex min-h-control flex-wrap items-center gap-x-4 gap-y-2">
+          <CheckboxField
+            label="Nur meine"
+            checked={user !== null && filter.assignee === user.userId}
+            onChange={(event) =>
+              onChange({
+                ...filter,
+                assignee: event.target.checked ? (user?.userId ?? null) : null,
+              })
+            }
+          />
+          {shows.overdue && overdue}
+          {reset}
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div
@@ -68,13 +211,7 @@ export function TicketFilters({
           showsProject ? 'xl:grid-cols-6' : 'xl:grid-cols-5'
         }`}
       >
-        <QuickSearchField
-          value={filter.search}
-          onChange={onSearch}
-          placeholder="Nummer oder Titel"
-          maxLength={TICKET_SEARCH_MAX_LENGTH}
-          className=""
-        />
+        {search}
         <SelectField
           label="Status"
           value={ticketStatusFilterValue(filter.status)}
@@ -90,64 +227,14 @@ export function TicketFilters({
           ))}
           <option value={ticketStatusFilterValue('ALL')}>Alle</option>
         </SelectField>
-        <ChoiceField
-          label="Zugewiesen"
-          choices={choices}
-          value={assignee}
-          onChoose={(value) => onChange({ ...filter, assignee: ticketAssigneeFilterOf(value) })}
-          placeholder="Alle"
-        />
-        {showsProject && (
-          <TicketProjectField
-            tenantId={tenantId}
-            projectId={filter.projectId}
-            takingNew={false}
-            onChange={(projectId) => onChange({ ...filter, projectId })}
-            placeholder="Alle"
-          />
-        )}
-        <SelectField
-          label="Priorität"
-          value={filter.priority}
-          onChange={(event) => {
-            const value = event.target.value
-            onChange({ ...filter, priority: isTicketPriority(value) ? value : '' })
-          }}
-        >
-          <option value="">Alle</option>
-          {Object.entries(TICKET_PRIORITY_LABELS).map(([code, label]) => (
-            <option key={code} value={code}>
-              {label}
-            </option>
-          ))}
-        </SelectField>
-        <SelectField
-          label="Art"
-          value={filter.type}
-          onChange={(event) => {
-            const value = event.target.value
-            onChange({ ...filter, type: isTicketType(value) ? value : '' })
-          }}
-        >
-          <option value="">Alle</option>
-          {Object.entries(TICKET_TYPE_LABELS).map(([code, label]) => (
-            <option key={code} value={code}>
-              {label}
-            </option>
-          ))}
-        </SelectField>
+        {person}
+        {showsProject && project}
+        {priority}
+        {type}
       </div>
       <div className="flex min-h-button flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <CheckboxField
-          label="Nur überfällige"
-          checked={filter.overdue}
-          onChange={(event) => onChange({ ...filter, overdue: event.target.checked })}
-        />
-        {isTicketFilterNarrowed(filter) && (
-          <Button variant="ghost" onClick={() => onChange(NO_TICKET_FILTER)}>
-            Filter zurücksetzen
-          </Button>
-        )}
+        {overdue}
+        {reset}
       </div>
     </div>
   )

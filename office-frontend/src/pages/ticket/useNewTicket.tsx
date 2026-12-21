@@ -18,13 +18,19 @@ import type { NamedProject } from './TicketProjectField'
  * @param tenantId the tenant
  * @param origin what a ticket opened from the line returns to
  * @param project the project of the screen, for one that shows a single project
- * @returns `open` for the buttons, and `note` and `dialog` to render
+ * @returns `open` for the buttons, `note` and `dialog` to render, and `noteCreated` for a ticket the
+ *   screen wrote down without the dialog
  */
 export function useNewTicket(
   tenantId: number,
   origin: OriginState,
   project?: NamedProject,
-): { open: () => void; note: ReactNode; dialog: ReactNode } {
+): {
+  open: () => void
+  note: ReactNode
+  dialog: ReactNode
+  noteCreated: (ticket: Ticket) => void
+} {
   const [opened, setOpened] = useState(false)
   // Counts the openings, so each one starts with an empty form; closing keeps the dialog mounted
   // for its fade.
@@ -37,9 +43,15 @@ export function useNewTicket(
       setOpenings((count) => count + 1)
       setOpened(true)
     },
+    noteCreated: setCreated,
     // The new ticket may stand on another page or outside of the filter, so it is said and linked.
     note: (
-      <p role="status" aria-live="polite" className="text-small text-text-secondary">
+      // Out of the row while it has nothing to say, or its gap would push the buttons aside.
+      <p
+        role="status"
+        aria-live="polite"
+        className="text-small text-text-secondary empty:absolute"
+      >
         {created !== null && (
           <span className="inline-flex items-center gap-1.5">
             <Check size={13} className="shrink-0 text-accent-text" aria-hidden />

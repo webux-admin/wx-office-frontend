@@ -16,7 +16,9 @@ import type {
   TimeEntry,
   TimeSummary,
 } from '../lib/types'
+import { rememberTicketView } from '../lib/ticket'
 import { ProjectPage } from './ProjectPage'
+import { TestAddress } from './ticket/TestAddress'
 
 // React refuses to run act() without this flag; jsdom has no bundler that would set it.
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -167,6 +169,8 @@ function stubFetch() {
 }
 
 beforeEach(() => {
+  // The board of the tickets has its own tests; here they stand as the shorter list.
+  rememberTicketView('liste')
   stubFetch()
   container = document.createElement('div')
   document.body.appendChild(container)
@@ -176,6 +180,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
+  localStorage.clear()
   vi.unstubAllGlobals()
 })
 
@@ -203,6 +208,7 @@ async function render(
               <Route path="/projekte/:id" element={<ProjectPage />} />
               <Route path="/projekte" element={<p>Liste</p>} />
             </Routes>
+            <TestAddress />
           </QueryClientProvider>
         </AuthContext.Provider>
       </MemoryRouter>,
@@ -589,6 +595,21 @@ describe('ProjectPage', () => {
     expect(text()).toContain('Was auf diesem Projekt zu tun ist.')
     await openRegister('Stammdaten')
     expect((control('Name') as HTMLInputElement).value).toBe('Umbau Showroom')
+  })
+
+  /** The view of the tickets goes with their register: it means nothing anywhere else. */
+  it('projectPageLeavesTheRegisterOfTheAddressTest', async () => {
+    await render(
+      '/projekte/5?register=tickets&ansicht=liste',
+      ['PROJECT_READ', 'TICKET_READ'],
+      ['PROJECT', 'TICKET'],
+    )
+    const address = () => container.querySelector('[data-address]')?.textContent
+    expect(address()).toBe('/projekte/5?register=tickets&ansicht=liste')
+
+    await openRegister('Stammdaten')
+
+    expect(address()).toBe('/projekte/5')
   })
 
   /** An address names a register the session does not get: the base data stand there. */

@@ -7807,6 +7807,25 @@ export type Ticket = TicketRow & {
   changedBy?: string | null
 }
 
+/** One column of the ticket board (`TicketBoardDto.Column`). */
+export type TicketColumn = {
+  status: TicketStatus
+  /** How many tickets belong into it; more than `tickets` holds when it is cut off. */
+  total: number
+  /** The first of them, in the order of every ticket list. */
+  tickets: TicketRow[]
+}
+
+/** The ticket board (`TicketBoardDto`): always its four columns, an empty one included. */
+export type TicketBoard = { columns: TicketColumn[] }
+
+/** Moves a ticket to another status (`TicketStatusRequest`). */
+export type TicketStatusRequest = {
+  /** Where the screen showed it; when it stands elsewhere by now, the backend answers 409. */
+  from: TicketStatus
+  to: TicketStatus
+}
+
 /** What the ticket form sends, for a `POST` as well as for a `PUT` (`TicketRequest`). */
 export type TicketRequest = {
   projectId: number

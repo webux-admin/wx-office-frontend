@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
+import { act } from 'react'
 import { Route, Routes } from 'react-router'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { rememberTicketView } from '../../lib/ticket'
 import type { Project, ProjectStatus } from '../../lib/types'
 import { LOGO, READ, TEXTS, WRITE, ticketStage } from '../ticket/ticketTesting'
 import { ProjectTickets } from './ProjectTickets'
@@ -18,6 +20,8 @@ const PROJECT: Project = {
 }
 
 const stage = ticketStage()
+
+beforeEach(() => rememberTicketView('liste'))
 
 const render = (status: ProjectStatus = 'ACTIVE', permissions = WRITE) =>
   stage.render(
@@ -109,5 +113,82 @@ describe('ProjectTickets', () => {
     expect(stage.text()).toContain('Nichts zu tun')
     expect(stage.buttons()).not.toContain('Neues Ticket')
     expect(stage.buttons()).not.toContain('Zuweisen an …')
+  })
+})
+
+describe('the board of a project', () => {
+  beforeEach(() => rememberTicketView('board'))
+
+  const columns = () => document.querySelectorAll('[data-column]').length
+
+  async function switchTo(label: string) {
+    const option = [...document.querySelectorAll('label')].find(
+      (entry) => entry.textContent === label,
+    )
+    await act(async () => option?.click())
+    await stage.settle()
+  }
+
+  /** No card and no field says which project it is: the page does. */
+  it('projectTicketsBoardTest', async () => {
+    stage.holds([LOGO])
+    await render()
+
+    expect(stage.boardAsked()).toBe('projectId=12')
+    expect(columns()).toBe(4)
+    expect(document.querySelector('[data-ticket="7"]')?.textContent).not.toContain('Website')
+    expect(() => stage.field('Projekt')).toThrow()
+
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[aria-label="Ticket direkt erfassen"]')?.click()
+    })
+    await stage.type('Titel', 'Favicon fehlt')
+    await act(async () => {
+      stage
+        .field('Titel')
+        .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    })
+    await stage.settle()
+    expect(stage.written()[0].body).toMatchObject({ projectId: 12, title: 'Favicon fehlt' })
+  })
+
+  /** The view stands beside the register, so a reload opens both again. */
+  it('projectTicketsSwitchTest', async () => {
+    await render()
+
+    await switchTo('Liste')
+    expect(stage.address()).toBe('/projekte/12?register=tickets&ansicht=liste')
+    expect(columns()).toBe(0)
+
+    await switchTo('Board')
+    expect(stage.address()).toBe('/projekte/12?register=tickets&ansicht=board')
+    expect(columns()).toBe(4)
+  })
+
+  it('projectTicketsOlderOnesTest', async () => {
+    await render()
+
+    await stage.press('Ältere in der Liste')
+
+    expect(stage.address()).toBe('/projekte/12?register=tickets&ansicht=liste')
+    expect(stage.listAsked()).toBe('projectId=12&status=DONE&page=0&size=50')
+    expect((stage.field('Status') as HTMLSelectElement).value).toBe('DONE')
+  })
+
+  /** A completed project takes nothing new; its cards still move. */
+  it('projectTicketsBoardOfACompletedProjectTest', async () => {
+    stage.holds([LOGO])
+    await render('COMPLETED')
+
+    expect(document.querySelector('[aria-label="Ticket direkt erfassen"]')).toBeNull()
+    expect(document.querySelector('[aria-label="Aktionen zu T-00007"]')).not.toBeNull()
+  })
+
+  it('projectTicketsBoardWithReadOnlyTest', async () => {
+    stage.holds([LOGO])
+    await render('ACTIVE', READ)
+
+    expect(columns()).toBe(4)
+    expect(document.querySelector('[aria-label="Aktionen zu T-00007"]')).toBeNull()
   })
 })

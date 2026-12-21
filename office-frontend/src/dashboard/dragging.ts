@@ -1,3 +1,4 @@
+import type { Point } from '../lib/followPointer'
 import { moveTo, resizeBy, widgetOf, type Draft } from './draft'
 import { GRID_COLUMNS, rowCount, type SizeLimits } from './grid'
 
@@ -8,9 +9,6 @@ import { GRID_COLUMNS, rowCount, type SizeLimits } from './grid'
  * <p>What the pointer does is worked out from the draft at the press and never from the last
  * movement, so a drag there and back leaves everything as it was (ADR-0114).
  */
-
-/** A spot or a distance, in pixels. */
-export type Point = { x: number; y: number }
 
 /** What a widget is taken by: itself, to move it, or one of its grips, to change its size. */
 export type Grip = 'move' | 'corner' | 'right' | 'bottom'
@@ -102,19 +100,4 @@ export function dragTo(
     height: grip === 'right' ? 0 : row - widget.row - widget.height,
   }
   return resizeBy(before, key, by, limits)
-}
-
-/**
- * How fast the page scrolls while something is held near the upper or lower edge of the window:
- * faster the nearer, and at full speed on the edge and beyond it.
- *
- * @param y the pointer, from the top of the window
- * @param height the height of the window
- * @param zone how near to an edge the scrolling begins
- * @returns the share of the full speed, from -1 for up to 1 for down, 0 away from both edges
- */
-export function edgeScroll(y: number, height: number, zone: number): number {
-  if (y < zone) return -Math.min(1, (zone - y) / zone)
-  if (y > height - zone) return Math.min(1, (y - height + zone) / zone)
-  return 0
 }

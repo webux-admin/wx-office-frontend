@@ -287,6 +287,31 @@ Schritt 7 schützt davor, dass die Datei etwas anderes hält als der Bildschirm:
 Zustand, der gewählt ist, nicht der ganzen Liste. Schritt 8 und 9 prüfen die Rechte am Backend
 vorbei an der Maske, wie E3 — der Knopf und der Menüeintrag blenden nur aus, was ohnehin scheitert.
 
+## I. Tickets
+
+### I1 Ein Ticket entsteht auf dem Board und wandert durch die Spalten bis «Erledigt»
+
+Als Administrator des Laufs. Das Szenario schaltet die Module «Projekte» und «Tickets» selbst ein und
+arbeitet auf einem eigenen, internen Projekt.
+
+1. *Systemeinstellungen → Module*: «Projekte verwenden» und «Tickets verwenden» einschalten,
+   speichern. Ein internes Projekt anlegen und sein Register «Tickets» als Board öffnen: vier Spalten,
+   «Offen» sagt «Keine Tickets».
+2. **Direkt erfassen** — «+» im Kopf von «Offen»: das Feld «Titel» hat den Fokus. Titel tippen, Enter:
+   die Karte liegt in «Offen», «… ist erfasst.» steht da. Escape schliesst das Feld.
+3. **Abbrechen** — die Karte über «Zu prüfen» halten und Escape drücken: sie liegt wieder in «Offen»,
+   und das Loslassen danach öffnet das Ticket nicht.
+4. **Nach «In Arbeit» ziehen** — der Statuswechsel antwortet `200`. Neu laden: die Karte liegt dort.
+5. **Nach «Erledigt» ziehen**, neu laden: die Karte liegt dort.
+6. **Nur mit der Tastatur** — auf der Karte Tab, Enter öffnet ihr Menü, «Zu prüfen» wählen: die Karte
+   liegt in «Zu prüfen», der Fokus steht auf ihr, und der Schritt wird einmal angesagt.
+7. **«Nur lesen»** — «Lea Leser» sieht das Ticket unter `/tickets` mit dem Namen des Projekts, ohne einen
+   Knopf auf der Karte. Enter öffnet es.
+
+Ziehen prüft kein Unit-Test wirklich: jsdom kennt weder, wo eine Spalte liegt, noch den Klick, den der
+Browser nach dem Loslassen schickt. Der Fall, dass zwei Leute dasselbe Ticket bewegen, steht in den
+Tests von Backend und Board.
+
 ## Noch nicht abgedeckt
 
 Bewusst offen, als Kandidaten für die nächsten Szenarien:

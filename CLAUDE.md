@@ -159,8 +159,16 @@ Stand der Module (in dieser Reihenfolge gebaut):
   «Zuweisen an …» an eine Person, alle oder keine. Auf der Maske speichert «Speichern» auch den
   **Status**, als eigenen Schritt mit `from` und `to`; nur «Mir zuweisen» speichert sofort. Ein neuerer
   Stand wird um das Getippte gelegt (`rebaseTicketForm`). Jede Abfrage beginnt mit
-  `ticketsKey(tenantId)`. Es fehlen Board, «Meine Tickets», Kommentare, Phasen, Zeit und Anhänge
-  (ADR-0125, Backend ADR-0213, ADR-0214)
+  `ticketsKey(tenantId)`. Dazu das **Board**, die zweite Ansicht derselben Tickets und die Vorgabe:
+  `ansicht=board` oder `liste` in der Adresse, gemerkt im Browser (`webux.tickets.view`), der Filter
+  Status gehört nur der Liste. Vier feste Spalten; Ziehen ändert **nur den Status**, in der Spalte gilt
+  die feste Reihenfolge, die `compareTickets` für den Augenblick bis zur Antwort des Servers nachbildet.
+  Ein Zug liegt sofort am neuen Ort, über die gelesenen Daten gelegt; bei `409` springt die Karte
+  zurück, und die Meldung sagt, wo das Ticket steht. Finger und Stift ziehen nur am Griff, damit die
+  Seite rollt; das Menü der Karte (`ActionMenu`) kann alles, was die Maus kann, und unter 1024 px, wo
+  eine Spalte steht, ist es der einzige Weg. Keine Bibliothek: `followPointer` liegt dafür in `src/lib`
+  und dient Übersicht und Board. Es fehlen «Meine Tickets», Kommentare, Phasen, Zeit und Anhänge
+  (ADR-0125, ADR-0126, Backend ADR-0213, ADR-0214)
 - **contract** — Vertragsliste und Vertragsmaske unter `/vertraege`, hinter dem Modulschalter
   `CONTRACT`. Der Kunde kommt aus dem Nachschlageweg des Vertragsmoduls, die Positionen werden
   in einem Dialog erfasst und mit dem Vertrag gespeichert. Ein Produkt aus dem Katalog ist nur
