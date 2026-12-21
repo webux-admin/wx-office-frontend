@@ -360,7 +360,10 @@ export function ticketStage() {
       return handlePart(method, stored, part, body)
     }
     if (method === 'GET') return answer(stored)
-    if (method === 'PUT') return answer(store(id, body))
+    if (method === 'PUT') {
+      if (body.lockVersion !== stored.lockVersion) return answer({ detail: OVERTAKEN }, 409)
+      return answer(store(id, body))
+    }
     if (method === 'DELETE') {
       tickets = tickets.filter((ticket) => ticket.id !== id)
       return Promise.resolve(new Response(null, { status: 204 }))

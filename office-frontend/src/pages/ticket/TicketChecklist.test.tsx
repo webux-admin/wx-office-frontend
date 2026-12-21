@@ -317,6 +317,46 @@ describe('ticking', () => {
   })
 })
 
+describe('saving the ticket while a step is on its way', () => {
+  /** Both move the ticket on, so «Speichern» waits and goes on from the state the step left. */
+  it('saveWhileAnItemMovesTest', async () => {
+    stage.holds([LISTED])
+    await render()
+    await stage.type('Titel', 'Logo tauschen')
+    const answer = stage.holdWrites()
+
+    await stage.pressSign('Druck nach oben')
+    await stage.press('Speichern')
+    expect(stage.written()).toHaveLength(1)
+
+    await answer()
+    expect(stage.written().map(({ body }) => body)).toEqual([
+      expect.objectContaining({ lockVersion: 3 }),
+      expect.objectContaining({ title: 'Logo tauschen', lockVersion: 4 }),
+    ])
+    expect(stage.tickets()[0].checklist.map(({ text }) => text)).toEqual(['Entwurf', 'Druck', 'Text'])
+    expect(stage.address()).toBe('/tickets')
+  })
+
+  /** Somebody else was faster than the step: the mask stays and says so, for both of them. */
+  it('saveWhileAStepIsRefusedTest', async () => {
+    stage.holds([LISTED])
+    await render()
+    await stage.type('Titel', 'Logo tauschen')
+    const answer = stage.holdWrites()
+
+    await stage.pressSign('Druck nach oben')
+    await stage.press('Speichern')
+    stage.changeElsewhere(7, { title: 'Logo erneuern' })
+    await answer()
+
+    expect(panel()?.querySelector('[role="alert"]')?.textContent).toContain('inzwischen geändert')
+    expect(stage.address()).toBe('/tickets/7')
+    expect(stage.tickets()[0].title).toBe('Logo erneuern')
+    expect(box('Titel').value).toBe('Logo tauschen')
+  })
+})
+
 describe('leaving with an item that is not added', () => {
   it('leaveWithAnItemTypedTest', async () => {
     stage.holds([LISTED])

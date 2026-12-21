@@ -223,6 +223,18 @@ export function ticketKey(tenantId: number, ticketId: number | string): readonly
 }
 
 /**
+ * The queue of everything the mask of a ticket writes on its `lockVersion`: «Speichern» and the
+ * steps on the checklist. Each moves the version the next one names, so they go out one after the
+ * other.
+ *
+ * @param ticketId the ticket
+ * @returns the scope their mutations share
+ */
+export function ticketWriteScope(ticketId: number): { id: string } {
+  return { id: `ticket-write-${ticketId}` }
+}
+
+/**
  * @param tenantId the tenant
  * @param projectId the project
  * @returns cache key of one project of the lookup, by which a field shows the one it holds

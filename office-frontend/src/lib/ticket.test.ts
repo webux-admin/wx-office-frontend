@@ -30,6 +30,7 @@ import {
   ticketCountText,
   ticketFilterOf,
   ticketKey,
+  ticketWriteScope,
   ticketListPath,
   ticketChangerName,
   ticketName,
@@ -153,6 +154,11 @@ describe('addresses', () => {
     )
     // The filter finds tickets of completed projects as well.
     expect(ticketProjectsUrl(1, '', false)).toBe('/api/tenants/1/tickets/lookups/projects')
+  })
+
+  it('ticketWriteScopeTest', () => {
+    expect(ticketWriteScope(7)).toEqual(ticketWriteScope(7))
+    expect(ticketWriteScope(7)).not.toEqual(ticketWriteScope(8))
   })
 
   it('ticketKeysTest', () => {

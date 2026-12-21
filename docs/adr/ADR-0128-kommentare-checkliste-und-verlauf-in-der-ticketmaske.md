@@ -31,7 +31,9 @@ Ein Haken, ein neuer Punkt, ein neuer Name und eine neue Reihenfolge gehen sofor
 Die Schritte laufen **nacheinander**, und jeder wird erst dann aus dem gelesenen Ticket gerechnet, wenn er
 an der Reihe ist. So trägt er immer die neueste `lockVersion`, auch bei drei Punkten in drei Sekunden. Die
 Antwort ist das ganze Ticket; die Maske legt es um das Getippte (`rebaseTicketForm`), und das nächste
-«Speichern» gelingt.
+«Speichern» gelingt. «Speichern» steht in **derselben Reihe** (`ticketWriteScope`): wer einen Punkt anfügt
+und gleich speichert, schickte sonst beides auf demselben Stand, und ein abgewiesener Schritt verschwände
+mit der Maske, ohne dass es jemand sieht.
 
 Der Haken steht sofort da und fällt zurück, wenn der Server ablehnt.
 

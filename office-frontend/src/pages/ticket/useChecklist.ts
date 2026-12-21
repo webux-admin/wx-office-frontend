@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../lib/api'
-import { ticketKey, ticketsKey } from '../../lib/ticket'
+import { ticketKey, ticketWriteScope, ticketsKey } from '../../lib/ticket'
 import {
   checklistEntries,
   checklistTickUrl,
@@ -18,7 +18,7 @@ type Step = { itemId: number; done: boolean } | { change: ChecklistChange }
  *
  * <p>The steps go out one after the other, and each is worked out from the ticket as it stands
  * when its turn comes: a second item written while the first is on its way does not run into the
- * state the first one left behind. The answer is the ticket, so the mask goes on with the new
+ * state the first one left behind. «Speichern» stands in the same line. The answer is the ticket, so the mask goes on with the new
  * state and keeps what is typed in its fields (`rebaseTicketForm`).
  *
  * <p>A tick shows at once; when it is refused, it is off again and the reason stands there.
@@ -32,7 +32,7 @@ export function useChecklist(tenantId: number, ticket: Ticket) {
   const [failure, setFailure] = useState<Error | null>(null)
 
   const steps = useMutation<Ticket, Error, Step>({
-    scope: { id: `ticket-checklist-${ticket.id}` },
+    scope: ticketWriteScope(ticket.id),
     mutationFn: (step) => {
       if ('itemId' in step) {
         const body: ChecklistTickRequest = { done: step.done }

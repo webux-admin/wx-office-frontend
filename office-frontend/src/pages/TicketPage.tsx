@@ -34,6 +34,7 @@ import {
   ticketProjectLabel,
   ticketStatusUrl,
   ticketUrl,
+  ticketWriteScope,
   ticketsKey,
   toTicketForm,
   toTicketRequest,
@@ -147,8 +148,15 @@ function TicketMask({ tenantId, ticket }: { tenantId: number; ticket: Ticket }) 
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ticketsKey(tenantId) })
 
   const save = useMutation({
-    mutationFn: async (sent: TicketForm) => {
-      let saved = basis
+    // Waits for a step on the checklist that is still on its way: whichever came second would be
+    // refused, and a refused step would be gone with the mask.
+    scope: ticketWriteScope(ticket.id),
+    mutationFn: async (pressed: TicketForm) => {
+      // The step it waited for has moved the ticket on.
+      const now = queryClient.getQueryData<Ticket>(ticketKey(tenantId, ticket.id)) ?? basis
+      const { form: sent, basis: from } = rebaseTicketForm(pressed, basis, now)
+      const before = toTicketForm(from)
+      let saved = from
       const store = (answer: Ticket) => {
         saved = answer
         queryClient.setQueryData(ticketKey(tenantId, ticket.id), answer)
@@ -158,7 +166,7 @@ function TicketMask({ tenantId, ticket }: { tenantId: number; ticket: Ticket }) 
         store(
           await api.put<Ticket>(
             ticketUrl(tenantId, ticket.id),
-            toTicketRequest(sent, basis.lockVersion),
+            toTicketRequest(sent, from.lockVersion),
           ),
         )
       }
