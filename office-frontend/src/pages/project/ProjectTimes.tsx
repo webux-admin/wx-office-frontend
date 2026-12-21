@@ -15,7 +15,7 @@ import { api } from '../../lib/api'
 import { isToldByFields } from '../../lib/fieldErrors'
 import { formatDateTime } from '../../lib/format'
 import { originState } from '../../lib/origin'
-import { PROJECT_PATH, isProjectEditable } from '../../lib/project'
+import { PROJECT_PATH, isInternalProject, isProjectEditable } from '../../lib/project'
 import { billingHandoverState, timeBillingPathOf } from '../../lib/timeBilling'
 import {
   BILLING_MODES,
@@ -54,12 +54,16 @@ import { TimeSummaryFacts } from '../../timetracking/TimeSummaryFacts'
  * and only while the project takes new time. «Abrechnen» opens the billing of the project with
  * `TIME_BILL`, in every status: a completed project is still billed (backend ADR-0163, frontend
  * ADR-0085).
+ *
+ * <p>An internal project has no customer and so nothing to bill: neither terms nor «Abrechnen»,
+ * only the sentence why (backend ADR-0211).
  */
 export function ProjectTimes({ tenantId, project }: { tenantId: number; project: Project }) {
   const { can } = useAuth()
   const of: TimesOf = { kind: 'PROJECT', projectId: project.id }
+  const internal = isInternalProject(project)
   const mayRecord = can(TIMETRACKING_RIGHTS.track) && takesNewTime(project.status)
-  const mayBill = can(TIMETRACKING_RIGHTS.bill)
+  const mayBill = can(TIMETRACKING_RIGHTS.bill) && !internal
   // The billing mask and an invoice opened from a badge lead back to this project.
   const back = originState(
     `${PROJECT_PATH}/${project.id}`,
@@ -79,7 +83,16 @@ export function ProjectTimes({ tenantId, project }: { tenantId: number; project:
   return (
     <div className="grid gap-6">
       <TimeSummaryFacts tenantId={tenantId} of={of} />
-      <ProjectTermsPanel tenantId={tenantId} project={project} />
+      {internal ? (
+        <Panel title="Abrechnung">
+          <p className="text-body text-text-secondary">
+            Ein internes Projekt hat keine Abrechnungsart und keinen Projektsatz. Zeit darauf ist
+            nie verrechenbar.
+          </p>
+        </Panel>
+      ) : (
+        <ProjectTermsPanel tenantId={tenantId} project={project} />
+      )}
       <Panel
         title="Einträge"
         description="Die Zeiten aller Personen auf diesem Projekt, der späteste Tag zuerst."

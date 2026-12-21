@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import {
+  INTERNAL_PROJECT_LABEL,
+  PROJECT_KIND_FILTER_LABELS,
   PROJECT_NAME_MAX_LENGTH,
   PROJECT_RIGHTS,
   PROJECT_STATUS_LABELS,
   PROJECT_STATUS_TONES,
   PROJECT_STEP_LABELS,
   emptyProjectForm,
+  internalParameter,
+  isInternalProject,
   isProjectDeletable,
+  isProjectKindFilter,
   isProjectEditable,
   isProjectStatus,
   partnerProjectsUrl,
@@ -33,6 +38,7 @@ const asIs = (value: string) => `[${value}]`
 function filled(overrides: Partial<ProjectForm> = {}): ProjectForm {
   return {
     name: 'Umbau Showroom',
+    internal: false,
     partnerId: '11',
     contactPersonId: '21',
     responsibleUserId: '31',
@@ -147,7 +153,10 @@ describe('projectPeriod', () => {
 
 describe('the form', () => {
   it('emptyProjectFormTest', () => {
-    expect(Object.values(emptyProjectForm()).every((value) => value === '')).toBe(true)
+    const { internal, ...fields } = emptyProjectForm()
+
+    expect(internal).toBe(false)
+    expect(Object.values(fields).every((value) => value === '')).toBe(true)
   })
 
   it('toProjectFormTest', () => {
@@ -175,6 +184,14 @@ describe('the form', () => {
     }))
   })
 
+  it('toProjectFormOfAnInternalProjectTest', () => {
+    const form = toProjectForm(
+      stored({ partnerId: null, customerName: null, contactPersonId: null, contactPersonName: null }),
+    )
+
+    expect(form).toEqual(filled({ internal: true, partnerId: '', contactPersonId: '' }))
+  })
+
   it('toProjectFormDropsAContactThatIsGoneTest', () => {
     // The id is still on the project, but the customer no longer has that person.
     expect(toProjectForm(stored({ contactPersonName: null })).contactPersonId).toBe('')
@@ -185,6 +202,19 @@ describe('the form', () => {
       name: 'Umbau Showroom',
       partnerId: 11,
       contactPersonId: 21,
+      responsibleUserId: 31,
+      startDate: '2026-03-02',
+      endDate: '2026-06-30',
+      description: 'Ladenbau Etappe 1',
+    })
+  })
+
+  it('toProjectRequestOfAnInternalProjectTest', () => {
+    // What the customer fields held before the choice was switched does not go out.
+    expect(toProjectRequest(filled({ internal: true }))).toEqual({
+      name: 'Umbau Showroom',
+      partnerId: null,
+      contactPersonId: null,
       responsibleUserId: 31,
       startDate: '2026-03-02',
       endDate: '2026-06-30',
@@ -241,7 +271,19 @@ describe('projectComplaint', () => {
   })
 
   it('projectComplaintWithoutCustomerTest', () => {
-    expect(projectComplaint(filled({ partnerId: '' }))).toBe('Ein Projekt braucht einen Kunden.')
+    expect(projectComplaint(filled({ partnerId: '' }))).toBe(
+      'Ein Kundenprojekt braucht einen Kunden.',
+    )
+  })
+
+  it('projectComplaintOfAnInternalProjectTest', () => {
+    expect(projectComplaint(filled({ internal: true, partnerId: '', contactPersonId: '' }))).toBeNull()
+  })
+
+  it('projectComplaintOfAnInternalProjectWithoutNameTest', () => {
+    expect(projectComplaint(filled({ internal: true, partnerId: '', name: '' }))).toBe(
+      'Ein Projekt braucht einen Namen.',
+    )
   })
 
   it('projectComplaintWithEndBeforeStartTest', () => {
@@ -295,6 +337,47 @@ describe('status steps', () => {
   it('projectStatusTonesTest', () => {
     expect(PROJECT_STATUS_TONES.ACTIVE).toBe('accent')
     expect(PROJECT_STATUS_TONES.ARCHIVED).toBe('muted')
+  })
+})
+
+describe('internal projects', () => {
+  it('isInternalProjectTest', () => {
+    expect(isInternalProject(stored({ partnerId: null }))).toBe(true)
+  })
+
+  it('isInternalProjectWithCustomerTest', () => {
+    expect(isInternalProject(stored())).toBe(false)
+  })
+
+  it('internalProjectLabelTest', () => {
+    expect(INTERNAL_PROJECT_LABEL).toBe('Intern')
+  })
+
+  it('internalParameterTest', () => {
+    expect(internalParameter('internal')).toBe(true)
+    expect(internalParameter('customer')).toBe(false)
+  })
+
+  it('internalParameterForAllTest', () => {
+    // Left out of the address: the backend then lists both kinds.
+    expect(internalParameter('')).toBeUndefined()
+  })
+
+  it('projectKindFilterLabelsTest', () => {
+    expect(Object.values(PROJECT_KIND_FILTER_LABELS)).toEqual([
+      'Alle',
+      'Kundenprojekte',
+      'Interne Projekte',
+    ])
+  })
+
+  it('isProjectKindFilterTest', () => {
+    expect(isProjectKindFilter('internal')).toBe(true)
+    expect(isProjectKindFilter('')).toBe(true)
+  })
+
+  it('isProjectKindFilterWithUnknownValueTest', () => {
+    expect(isProjectKindFilter('INTERNAL')).toBe(false)
   })
 })
 

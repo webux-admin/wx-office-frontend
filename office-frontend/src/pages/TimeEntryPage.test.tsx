@@ -41,6 +41,15 @@ const MUSTER: TimeTargetChoice = {
   partnerNumber: 'K-00011',
   customerName: 'Muster AG',
 }
+/** An internal project: no customer, time on it is never billable (backend ADR-0211). */
+const YEAR_END: TimeTargetChoice = {
+  kind: 'PROJECT',
+  projectId: 31,
+  projectNumber: 'P-00031',
+  projectName: 'Jahresabschluss',
+  partnerId: null,
+  customerName: null,
+}
 const CONCEPT: TimeServiceChoice = { productId: 31, productNumber: 'L-001', name: 'Konzeption' }
 const SUPPORT: TimeServiceChoice = { productId: 32, productNumber: 'L-002', name: 'Support' }
 
@@ -323,11 +332,18 @@ function stubFetch() {
         : Promise.resolve(new Response(null, { status: 204 }))
     }
     if (url.startsWith(`${BASE}/lookups/targets`)) {
-      return json([WEBSITE, MUSTER].filter((target) => matches(target, query.get('search') ?? '')))
+      return json([WEBSITE, MUSTER, YEAR_END].filter((target) => matches(target, query.get('search') ?? '')))
     }
     if (url.startsWith(`${BASE}/lookups/services`)) return json([CONCEPT, SUPPORT])
     if (url.startsWith(`${BASE}/lookups/colleagues`)) return json(COLLEAGUES)
     if (url.startsWith(`${BASE}/lookups/default-billable`)) {
+      if (query.get('projectId') === '31') {
+        return json({
+          billable: false,
+          locked: true,
+          lockedReason: 'Das Projekt P-00031 ist intern. Zeit darauf ist nie verrechenbar.',
+        })
+      }
       return query.get('projectId') === null
         ? json({ billable: true, locked: false })
         : json(websiteDefault())
@@ -1224,6 +1240,59 @@ describe('TimeEntryPage', () => {
     expect(control('verrechenbar').checked).toBe(false)
     expect(control('verrechenbar').disabled).toBe(true)
     expect(text()).toContain('Das Projekt P-00012 ist als «Nicht verrechenbar» vereinbart.')
+  })
+
+  /** An internal project stands without a customer, and «verrechenbar» cannot be ticked. */
+  it('timeEntryPageRecordsOnAnInternalProjectTest', async () => {
+    await render()
+
+    await type(control('Projekt oder Kunde'), 'jahres', 260)
+    await press(control('Projekt oder Kunde'), 'Enter')
+
+    expect(control('Projekt oder Kunde').value).toBe('P-00031 Jahresabschluss')
+    expect(control('verrechenbar').checked).toBe(false)
+    expect(control('verrechenbar').disabled).toBe(true)
+    expect(text()).toContain('Das Projekt P-00031 ist intern. Zeit darauf ist nie verrechenbar.')
+
+    await type(control('Dauer'), '2h')
+    await press(control('Dauer'), 'Enter')
+
+    expect(writes()[0].body).toMatchObject({
+      projectId: 31,
+      partnerId: null,
+      productId: null,
+      durationMinutes: 120,
+      billable: null,
+    })
+  })
+
+  /** «Zeit erfassen» on an internal project opens the line on it, without a customer. */
+  it('timeEntryPageOpensOnAHandedOverInternalProjectTest', async () => {
+    await render(TRACKER, undefined, { recordOn: YEAR_END })
+
+    expect(control('Projekt oder Kunde').value).toBe('P-00031 Jahresabschluss')
+    expect(control('verrechenbar').disabled).toBe(true)
+  })
+
+  /** Its entry in the day names the project alone, never a customer that is gone. */
+  it('timeEntryPageShowsAnEntryOnAnInternalProjectTest', async () => {
+    billedEntries = [
+      entry({
+        id: 77,
+        projectId: 31,
+        projectNumber: 'P-00031',
+        projectName: 'Jahresabschluss',
+        partnerId: null,
+        customerName: null,
+        description: 'Belege sortiert',
+        billable: false,
+        state: 'NOT_BILLABLE',
+      }),
+    ]
+    await render()
+
+    expect(row('Belege sortiert').textContent).toContain('P-00031 Jahresabschluss')
+    expect(text()).not.toContain('Kunde nicht mehr vorhanden')
   })
 
   /**

@@ -6165,7 +6165,8 @@ export type Project = {
   id: number
   projectNumber: string
   name: string
-  partnerId: number
+  /** The customer; `null` for an internal project, which has none (backend ADR-0211). */
+  partnerId: number | null
   customerName?: string | null
   contactPersonId?: number | null
   contactPersonName?: string | null
@@ -6187,7 +6188,8 @@ export type Project = {
 /** What the project form sends, for a `POST` as well as for a `PUT` (`ProjectRequest`). */
 export type ProjectRequest = {
   name: string
-  partnerId: number
+  /** `null` for an internal project; it then has no contact person either. */
+  partnerId: number | null
   contactPersonId: number | null
   responsibleUserId: number | null
   startDate: string | null
@@ -6873,6 +6875,7 @@ export type TimeEntryRequest = {
  * A project or a customer time can be recorded on (`TargetChoice`): one list for one picker.
  *
  * <p>A project names its customer, because an entry on a project is an entry for that customer.
+ * An internal project names none, and time on it is never billable (backend ADR-0211).
  */
 export type TimeTargetChoice = {
   kind: 'PROJECT' | 'CUSTOMER'
@@ -6880,8 +6883,8 @@ export type TimeTargetChoice = {
   projectId?: number | null
   projectNumber?: string | null
   projectName?: string | null
-  /** The customer; for a project the customer of the project. */
-  partnerId: number
+  /** The customer; for a project the customer of the project, `null` for an internal one. */
+  partnerId: number | null
   /** Only for a customer. */
   partnerNumber?: string | null
   /** Absent where the customer no longer exists. */

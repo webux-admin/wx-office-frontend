@@ -8,6 +8,7 @@ import { Dialog } from '../components/Dialog'
 import { ErrorNotice, LoadingBlock } from '../components/Notice'
 import { FormMask } from '../components/FormMask'
 import { Panel } from '../components/Panel'
+import { SegmentedControl } from '../components/SegmentedControl'
 import { TextAreaField } from '../components/TextAreaField'
 import { TextField } from '../components/TextField'
 import { useAuth } from '../auth/useAuth'
@@ -52,11 +53,24 @@ import { ProjectTimes } from './project/ProjectTimes'
 /** The registers of a stored project. */
 type Register = 'stammdaten' | 'zeiten'
 
+/** The choice «Kundenprojekt / Internes Projekt» (backend ADR-0211). */
+type ProjectKind = 'customer' | 'internal'
+
+const PROJECT_KINDS: readonly { value: ProjectKind; label: string }[] = [
+  { value: 'customer', label: 'Kundenprojekt' },
+  { value: 'internal', label: 'Internes Projekt' },
+]
+
 /**
  * One project, new or stored: its customer, the people on it, its period.
  *
  * <p>A stored project gets the registers «Stammdaten» and «Zeiten» when the tenant runs the time
  * tracking and the session holds `TIME_READ`; otherwise it has no register strip at all (#126).
+ *
+ * <p>«Kundenprojekt / Internes Projekt» decides whether customer and contact person are asked
+ * for. An internal project may get a customer at any time; a customer project turns internal
+ * only while it is open, so the choice is locked on one that has started. Times on it still
+ * refuse it with 409, in the words of the time tracking (backend ADR-0211).
  */
 export function ProjectPage() {
   return (
@@ -97,7 +111,8 @@ function ProjectMask({ tenantId, project }: { tenantId: number; project: Project
   const queryClient = useQueryClient()
   const origin = originOf(useLocation().state, { from: PROJECT_PATH, label: 'Projekte' })
 
-  const [form, setForm] = useState<ProjectForm>(project ? toProjectForm(project) : emptyProjectForm())
+  const stored = project ? toProjectForm(project) : emptyProjectForm()
+  const [form, setForm] = useState<ProjectForm>(stored)
   const [complaint, setComplaint] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [register, setRegister] = useState<Register>('stammdaten')
@@ -109,6 +124,8 @@ function ProjectMask({ tenantId, project }: { tenantId: number; project: Project
   // An archived project is read only, also for whoever may write: it is taken out of the
   // archive first, and the backend refuses a change before that with 409.
   const editable = mayWrite && (project === null || isProjectEditable(project.status))
+  // The backend refuses a started customer project that turns internal; the lock says so first.
+  const keepsCustomer = project !== null && project.partnerId != null && project.status !== 'OPEN'
   const set = <K extends keyof ProjectForm>(field: K, value: ProjectForm[K]) =>
     setForm((current) => ({ ...current, [field]: value }))
 
@@ -156,7 +173,7 @@ function ProjectMask({ tenantId, project }: { tenantId: number; project: Project
     setRegister('stammdaten')
   }
 
-  const dirty = JSON.stringify(form) !== JSON.stringify(project ? toProjectForm(project) : emptyProjectForm())
+  const dirty = JSON.stringify(form) !== JSON.stringify(stored)
 
   // Stands above the registers, not in one: a step is pressed in the header from either, and
   // its refusal — «12.50 Std. sind noch nicht abgerechnet.» — must be read where it was pressed.
@@ -279,24 +296,53 @@ function ProjectMask({ tenantId, project }: { tenantId: number; project: Project
 
               <Panel title="Beteiligte">
                 <div className="grid gap-4">
-                  <CustomerChoice
-                    tenantId={tenantId}
-                    partnerId={form.partnerId}
-                    knownName={project?.customerName ?? null}
-                    disabled={!editable}
-                    // Another customer has other people: a contact chosen for the last one would
-                    // be refused by the backend, so it goes with the customer.
-                    onChange={(partnerId) =>
-                      setForm((current) => ({ ...current, partnerId, contactPersonId: '' }))
-                    }
-                  />
-                  <ContactChoice
-                    tenantId={tenantId}
-                    partnerId={form.partnerId}
-                    contactPersonId={form.contactPersonId}
-                    disabled={!editable}
-                    onChange={(contactPersonId) => set('contactPersonId', contactPersonId)}
-                  />
+                  <div>
+                    <SegmentedControl
+                      label="Art"
+                      options={PROJECT_KINDS}
+                      value={form.internal ? 'internal' : 'customer'}
+                      // An internal project has nobody to talk to at a customer: both go along.
+                      // Back to a customer project, the stored customer comes back with them.
+                      onChange={(kind) =>
+                        setForm((current) => ({
+                          ...current,
+                          internal: kind === 'internal',
+                          partnerId: kind === 'internal' ? '' : stored.partnerId,
+                          contactPersonId: kind === 'internal' ? '' : stored.contactPersonId,
+                        }))
+                      }
+                      disabled={!editable || keepsCustomer}
+                    />
+                    {(form.internal || (editable && keepsCustomer)) && (
+                      <p className="mt-1.5 text-small text-text-secondary">
+                        {form.internal
+                          ? 'Ohne Kunde und ohne Kontaktperson. Zeit darauf ist nie verrechenbar.'
+                          : 'Intern wird nur ein offenes Projekt.'}
+                      </p>
+                    )}
+                  </div>
+                  {!form.internal && (
+                    <>
+                      <CustomerChoice
+                        tenantId={tenantId}
+                        partnerId={form.partnerId}
+                        knownName={project?.customerName ?? null}
+                        disabled={!editable}
+                        // Another customer has other people: a contact chosen for the last one
+                        // would be refused by the backend, so it goes with the customer.
+                        onChange={(partnerId) =>
+                          setForm((current) => ({ ...current, partnerId, contactPersonId: '' }))
+                        }
+                      />
+                      <ContactChoice
+                        tenantId={tenantId}
+                        partnerId={form.partnerId}
+                        contactPersonId={form.contactPersonId}
+                        disabled={!editable}
+                        onChange={(contactPersonId) => set('contactPersonId', contactPersonId)}
+                      />
+                    </>
+                  )}
                   <ResponsibleChoice
                     tenantId={tenantId}
                     responsibleUserId={form.responsibleUserId}
@@ -404,7 +450,7 @@ function CustomerChoice({
         onChange(String(customer.id))
       }}
       chosenHint="Tippen sucht einen anderen Kunden."
-      emptyHint="Es gibt noch keinen aktiven Kunden. Ein Projekt braucht einen."
+      emptyHint="Es gibt noch keinen aktiven Kunden. Ein Kundenprojekt braucht einen."
       disabled={disabled}
     />
   )

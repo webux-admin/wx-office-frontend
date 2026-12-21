@@ -18,15 +18,21 @@ import { formatCount, formatDate } from '../lib/format'
 import { originState } from '../lib/origin'
 import { emptyPage, listQuery, PAGE_SIZE } from '../lib/paging'
 import {
+  INTERNAL_PROJECT_LABEL,
+  PROJECT_KIND_FILTER_LABELS,
   PROJECT_MODULE,
   PROJECT_PATH,
   PROJECT_RIGHTS,
   PROJECT_STATUS_LABELS,
   PROJECT_STATUS_TONES,
+  internalParameter,
+  isInternalProject,
+  isProjectKindFilter,
   isProjectStatus,
   projectPeriod,
   projectsKey,
   projectsUrl,
+  type ProjectKindFilter,
 } from '../lib/project'
 import type { Page, Project, ProjectStatus } from '../lib/types'
 
@@ -41,6 +47,9 @@ const ORIGIN = originState(PROJECT_PATH, 'Projekte')
  *
  * <p>Archived projects stay out unless the filter asks for them: put away means out of the
  * way. The backend leaves them out by itself when no status is sent.
+ *
+ * <p>An internal project says «Intern» where the customer stands, and the filter «Art» asks the
+ * backend for customer projects or internal ones only (backend ADR-0211).
  */
 export function ProjectListPage() {
   return (
@@ -54,11 +63,19 @@ function ProjectList({ tenantId }: { tenantId: number }) {
   const { can } = useAuth()
   const search = useQuickSearch()
   const [status, setStatus] = useState<ProjectStatus | ''>('')
+  const [kind, setKind] = useState<ProjectKindFilter>('')
   const [page, setPage] = useState(0)
   const [sort, setSort] = useState('projectNumber,desc')
   const mayWrite = can(PROJECT_RIGHTS.write)
 
-  const query = listQuery({ search: search.term, status, page, size: PAGE_SIZE, sort })
+  const query = listQuery({
+    search: search.term,
+    status,
+    internal: internalParameter(kind),
+    page,
+    size: PAGE_SIZE,
+    sort,
+  })
   const projects = useQuery({
     queryKey: [...projectsKey(tenantId), 'list', query],
     queryFn: () => api.get<Page<Project>>(`${projectsUrl(tenantId)}?${query}`),
@@ -66,7 +83,7 @@ function ProjectList({ tenantId }: { tenantId: number }) {
   })
 
   const result = projects.data ?? emptyPage<Project>()
-  const filtered = search.term !== '' || status !== ''
+  const filtered = search.term !== '' || status !== '' || kind !== ''
 
   const columns: Column<Project>[] = [
     {
@@ -95,9 +112,12 @@ function ProjectList({ tenantId }: { tenantId: number }) {
     {
       key: 'customer',
       header: 'Kunde',
-      render: (project) => (
-        <span className="text-text-secondary">{project.customerName ?? '-'}</span>
-      ),
+      render: (project) =>
+        isInternalProject(project) ? (
+          <span className="text-text-tertiary">{INTERNAL_PROJECT_LABEL}</span>
+        ) : (
+          <span className="text-text-secondary">{project.customerName ?? '-'}</span>
+        ),
     },
     {
       key: 'responsible',
@@ -170,6 +190,21 @@ function ProjectList({ tenantId }: { tenantId: number }) {
                 </option>
               ))}
             </SelectField>
+            <SelectField
+              label="Art"
+              value={kind}
+              onChange={(event) => {
+                const value = event.target.value
+                setKind(isProjectKindFilter(value) ? value : '')
+                setPage(0)
+              }}
+            >
+              {Object.entries(PROJECT_KIND_FILTER_LABELS).map(([code, label]) => (
+                <option key={code} value={code}>
+                  {label}
+                </option>
+              ))}
+            </SelectField>
           </div>
 
           <DataTable
@@ -192,8 +227,8 @@ function ProjectList({ tenantId }: { tenantId: number }) {
                 title={filtered ? 'Nichts gefunden' : 'Noch keine Projekte'}
                 description={
                   filtered
-                    ? 'Für diese Suche gibt es kein Projekt. Ein anderer Begriff oder ein anderer Status hilft vielleicht.'
-                    : 'Ein Projekt hält fest, woran für welchen Kunden gearbeitet wird.'
+                    ? 'Für diese Suche gibt es kein Projekt. Ein anderer Begriff, Status oder eine andere Art hilft vielleicht.'
+                    : 'Ein Projekt hält fest, woran gearbeitet wird, für einen Kunden oder für die eigene Firma.'
                 }
               >
                 {!filtered && mayWrite && (

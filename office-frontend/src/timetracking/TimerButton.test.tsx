@@ -41,6 +41,15 @@ const MUSTER: TimeTargetChoice = {
   partnerNumber: 'K-00011',
   customerName: 'Muster AG',
 }
+/** An internal project: no customer, time on it is never billable (backend ADR-0211). */
+const YEAR_END: TimeTargetChoice = {
+  kind: 'PROJECT',
+  projectId: 31,
+  projectNumber: 'P-00031',
+  projectName: 'Jahresabschluss',
+  partnerId: null,
+  customerName: null,
+}
 const CONCEPT: TimeServiceChoice = { productId: 31, productNumber: 'L-001', name: 'Konzeption' }
 const SUPPORT: TimeServiceChoice = { productId: 32, productNumber: 'L-002', name: 'Support' }
 const SERVICE_NAMES: Record<number, string> = { 31: 'Konzeption', 32: 'Support' }
@@ -215,7 +224,7 @@ function serve(method: string, url: string, body: Record<string, unknown>): Prom
   }
   if (path === `${BASE}/lookups/targets`) {
     const search = (query.get('search') ?? '').toLowerCase()
-    return json([WEBSITE, MUSTER].filter((target) =>
+    return json([WEBSITE, MUSTER, YEAR_END].filter((target) =>
       [target.projectNumber, target.projectName, target.customerName].join(' ').toLowerCase().includes(search),
     ))
   }
@@ -224,6 +233,13 @@ function serve(method: string, url: string, body: Record<string, unknown>): Prom
     return json([CONCEPT, SUPPORT].filter((service) => service.name.toLowerCase().includes(search)))
   }
   if (path === `${BASE}/lookups/default-billable`) {
+    if (query.get('projectId') === '31') {
+      return json({
+        billable: false,
+        locked: true,
+        lockedReason: 'Das Projekt P-00031 ist intern. Zeit darauf ist nie verrechenbar.',
+      })
+    }
     if (query.get('projectId') !== '12') return json({ billable: true, locked: false })
     return json(
       websiteNotBilled
@@ -898,6 +914,23 @@ describe('TimerButton', () => {
 
     await click(button('Start'))
     expect(writes()[0].body).toEqual({ projectId: 12, productId: 31 })
+  })
+
+  /** On an internal project the stopwatch starts without a customer, the box locked. */
+  it('timerButtonStartsOnAnInternalProjectTest', async () => {
+    await render()
+    await click(face())
+
+    await type(control('Projekt oder Kunde'), 'Jahres', 250)
+    await press(control('Projekt oder Kunde'), 'Enter')
+
+    expect(control('Projekt oder Kunde').value).toBe('P-00031 Jahresabschluss')
+    expect(control('verrechenbar').checked).toBe(false)
+    expect(control('verrechenbar').disabled).toBe(true)
+    expect(dialog()?.textContent).toContain('Das Projekt P-00031 ist intern.')
+
+    await click(button('Start'))
+    expect(writes()[0].body).toEqual({ projectId: 31 })
   })
 
   /** A stopwatch billable before its project was set so keeps its yes, and may lose it. */

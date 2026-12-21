@@ -358,6 +358,26 @@ describe('TimeEvaluationPage', () => {
     expect(rows()[1].textContent).toContain('nicht verrechenbar')
   })
 
+  /** An internal project is named, its customer is «intern», not one that is gone. */
+  it('timeEvaluationPageListsAnEntryOnAnInternalProjectTest', async () => {
+    entries = [
+      entry({
+        projectId: 31,
+        projectNumber: 'P-00031',
+        projectName: 'Jahresabschluss',
+        partnerId: null,
+        customerName: null,
+        billable: false,
+        state: 'NOT_BILLABLE',
+      }),
+    ]
+    await render()
+
+    expect(rows()[0].textContent).toContain('P-00031 Jahresabschluss')
+    expect(rows()[0].textContent).toContain('intern')
+    expect(rows()[0].textContent).not.toContain('Kunde nicht mehr vorhanden')
+  })
+
   /** A link carries the whole question, and the screen asks exactly that. */
   it('timeEvaluationPageReadsTheFilterFromTheAddressTest', async () => {
     await render(

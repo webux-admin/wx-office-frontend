@@ -143,7 +143,11 @@ Stand der Module (in dieser Reihenfolge gebaut):
   die Statusschritte an, die der Status erlaubt (`projectStepsFrom`), ein archiviertes Projekt
   ist nur lesbar, und die Liste blendet Archiviertes aus, solange der Filter nicht danach
   fragt. Beim Kunden zeigt der Reiter «Projekte» alle seine Projekte, archivierte
-  eingeschlossen (Backend ADR-0131)
+  eingeschlossen (Backend ADR-0131). Ein Projekt ist ein **Kundenprojekt oder intern**
+  (`SegmentedControl` «Art», Vorgabe Kundenprojekt): intern blendet Kunde und Kontaktperson aus und
+  schickt beide leer, denn **`partnerId` leer heisst intern** (`isInternalProject`), ein weiteres
+  Feld gibt es nicht. An einem Kundenprojekt, das nicht mehr offen ist, ist «Internes Projekt»
+  gesperrt. Die Liste zeigt «Intern» in der Spalte Kunde und filtert mit «Art» (Backend ADR-0211)
 - **contract** — Vertragsliste und Vertragsmaske unter `/vertraege`, hinter dem Modulschalter
   `CONTRACT`. Der Kunde kommt aus dem Nachschlageweg des Vertragsmoduls, die Positionen werden
   in einem Dialog erfasst und mit dem Vertrag gespeichert. Ein Produkt aus dem Katalog ist nur
@@ -224,7 +228,10 @@ Stand der Module (in dieser Reihenfolge gebaut):
   änderbaren Eintrag (ADR-0083, Backend ADR-0161). «verrechenbar» nimmt in Schnellzeile und
   Stoppuhr **Vorgabe und Sperre vom Server** (`lookups/default-billable`, `useBillableDefault`):
   gesperrt heisst «nicht einschaltbar», mit `lockedReason` als Tooltip; ein Ja, das ein Eintrag
-  schon trägt, bleibt abwählbar; interne Zeit fragt nicht. Die Projektmaske hat bei
+  schon trägt, bleibt abwählbar; interne Zeit fragt nicht. Ein **internes Projekt** steht ohne
+  Kunden im Feld, «verrechenbar» ist darauf aus und gesperrt, und das Register «Zeiten» zeigt statt
+  Abrechnungsart und Projektsatz einen Satz, ohne «Abrechnen» (`isInternalProjectTarget`, Backend
+  ADR-0211). Die Projektmaske hat bei
   eingeschaltetem Modul und `TIME_READ` die Register **«Stammdaten» und «Zeiten»**: Kacheln
   (Total, offen verrechenbar, im Entwurf, verrechnet, nicht verrechenbar, in Stunden der Uhr), die
   Abrechnung — Abrechnungsart und Projektsatz, geändert in einem Dialog mit `TIME_WRITE` an einem

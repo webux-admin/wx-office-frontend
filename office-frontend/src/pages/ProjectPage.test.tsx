@@ -45,6 +45,19 @@ const STORED: Project = {
   status: 'OPEN',
 }
 
+/** An internal project: no customer, no contact person (backend ADR-0211). */
+const INTERNAL: Project = {
+  ...STORED,
+  id: 9,
+  projectNumber: 'P-00009',
+  name: 'Jahresabschluss',
+  partnerId: null,
+  customerName: null,
+  contactPersonId: null,
+  contactPersonName: null,
+  status: 'ACTIVE',
+}
+
 /** The register «Zeiten» of the project: 12:30 hours, all of them open. */
 const SUMMARY: TimeSummary = {
   entries: 5,
@@ -144,6 +157,7 @@ function stubFetch() {
     if (url.endsWith('/projects/5')) return json(STORED)
     if (url.endsWith('/projects/7')) return json({ ...STORED, id: 7, status: 'ARCHIVED' })
     if (url.endsWith('/projects/8')) return json({ ...STORED, id: 8, status: 'COMPLETED' })
+    if (url.endsWith('/projects/9')) return json(INTERNAL)
     if (/\/time-tracking\/projects\/\d+\/summary$/.test(url)) return json(SUMMARY)
     if (/\/time-tracking\/projects\/\d+\/terms$/.test(url)) return json(TERMS)
     if (url.startsWith('/api/tenants/1/time-entries?')) return json(NO_ENTRIES)
@@ -304,7 +318,7 @@ describe('ProjectPage', () => {
     await save()
 
     expect(written).toHaveLength(0)
-    expect(text()).toContain('Ein Projekt braucht einen Kunden.')
+    expect(text()).toContain('Ein Kundenprojekt braucht einen Kunden.')
   })
 
   it('projectPageRefusesAnEndBeforeTheStartTest', async () => {
@@ -351,7 +365,7 @@ describe('ProjectPage', () => {
     await save()
 
     expect(written).toHaveLength(0)
-    expect(text()).toContain('Ein Projekt braucht einen Kunden.')
+    expect(text()).toContain('Ein Kundenprojekt braucht einen Kunden.')
   })
 
   it('projectPageShowsAStoredProjectTest', async () => {
@@ -593,6 +607,165 @@ describe('ProjectPage', () => {
     expect(text()).toContain('Offen verrechenbar')
   })
 })
+
+describe('ProjectPage with an internal project', () => {
+  /** «Internes Projekt» hides customer and contact person and sends neither. */
+  it('projectPageCreatesAnInternalProjectTest', async () => {
+    await render('/projekte/neu')
+    expect(kind()).toBe('Kundenprojekt')
+
+    await chooseKind('Internes Projekt')
+    expect(labels()).not.toContain('Kunde')
+    expect(labels()).not.toContain('Kontaktperson')
+    expect(text()).toContain('Zeit darauf ist nie verrechenbar.')
+
+    await type('Name', 'Jahresabschluss')
+    await save()
+
+    expect(written).toEqual([
+      {
+        url: '/api/tenants/1/projects',
+        method: 'POST',
+        body: {
+          name: 'Jahresabschluss',
+          partnerId: null,
+          contactPersonId: null,
+          responsibleUserId: null,
+          startDate: null,
+          endDate: null,
+          description: null,
+        },
+      },
+    ])
+  })
+
+  /** A customer chosen before the switch does not go out with an internal project. */
+  it('projectPageDropsTheCustomerOfAnInternalProjectTest', async () => {
+    await render('/projekte/neu')
+
+    await type('Name', 'Weiterbildung')
+    await pickCustomer('huber', 'Bäckerei Huber AG')
+    await chooseKind('Internes Projekt')
+    await save()
+
+    expect(written).toHaveLength(1)
+    expect(written[0].body.partnerId).toBeNull()
+  })
+
+  it('projectPageShowsAStoredInternalProjectTest', async () => {
+    await render('/projekte/9')
+
+    expect(kind()).toBe('Internes Projekt')
+    expect(labels()).not.toContain('Kunde')
+    expect((control('Name') as HTMLInputElement).value).toBe('Jahresabschluss')
+  })
+
+  /** An internal project may get a customer in every status that can be edited. */
+  it('projectPageGivesAnInternalProjectACustomerTest', async () => {
+    await render('/projekte/9')
+
+    await chooseKind('Kundenprojekt')
+    await pickCustomer('huber', 'Bäckerei Huber AG')
+    await save()
+
+    expect(written).toHaveLength(1)
+    expect(written[0].method).toBe('PUT')
+    expect(written[0].url).toBe('/api/tenants/1/projects/9')
+    expect(written[0].body.partnerId).toBe(11)
+  })
+
+  /** An open customer project turns internal; back again, the stored customer returns. */
+  it('projectPageTurnsAnOpenProjectInternalTest', async () => {
+    await render('/projekte/5')
+
+    await chooseKind('Internes Projekt')
+    await chooseKind('Kundenprojekt')
+    expect((control('Kunde') as HTMLInputElement).value).toBe('Bäckerei Huber AG')
+    expect((control('Kontaktperson') as HTMLInputElement).value).toBe('Eva Huber')
+
+    await chooseKind('Internes Projekt')
+    await save()
+
+    expect(written).toHaveLength(1)
+    expect(written[0].body.partnerId).toBeNull()
+    expect(written[0].body.contactPersonId).toBeNull()
+  })
+
+  /** A started customer project keeps its customer: the choice is locked and says why. */
+  it('projectPageLocksTheKindOfAStartedCustomerProjectTest', async () => {
+    await render('/projekte/8')
+
+    expect(kindLocked()).toBe(true)
+    expect(text()).toContain('Intern wird nur ein offenes Projekt.')
+  })
+
+  /** Times on the project: the backend keeps the customer, and the mask says why. */
+  it('projectPageSaysWhyAProjectKeepsItsCustomerTest', async () => {
+    await render('/projekte/5')
+    refusal = {
+      status: 409,
+      body: {
+        detail:
+          'An diesem Projekt hängt 1 Zeiteintrag. Ein Projekt mit erfassten Zeiten behält seinen Kunden; für interne Arbeit ein internes Projekt anlegen.',
+      },
+    }
+
+    await chooseKind('Internes Projekt')
+    await save()
+
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      'Ein Projekt mit erfassten Zeiten behält seinen Kunden',
+    )
+    expect(text()).not.toContain('Liste')
+  })
+
+  /** Without the write right the choice cannot be switched. */
+  it('projectPageWithoutWriteRightLocksTheKindTest', async () => {
+    await render('/projekte/9', ['PROJECT_READ'])
+
+    expect(kindLocked()).toBe(true)
+  })
+
+  /** The register «Zeiten» of an internal project has no terms and no «Abrechnen». */
+  it('projectPageTimesOfAnInternalProjectTest', async () => {
+    await render('/projekte/9', [...WITH_TIMES, 'TIME_BILL', 'TIME_WRITE'], TIME_MODULES)
+
+    await openRegister('Zeiten')
+
+    expect(text()).toContain('Ein internes Projekt hat keine Abrechnungsart und keinen Projektsatz.')
+    expect(text()).not.toContain('Nach Aufwand')
+    expect(text()).not.toContain('Abrechnen')
+    expect(buttons()).not.toContain('Ändern')
+  })
+})
+
+/** The choice «Kundenprojekt / Internes Projekt» as it stands. */
+function kind(): string {
+  const checked = [...container.querySelectorAll<HTMLInputElement>('input[type="radio"]')].find(
+    (entry) => entry.checked,
+  )
+  return checked?.closest('label')?.textContent ?? ''
+}
+
+function kindLocked(): boolean {
+  return container.querySelector('input[type="radio"]')?.closest('fieldset')?.disabled === true
+}
+
+async function chooseKind(label: string) {
+  const option = [...container.querySelectorAll<HTMLInputElement>('input[type="radio"]')].find(
+    (entry) => entry.closest('label')?.textContent === label,
+  )
+  if (option === undefined) throw new Error(`no choice ${label}`)
+  await act(async () => {
+    option.click()
+  })
+  await settle()
+}
+
+/** The captions of the fields on the page. */
+function labels(): string[] {
+  return [...container.querySelectorAll('label')].map((entry) => entry.textContent ?? '')
+}
 
 /** The labels of the register strip, empty without one. */
 function registers(): string[] {

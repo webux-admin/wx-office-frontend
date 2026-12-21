@@ -264,6 +264,15 @@ export function projectIdOf(target: TimeTargetChoice | null): number | null {
 }
 
 /**
+ * @param target what the time goes on, `null` for internal time
+ * @returns true for an internal project: a project without a customer, on which time is never
+ *          billable (backend ADR-0211)
+ */
+export function isInternalProjectTarget(target: TimeTargetChoice | null): boolean {
+  return target?.kind === 'PROJECT' && target.partnerId == null
+}
+
+/**
  * @param tenantId the tenant
  * @returns address of everybody whose times can be looked at, for «Zeiten von …»
  */
@@ -399,8 +408,8 @@ export function sameTarget(first: TimeTargetChoice | null, second: TimeTargetCho
  *
  * @param target the project or customer taken from the list
  * @param projectsOn whether the tenant runs the projects
- * @returns «P-00012 Website · Muster AG», «Muster AG (ohne Projekt)», or «Muster AG» with the
- *          projects off
+ * @returns «P-00012 Website · Muster AG», «P-00031 Jahresabschluss» for an internal project,
+ *          «Muster AG (ohne Projekt)», or «Muster AG» with the projects off
  */
 export function targetLabel(target: TimeTargetChoice, projectsOn: boolean): string {
   if (target.kind === 'PROJECT') {
@@ -414,12 +423,14 @@ export function targetLabel(target: TimeTargetChoice, projectsOn: boolean): stri
  * What an entry was worked on, for its row in the list.
  *
  * @param entry the entry
- * @returns «P-00012 Website · Muster AG», «Muster AG», or «intern» without project and customer;
- *          a project or customer that is gone is named as such
+ * @returns «P-00012 Website · Muster AG», «P-00031 Jahresabschluss» on an internal project,
+ *          «Muster AG», or «intern» without project and customer; a project or customer that is
+ *          gone is named as such
  */
 export function entryTargetText(entry: TimeEntry): string {
   if (entry.projectId != null) {
-    return projectText(entry.projectNumber, entry.projectName, entry.customerName ?? CUSTOMER_GONE)
+    const customer = entry.partnerId == null ? null : (entry.customerName ?? CUSTOMER_GONE)
+    return projectText(entry.projectNumber, entry.projectName, customer)
   }
   if (entry.partnerId != null) return entry.customerName ?? CUSTOMER_GONE
   return 'intern'
@@ -780,12 +791,13 @@ export function nextEntryForm(form: TimeEntryForm): TimeEntryForm {
  * @param form the line or the stopwatch field
  * @param rule the default of the server for the target (`lookups/default-billable`); absent
  *   while it is on its way or could not be read
- * @returns false without project or customer — internal time is never billed —, otherwise what
- *          was ticked or the entry holds, else the default of the server: by the billing mode of
- *          the project, yes for a customer. Yes while that default is not known yet
+ * @returns false without project or customer and on an internal project — internal time is
+ *          never billed —, otherwise what was ticked or the entry holds, else the default of the
+ *          server: by the billing mode of the project, yes for a customer. Yes while that default
+ *          is not known yet
  */
 export function effectiveBillable(form: AssignmentForm, rule?: TimeBillableDefault): boolean {
-  if (form.target === null) return false
+  if (form.target === null || isInternalProjectTarget(form.target)) return false
   return form.billable ?? rule?.billable ?? true
 }
 
@@ -798,10 +810,11 @@ export function effectiveBillable(form: AssignmentForm, rule?: TimeBillableDefau
  *
  * @param form the line or the stopwatch field
  * @param rule the default of the server for the target, absent while unknown
- * @returns true for internal time, and where the server locks the target and the box shows no
+ * @returns true for internal time and an internal project, and where the server locks the
+ *          target and the box shows no
  */
 export function billableLocked(form: AssignmentForm, rule?: TimeBillableDefault): boolean {
-  if (form.target === null) return true
+  if (form.target === null || isInternalProjectTarget(form.target)) return true
   return rule?.locked === true && !effectiveBillable(form, rule)
 }
 
@@ -828,6 +841,7 @@ export function billableTooltip(
       : 'Ohne Kunde ist eine Zeit intern und nie verrechenbar.'
   }
   if (rule?.locked && rule.lockedReason) return rule.lockedReason
+  if (isInternalProjectTarget(form.target)) return INTERNAL_PROJECT_NEVER_BILLABLE
   if (rule?.billingMode === 'FIXED_PRICE') {
     return `Pauschal abgerechnet: verrechenbar nur für Zusatzaufwand ausserhalb der Pauschale. ${NEEDS_SERVICE}`
   }
@@ -839,6 +853,10 @@ export function billableTooltip(
 
 const NEEDS_SERVICE = 'Verrechenbar braucht eine Leistung.'
 
+/** Until the server has said it in its own words, with the number of the project. */
+const INTERNAL_PROJECT_NEVER_BILLABLE =
+  'Ein internes Projekt hat keinen Kunden. Zeit darauf ist nie verrechenbar.'
+
 /**
  * What a change says about «verrechenbar»: what the box shows where that is known.
  *
@@ -847,7 +865,7 @@ const NEEDS_SERVICE = 'Verrechenbar braucht eine Leistung.'
  * about to show, instead of the browser guessing yes (backend ADR-0162).
  */
 function changedBillable(form: AssignmentForm, rule?: TimeBillableDefault): boolean | null {
-  if (form.target === null) return false
+  if (form.target === null || isInternalProjectTarget(form.target)) return false
   return form.billable ?? rule?.billable ?? null
 }
 
@@ -942,7 +960,8 @@ export function toTimeEntryRequest(
     partnerId: form.target?.kind === 'CUSTOMER' ? form.target.partnerId : null,
     productId: form.service?.productId ?? null,
     description: description === '' ? null : description,
-    billable: form.target === null ? null : form.billable,
+    billable:
+      form.target === null || isInternalProjectTarget(form.target) ? null : form.billable,
   }
   if (lockVersion === undefined) return request
   return { ...request, billable: changedBillable(form, rule), lockVersion }
@@ -1207,10 +1226,14 @@ export function toTimerRequest(form: AssignmentForm): TimerRequest {
   const projectId = form.target?.kind === 'PROJECT' ? form.target.projectId : null
   return {
     ...(projectId != null ? { projectId } : {}),
-    ...(form.target?.kind === 'CUSTOMER' ? { partnerId: form.target.partnerId } : {}),
+    ...(form.target?.kind === 'CUSTOMER' && form.target.partnerId != null
+      ? { partnerId: form.target.partnerId }
+      : {}),
     ...(form.service !== null ? { productId: form.service.productId } : {}),
     ...(description !== '' ? { description } : {}),
-    ...(form.target !== null && form.billable !== null ? { billable: form.billable } : {}),
+    ...(form.target !== null && !isInternalProjectTarget(form.target) && form.billable !== null
+      ? { billable: form.billable }
+      : {}),
   }
 }
 
@@ -1387,19 +1410,22 @@ type Assignment = Pick<
   | 'serviceName'
 >
 
-/** Without a customer the time is internal; with a project the customer is the project's. */
+/**
+ * With a project the customer is the project's, none on an internal project; without project
+ * and customer the time is internal.
+ */
 function targetOf(source: Assignment): TimeTargetChoice | null {
-  if (source.partnerId == null) return null
   if (source.projectId != null) {
     return {
       kind: 'PROJECT',
       projectId: source.projectId,
       projectNumber: source.projectNumber,
       projectName: source.projectName,
-      partnerId: source.partnerId,
-      customerName: source.customerName,
+      partnerId: source.partnerId ?? null,
+      customerName: source.partnerId == null ? null : source.customerName,
     }
   }
+  if (source.partnerId == null) return null
   return { kind: 'CUSTOMER', partnerId: source.partnerId, customerName: source.customerName }
 }
 
@@ -1519,13 +1545,15 @@ export function recordOnTargetOf(state: unknown): TimeTargetChoice | null {
   const kind: unknown = Reflect.get(target, 'kind')
   const projectId: unknown = Reflect.get(target, 'projectId')
   const partnerId: unknown = Reflect.get(target, 'partnerId')
-  if (typeof partnerId !== 'number') return null
   const customerName = textOf(target, 'customerName')
+  // An internal project names no customer (backend ADR-0211); a customer always does.
   if (kind === 'PROJECT' && typeof projectId === 'number') {
+    if (typeof partnerId !== 'number' && partnerId !== null) return null
     const projectNumber = textOf(target, 'projectNumber')
     const projectName = textOf(target, 'projectName')
     return { kind, projectId, projectNumber, projectName, partnerId, customerName }
   }
+  if (typeof partnerId !== 'number') return null
   if (kind === 'CUSTOMER') {
     return { kind, partnerId, partnerNumber: textOf(target, 'partnerNumber'), customerName }
   }
@@ -1539,7 +1567,8 @@ function textOf(source: object, key: string): string | null {
 
 /**
  * @param project a stored project
- * @returns the project as the quick line names it, with its customer
+ * @returns the project as the quick line names it, with its customer; an internal project
+ *          without one
  */
 export function projectTargetOf(project: Project): TimeTargetChoice {
   return {

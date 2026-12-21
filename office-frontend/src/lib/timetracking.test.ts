@@ -70,6 +70,7 @@ import {
   hasLaterWeek,
   hasLineInput,
   instantOf,
+  isInternalProjectTarget,
   isTimerTooLong,
   isToldByTimer,
   isToldByLine,
@@ -2348,5 +2349,162 @@ describe('the default service of every user', () => {
 
   it('userDefaultStateOfAProductThatIsGoneTest', () => {
     expect(userDefaultState(userDefault({ serviceName: null, serviceActive: false }))).toBe('GONE')
+  })
+})
+
+// --- internal projects (backend ADR-0211) ---------------------------------------------
+
+/** An internal project: no customer, time on it is never billable. */
+const YEAR_END: TimeTargetChoice = {
+  kind: 'PROJECT',
+  projectId: 31,
+  projectNumber: 'P-00031',
+  projectName: 'Jahresabschluss',
+  partnerId: null,
+  customerName: null,
+}
+
+/** What the server says about «verrechenbar» on an internal project. */
+const INTERNAL_PROJECT_RULE: TimeBillableDefault = {
+  billable: false,
+  locked: true,
+  lockedReason: 'Das Projekt P-00031 ist intern. Zeit darauf ist nie verrechenbar.',
+}
+
+/** Two hours of bookkeeping on the internal project. */
+const BOOKKEEPING = entry({
+  id: 8,
+  projectId: 31,
+  projectNumber: 'P-00031',
+  projectName: 'Jahresabschluss',
+  partnerId: null,
+  customerName: null,
+  billable: false,
+  state: 'NOT_BILLABLE',
+})
+
+describe('internal projects', () => {
+  it('isInternalProjectTargetTest', () => {
+    expect(isInternalProjectTarget(YEAR_END)).toBe(true)
+  })
+
+  it('isInternalProjectTargetWithCustomerProjectTest', () => {
+    expect(isInternalProjectTarget(WEBSITE)).toBe(false)
+    expect(isInternalProjectTarget(MUSTER)).toBe(false)
+  })
+
+  /** Internal time without a project is internal, but not an internal project. */
+  it('isInternalProjectTargetWithoutTargetTest', () => {
+    expect(isInternalProjectTarget(null)).toBe(false)
+  })
+
+  it('targetLabelOfAnInternalProjectTest', () => {
+    expect(targetLabel(YEAR_END, true)).toBe('P-00031 Jahresabschluss')
+  })
+
+  /** No «Kunde nicht mehr vorhanden»: an internal project never had one. */
+  it('entryTargetTextOnAnInternalProjectTest', () => {
+    expect(entryTargetText(BOOKKEEPING)).toBe('P-00031 Jahresabschluss')
+  })
+
+  it('entryCustomerTextOnAnInternalProjectTest', () => {
+    expect(entryCustomerText(BOOKKEEPING)).toBe('intern')
+  })
+
+  it('toTimeEntryFormOnAnInternalProjectTest', () => {
+    const line = toTimeEntryForm(BOOKKEEPING, true)
+
+    expect(line.target).toEqual(YEAR_END)
+    expect(line.targetTerm).toBe('P-00031 Jahresabschluss')
+  })
+
+  it('toTimerFormOnAnInternalProjectTest', () => {
+    const field = toTimerForm(
+      timer({ projectId: 31, projectNumber: 'P-00031', projectName: 'Jahresabschluss', partnerId: null, customerName: null, billable: false }),
+      true,
+    )
+
+    expect(field.target).toEqual(YEAR_END)
+  })
+
+  it('withRecentTargetOnAnInternalProjectTest', () => {
+    const line = withRecentTarget(
+      form(),
+      { projectId: 31, projectNumber: 'P-00031', projectName: 'Jahresabschluss', partnerId: null },
+      true,
+    )
+
+    expect(line.target).toEqual(YEAR_END)
+  })
+
+  /** Even a tick left over from a customer project does not count there. */
+  it('effectiveBillableOnAnInternalProjectTest', () => {
+    expect(effectiveBillable(form({ target: YEAR_END, billable: true }))).toBe(false)
+    expect(effectiveBillable(form({ target: YEAR_END, billable: null }))).toBe(false)
+  })
+
+  /** Locked before the server has answered, so the box never flickers to yes. */
+  it('billableLockedOnAnInternalProjectTest', () => {
+    expect(billableLocked(form({ target: YEAR_END }))).toBe(true)
+    expect(billableLocked(form({ target: YEAR_END }), INTERNAL_PROJECT_RULE)).toBe(true)
+  })
+
+  it('billableTooltipOnAnInternalProjectTest', () => {
+    expect(billableTooltip(form({ target: YEAR_END }), INTERNAL_PROJECT_RULE, true)).toBe(
+      'Das Projekt P-00031 ist intern. Zeit darauf ist nie verrechenbar.',
+    )
+  })
+
+  it('billableTooltipOnAnInternalProjectBeforeTheServerAnswersTest', () => {
+    expect(billableTooltip(form({ target: YEAR_END }), undefined, true)).toBe(
+      'Ein internes Projekt hat keinen Kunden. Zeit darauf ist nie verrechenbar.',
+    )
+  })
+
+  it('toTimeEntryRequestOnAnInternalProjectTest', () => {
+    const request = toTimeEntryRequest(
+      form({ target: YEAR_END, service: CONCEPT, billable: true }),
+      { minutes: 120 },
+      '2026-11-25',
+    )
+
+    expect(request.projectId).toBe(31)
+    expect(request.partnerId).toBeNull()
+    expect(request.billable).toBeNull()
+  })
+
+  /** A change says what the box shows: no. */
+  it('toTimeEntryRequestChangingAnEntryOnAnInternalProjectTest', () => {
+    const request = toTimeEntryRequest(
+      form({ target: YEAR_END, billable: null }),
+      { minutes: 120 },
+      '2026-11-25',
+      3,
+    )
+
+    expect(request.billable).toBe(false)
+    expect(request.lockVersion).toBe(3)
+  })
+
+  it('toTimerRequestOnAnInternalProjectTest', () => {
+    expect(toTimerRequest(timerForm({ target: YEAR_END, billable: true }))).toEqual({
+      projectId: 31,
+    })
+  })
+
+  it('recordOnTargetOfAnInternalProjectTest', () => {
+    expect(recordOnTargetOf(recordOnState(YEAR_END))).toEqual(YEAR_END)
+  })
+
+  /** A customer always names one; only a project may go without. */
+  it('recordOnTargetOfACustomerWithoutPartnerTest', () => {
+    expect(recordOnTargetOf({ recordOn: { kind: 'CUSTOMER', partnerId: null } })).toBeNull()
+    expect(recordOnTargetOf({ recordOn: { kind: 'PROJECT', projectId: 31 } })).toBeNull()
+  })
+
+  it('projectTargetOfAnInternalProjectTest', () => {
+    expect(
+      projectTargetOf(project({ id: 31, projectNumber: 'P-00031', name: 'Jahresabschluss', partnerId: null, customerName: null })),
+    ).toEqual(YEAR_END)
   })
 })

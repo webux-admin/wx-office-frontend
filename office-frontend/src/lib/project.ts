@@ -140,6 +140,50 @@ export function projectStepUrl(
   return `${projectUrl(tenantId, projectId)}/${step}`
 }
 
+/** Which projects the list shows: all, those of a customer, or the internal ones. */
+export type ProjectKindFilter = '' | 'customer' | 'internal'
+
+/** What the filter of the list says for each choice. */
+export const PROJECT_KIND_FILTER_LABELS: Record<ProjectKindFilter, string> = {
+  '': 'Alle',
+  customer: 'Kundenprojekte',
+  internal: 'Interne Projekte',
+}
+
+/**
+ * Whether a value from a select is one of the three choices of the kind filter.
+ *
+ * @param value what the select holds
+ * @returns true for the empty «Alle», `customer` and `internal`
+ */
+export function isProjectKindFilter(value: string): value is ProjectKindFilter {
+  return Object.hasOwn(PROJECT_KIND_FILTER_LABELS, value)
+}
+
+/**
+ * The parameter `internal` of the list for a choice of the kind filter (backend ADR-0211).
+ *
+ * @param kind the choice
+ * @returns `true` for internal projects only, `false` for customer projects only, `undefined`
+ *          for all, so the parameter stays out of the address
+ */
+export function internalParameter(kind: ProjectKindFilter): boolean | undefined {
+  if (kind === 'internal') return true
+  if (kind === 'customer') return false
+  return undefined
+}
+
+/** What the list shows in the customer column of an internal project. */
+export const INTERNAL_PROJECT_LABEL = 'Intern'
+
+/**
+ * @param project a project as the backend sent it
+ * @returns whether it is internal: it has no customer (backend ADR-0211)
+ */
+export function isInternalProject(project: Pick<Project, 'partnerId'>): boolean {
+  return project.partnerId == null
+}
+
 /**
  * Every project of one customer, archived ones included: on the customer they are its history.
  *
@@ -229,9 +273,15 @@ export function projectPeriod(
   return '-'
 }
 
-/** The project form as it lives in the browser: every field a string, as inputs hold them. */
+/**
+ * The project form as it lives in the browser: every field a string, as inputs hold them.
+ *
+ * <p>`internal` is the choice «Kundenprojekt / Internes Projekt»: an internal project has no
+ * customer and so no contact person (backend ADR-0211).
+ */
 export type ProjectForm = {
   name: string
+  internal: boolean
   partnerId: string
   contactPersonId: string
   responsibleUserId: string
@@ -246,6 +296,7 @@ export type ProjectForm = {
 export function emptyProjectForm(): ProjectForm {
   return {
     name: '',
+    internal: false,
     partnerId: '',
     contactPersonId: '',
     responsibleUserId: '',
@@ -268,7 +319,8 @@ export function toProjectForm(project: Project): ProjectForm {
   const contactKnown = project.contactPersonId != null && project.contactPersonName != null
   return {
     name: project.name,
-    partnerId: String(project.partnerId),
+    internal: isInternalProject(project),
+    partnerId: project.partnerId == null ? '' : String(project.partnerId),
     contactPersonId: contactKnown ? String(project.contactPersonId) : '',
     responsibleUserId: project.responsibleUserId == null ? '' : String(project.responsibleUserId),
     startDate: project.startDate ?? '',
@@ -292,7 +344,7 @@ export function projectComplaint(form: ProjectForm): string | null {
   if (name.length > PROJECT_NAME_MAX_LENGTH) {
     return `Der Projektname darf höchstens ${PROJECT_NAME_MAX_LENGTH} Zeichen lang sein.`
   }
-  if (form.partnerId === '') return 'Ein Projekt braucht einen Kunden.'
+  if (!form.internal && form.partnerId === '') return 'Ein Kundenprojekt braucht einen Kunden.'
   // ISO dates compare as text, so no Date object and no time zone gets a say.
   if (form.startDate !== '' && form.endDate !== '' && form.endDate < form.startDate) {
     return 'Das Enddatum liegt vor dem Startdatum.'
@@ -306,6 +358,9 @@ export function projectComplaint(form: ProjectForm): string | null {
 /**
  * What the form sends.
  *
+ * <p>An internal project sends neither customer nor contact person, whatever the fields held
+ * before the choice was switched.
+ *
  * @param form the form as filled in, already free of complaints
  * @returns the request body, empty fields as `null`
  */
@@ -313,8 +368,8 @@ export function toProjectRequest(form: ProjectForm): ProjectRequest {
   const description = form.description.trim()
   return {
     name: form.name.trim(),
-    partnerId: Number(form.partnerId),
-    contactPersonId: idOrNull(form.contactPersonId),
+    partnerId: form.internal ? null : Number(form.partnerId),
+    contactPersonId: form.internal ? null : idOrNull(form.contactPersonId),
     responsibleUserId: idOrNull(form.responsibleUserId),
     startDate: form.startDate === '' ? null : form.startDate,
     endDate: form.endDate === '' ? null : form.endDate,
