@@ -470,7 +470,12 @@ describe('InvoicesRegister', () => {
 
     const strip = container.querySelector('nav[aria-label="Statistik"]')
     const links = [...(strip?.querySelectorAll('a') ?? [])]
-    expect(links.map((link) => link.textContent)).toEqual(['Übersicht', 'Rechnungen'])
+    expect(links.map((link) => link.textContent)).toEqual([
+      'Übersicht',
+      'Rechnungen',
+      'Kunden',
+      'Produkte',
+    ])
     expect(links[0].getAttribute('href')).toBe('/statistik?zeitraum=letzter-monat')
     expect(links[0].getAttribute('aria-current')).toBeNull()
     expect(links[1].getAttribute('href')).toBe('/statistik/rechnungen?zeitraum=letzter-monat')

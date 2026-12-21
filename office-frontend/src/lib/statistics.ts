@@ -1,4 +1,11 @@
-import { formatAmount, formatCount, formatDate, isCompleteIsoDate, swissNumberFormat } from './format'
+import {
+  formatAmount,
+  formatCount,
+  formatDate,
+  formatQuantity,
+  isCompleteIsoDate,
+  swissNumberFormat,
+} from './format'
 import type { LicensedModuleCode } from './modules'
 import { PAGE_SIZE } from './paging'
 import { monthLabel } from './subscription'
@@ -7,6 +14,8 @@ import type {
   InvoiceStateChoice,
   InvoiceStateKey,
   InvoiceSummaryInCurrency,
+  RankingTotal,
+  RevenueWithoutProductKind,
   SalesTrendRow,
   SalesTrendSection,
   StatisticsComparison,
@@ -31,6 +40,12 @@ export const STATISTICS_PATH = '/statistik'
 
 /** Path of the register «Rechnungen». */
 export const STATISTICS_INVOICES_PATH = `${STATISTICS_PATH}/rechnungen`
+
+/** Path of the register «Kunden». */
+export const STATISTICS_CUSTOMERS_PATH = `${STATISTICS_PATH}/kunden`
+
+/** Path of the register «Produkte». */
+export const STATISTICS_PRODUCTS_PATH = `${STATISTICS_PATH}/produkte`
 
 /** The module a tenant switches the statistics on with. */
 export const STATISTICS_MODULE: LicensedModuleCode = 'STATISTICS'
@@ -136,6 +151,8 @@ export function statisticsRegisters(search: string): { href: string; label: stri
   return [
     { href: `${STATISTICS_PATH}${carried}`, label: 'Übersicht' },
     { href: `${STATISTICS_INVOICES_PATH}${carried}`, label: 'Rechnungen' },
+    { href: `${STATISTICS_CUSTOMERS_PATH}${carried}`, label: 'Kunden' },
+    { href: `${STATISTICS_PRODUCTS_PATH}${carried}`, label: 'Produkte' },
   ]
 }
 
@@ -155,6 +172,7 @@ const PARAM = {
   sort: 'sortierung',
   currency: 'waehrung',
   partner: 'kunde',
+  search: 'suche',
 } as const
 
 const PERIOD_PARAMS: Record<StatisticsPeriod, string> = {
@@ -304,21 +322,31 @@ const SORT_PARAMS: Record<string, string> = {
 
 const DIRECTION_PARAMS = { asc: 'auf', desc: 'ab' } as const
 
-function sortOf(value: string | null): string {
-  if (value === null) return DEFAULT_INVOICE_SORT
+/**
+ * Reads an order out of the address: «betrag-ab» is `totalGross,desc`.
+ *
+ * @param value the word of the address
+ * @param words the fields of the list and their word in the address
+ * @param fallback the order where the address names none, or one the list does not know
+ */
+function sortOf(value: string | null, words: Record<string, string>, fallback: string): string {
+  if (value === null) return fallback
   const cut = value.lastIndexOf('-')
-  const field = keyOf(SORT_PARAMS, value.slice(0, cut))
+  const field = keyOf(words, value.slice(0, cut))
   const direction = keyOf(DIRECTION_PARAMS, value.slice(cut + 1))
-  return field === undefined || direction === undefined
-    ? DEFAULT_INVOICE_SORT
-    : `${field},${direction}`
+  return field === undefined || direction === undefined ? fallback : `${field},${direction}`
 }
 
-function sortParamOf(sort: string): string | undefined {
+function sortParamOf(sort: string, words: Record<string, string>): string | undefined {
   const [field, direction] = sort.split(',')
-  const word = SORT_PARAMS[field]
+  const word = words[field]
   if (word === undefined) return undefined
   return `${word}-${direction === 'desc' ? DIRECTION_PARAMS.desc : DIRECTION_PARAMS.asc}`
+}
+
+/** Three letters of a currency as the address writes them, `undefined` for anything else. */
+function currencyOf(value: string | null): string | undefined {
+  return value !== null && /^[A-Za-z]{3}$/.test(value) ? value.toUpperCase() : undefined
 }
 
 /** A whole number above 0 as the address writes it, `undefined` for anything else. */
@@ -337,13 +365,11 @@ function positiveOf(value: string | null): number | undefined {
  * @returns the state, page, order, currency and customer; the default where nothing is named
  */
 export function invoiceListChoiceOf(params: URLSearchParams): InvoiceListChoice {
-  const currency = params.get(PARAM.currency)
   return {
     state: keyOf(STATE_PARAMS, params.get(PARAM.state)) ?? DEFAULT_INVOICE_LIST.state,
     page: (positiveOf(params.get(PARAM.page)) ?? 1) - 1,
-    sort: sortOf(params.get(PARAM.sort)),
-    currency:
-      currency !== null && /^[A-Za-z]{3}$/.test(currency) ? currency.toUpperCase() : undefined,
+    sort: sortOf(params.get(PARAM.sort), SORT_PARAMS, DEFAULT_INVOICE_SORT),
+    currency: currencyOf(params.get(PARAM.currency)),
     partnerId: positiveOf(params.get(PARAM.partner)),
   }
 }
@@ -361,10 +387,117 @@ export function invoiceSearchOf(choice: StatisticsChoice, list: InvoiceListChoic
   if (list.partnerId !== undefined) params.set(PARAM.partner, String(list.partnerId))
   if (list.currency !== undefined) params.set(PARAM.currency, list.currency)
   if (list.state !== DEFAULT_INVOICE_LIST.state) params.set(PARAM.state, STATE_PARAMS[list.state])
-  const sort = list.sort === DEFAULT_INVOICE_SORT ? undefined : sortParamOf(list.sort)
+  const sort = list.sort === DEFAULT_INVOICE_SORT ? undefined : sortParamOf(list.sort, SORT_PARAMS)
   if (sort !== undefined) params.set(PARAM.sort, sort)
   if (list.page > 0) params.set(PARAM.page, String(list.page + 1))
   return params
+}
+
+// --- the address of the registers «Kunden» and «Produkte» --------------------------------
+
+/** The two rankings of the revenue; each has its register, its endpoint and its sort keys. */
+export type RankingKind = 'customers' | 'products'
+
+/**
+ * What a ranking holds beside the period: the term it is narrowed by, the page, the order and
+ * the bookkeeping currency of the rows (frontend ADR-0123).
+ */
+export type RankingChoice = {
+  /** Trimmed; empty for no search. */
+  search: string
+  /** Zero based, as the server counts; the address shows it from 1. */
+  page: number
+  /** `field,direction` with the keys of the endpoint. */
+  sort: string
+  /** The currency somebody chose; `undefined` lets the server take the first one. */
+  currency: string | undefined
+}
+
+/** The order of a ranking where nothing is chosen: the largest revenue first. */
+export const DEFAULT_RANKING_SORT = 'revenue,desc'
+
+/** What a ranking shows where the address names nothing. */
+export const DEFAULT_RANKING: RankingChoice = {
+  search: '',
+  page: 0,
+  sort: DEFAULT_RANKING_SORT,
+  currency: undefined,
+}
+
+/** As long as a term may be: the server refuses a longer one at `search` (backend ADR-0209). */
+export const RANKING_SEARCH_MAX = 100
+
+/** The fields each ranking sorts by, as its endpoint names them, and their word in the address. */
+const RANKING_SORT_PARAMS: Record<RankingKind, Record<string, string>> = {
+  customers: { revenue: 'umsatz', name: 'name', invoices: 'rechnungen', change: 'abweichung' },
+  products: {
+    revenue: 'umsatz',
+    name: 'name',
+    productNumber: 'nummer',
+    quantity: 'menge',
+    change: 'abweichung',
+  },
+}
+
+/**
+ * Reads what a ranking holds out of the address. Forgiving like {@link statisticsChoiceOf}: a
+ * sort key of the other ranking is read as none, and a term is cut where the server would
+ * refuse it.
+ *
+ * @param params the search part of the address
+ * @param kind which ranking
+ * @returns the term, page, order and currency; the default where nothing is named
+ */
+export function rankingChoiceOf(params: URLSearchParams, kind: RankingKind): RankingChoice {
+  return {
+    search: (params.get(PARAM.search) ?? '').trim().slice(0, RANKING_SEARCH_MAX),
+    page: (positiveOf(params.get(PARAM.page)) ?? 1) - 1,
+    sort: sortOf(params.get(PARAM.sort), RANKING_SORT_PARAMS[kind], DEFAULT_RANKING_SORT),
+    currency: currencyOf(params.get(PARAM.currency)),
+  }
+}
+
+/**
+ * Writes the period and what a ranking holds into the address. What is the default is left out.
+ *
+ * @param choice the period and its comparison
+ * @param ranking the term, page, order and currency
+ * @param kind which ranking
+ * @returns the search part of the address
+ */
+export function rankingSearchOf(
+  choice: StatisticsChoice,
+  ranking: RankingChoice,
+  kind: RankingKind,
+): URLSearchParams {
+  const params = statisticsSearchOf(choice, undefined)
+  if (ranking.currency !== undefined) params.set(PARAM.currency, ranking.currency)
+  if (ranking.search !== '') params.set(PARAM.search, ranking.search)
+  const sort =
+    ranking.sort === DEFAULT_RANKING_SORT
+      ? undefined
+      : sortParamOf(ranking.sort, RANKING_SORT_PARAMS[kind])
+  if (sort !== undefined) params.set(PARAM.sort, sort)
+  if (ranking.page > 0) params.set(PARAM.page, String(ranking.page + 1))
+  return params
+}
+
+/**
+ * Where a click on a customer of the ranking leads: the register «Rechnungen» with the same
+ * period, narrowed to that customer.
+ *
+ * @param choice the period and its comparison
+ * @param partnerId the customer
+ * @param currency the currency the ranking is in, so the list opens on the same one
+ * @returns the path with its search part
+ */
+export function invoicesOfCustomerPath(
+  choice: StatisticsChoice,
+  partnerId: number,
+  currency: string | undefined,
+): string {
+  const search = invoiceSearchOf(choice, { ...DEFAULT_INVOICE_LIST, partnerId, currency })
+  return `${STATISTICS_INVOICES_PATH}?${search.toString()}`
 }
 
 // --- the request -------------------------------------------------------------------------
@@ -521,6 +654,60 @@ export function invoiceListKey(
   currency: string,
 ): readonly unknown[] {
   return ['statistics', tenantId, 'invoices', invoiceListQuery(choice, list, currency).toString()]
+}
+
+const RANKING_ENDPOINTS: Record<RankingKind, string> = {
+  customers: 'customers',
+  products: 'products',
+}
+
+/**
+ * The query of a ranking: the period, the currency, the term, the page and the order.
+ *
+ * @param choice the period and its comparison
+ * @param ranking the term, page, order and currency
+ * @returns the query as both endpoints read it
+ */
+function rankingQuery(choice: StatisticsChoice, ranking: RankingChoice): URLSearchParams {
+  const params = statisticsRangeQuery(choice)
+  if (ranking.currency !== undefined) params.set('currency', ranking.currency)
+  if (ranking.search !== '') params.set('search', ranking.search)
+  params.set('page', String(ranking.page))
+  params.set('size', String(PAGE_SIZE))
+  params.set('sort', ranking.sort)
+  return params
+}
+
+/**
+ * @param tenantId the tenant
+ * @param kind which ranking
+ * @param choice the period and its comparison
+ * @param ranking the term, page, order and currency
+ * @returns address of one page of the revenue by customer or by product
+ */
+export function rankingUrl(
+  tenantId: number,
+  kind: RankingKind,
+  choice: StatisticsChoice,
+  ranking: RankingChoice,
+): string {
+  return `/api/tenants/${tenantId}/statistics/${RANKING_ENDPOINTS[kind]}?${rankingQuery(choice, ranking).toString()}`
+}
+
+/**
+ * @param tenantId the tenant
+ * @param kind which ranking
+ * @param choice the period and its comparison
+ * @param ranking the term, page, order and currency
+ * @returns cache key of that page of the ranking
+ */
+export function rankingKey(
+  tenantId: number,
+  kind: RankingKind,
+  choice: StatisticsChoice,
+  ranking: RankingChoice,
+): readonly unknown[] {
+  return ['statistics', tenantId, kind, rankingQuery(choice, ranking).toString()]
 }
 
 /** The parameters of a statistic that show a refusal of the backend at their own field. */
@@ -719,6 +906,87 @@ export function trendRowName(row: SalesTrendRow, groupBy: StatisticsGrouping): s
  */
 export function moneyText(currencyCode: string, value: number): string {
   return `${currencyCode} ${formatAmount(value)}`
+}
+
+// --- the revenue by customer and by product ----------------------------------------------
+
+/** What each part of the revenue without a product is called. */
+export const WITHOUT_PRODUCT_LABELS: Record<RevenueWithoutProductKind, string> = {
+  FREE_POSITIONS: 'Freie Positionen',
+  MODULE_POSITIONS: 'Abo- und Zeitpositionen',
+  ADVANCE_DEDUCTIONS: 'Verrechnete Akontorechnungen',
+  DISCOUNT_AND_ROUNDING: 'Belegrabatt und Rundung',
+}
+
+/** What each of them holds, for the tooltip beside its name. */
+export const WITHOUT_PRODUCT_HINTS: Record<RevenueWithoutProductKind, string> = {
+  FREE_POSITIONS:
+    'Positionen, die von Hand ohne Produkt erfasst wurden, auch Mahngebühren mit Entgelt.',
+  MODULE_POSITIONS:
+    'Positionen, die der Abo-Lauf oder das Abrechnen von Zeiten geschrieben hat. Welches von ' +
+    'beiden, hält die Rechnung nicht fest.',
+  ADVANCE_DEDUCTIONS:
+    'Was Schlussrechnungen von ihren Akontorechnungen abgezogen haben. Der Betrag steht im ' +
+    'Minus, weil die Akontorechnung ihn schon als Umsatz gezählt hat.',
+  DISCOUNT_AND_ROUNDING:
+    'Je Beleg sein Nettototal abzüglich der Summe seiner Positionen: der Rabatt auf dem ganzen ' +
+    'Beleg und der Rappen, den das Umrechnen einer Fremdwährung verschiebt. Er wird auf kein ' +
+    'Produkt verteilt.',
+}
+
+const SHARE = swissNumberFormat({ minimumFractionDigits: 1, maximumFractionDigits: 1 })
+
+/** What both rankings answer with around their rows. */
+export type RankingAnswer = {
+  range: StatisticsRange
+  currencies: RankingTotal[]
+  currencyCode?: string
+}
+
+/**
+ * @param range the period and its comparison as the server resolved them
+ * @returns whether the answer holds a comparison at all — the server names its days only then
+ */
+export function isRangeCompared(range: StatisticsRange): boolean {
+  return range.compareFrom !== undefined && range.compareTo !== undefined
+}
+
+/**
+ * @param answer the answer of a ranking
+ * @returns the total of the currency its rows are in; `undefined` where nothing was invoiced in it
+ */
+export function rankingTotalOf(answer: RankingAnswer): RankingTotal | undefined {
+  return answer.currencies.find(({ currencyCode }) => currencyCode === answer.currencyCode)
+}
+
+/**
+ * @param share a share of the total in per cent, as the server rounded it
+ * @returns «72.1 %», «-5.0 %»; a hyphen where the server sent none
+ */
+export function shareText(share: number | undefined): string {
+  return share === undefined ? '-' : `${SHARE.format(share)} %`
+}
+
+/**
+ * How long the bar of a share is. A share below zero has no bar, one above a hundred a full one:
+ * the number beside it says the rest.
+ *
+ * @param share a share of the total in per cent
+ * @returns a width from 0 to 100, in per cent of the cell
+ */
+export function shareBarWidth(share: number | undefined): number {
+  if (share === undefined || Number.isNaN(share)) return 0
+  return Math.min(100, Math.max(0, share))
+}
+
+/**
+ * @param quantity how much of a product was invoiced
+ * @param unitName the unit all its positions share
+ * @returns «120 Stk.»; a hyphen without a quantity
+ */
+export function quantityText(quantity: number | undefined, unitName: string | undefined): string {
+  if (quantity === undefined) return '-'
+  return unitName === undefined ? formatQuantity(quantity) : `${formatQuantity(quantity)} ${unitName}`
 }
 
 // --- the invoices by state ---------------------------------------------------------------

@@ -372,9 +372,27 @@ Stand der Module (in dieser Reihenfolge gebaut):
   Register-Links tragen **nur den Zeitraum** weiter. Mehrere Belegwährungen: ein Block je Währung
   mit Umschalter, und die Liste fragt immer mit der Währung des Blocks auf dem Bildschirm — darum
   wartet sie auf die Summe. `?kunde=` grenzt beides ein und steht als «Nur Rechnungen an …» mit
-  «Kundenfilter entfernen» darüber, der Name vom Server (ADR-0122, Backend ADR-0208). 🚧 im Bau:
-  Register «Übersicht» (#182) und «Rechnungen» (#183) stehen; Kunden und Produkte und der Export
-  folgen (#184, #185)
+  «Kundenfilter entfernen» darüber, der Name vom Server (ADR-0122, Backend ADR-0208). Register
+  **«Kunden»** und **«Produkte»** unter `/statistik/kunden` und `/statistik/produkte`
+  (`CustomersRegister`, `ProductsRegister`, gemeinsam `RankingParts`): der Umsatz des Zeitraums als
+  Rangliste, je Zeile Umsatz, **Anteil als Balken und Zahl** (`ShareCell`: bei 0 % und unter 0 %
+  kein Balken, ab 100 % die ganze Spur, ohne Anteil ein Strich statt 0 %), mit Vergleich die
+  Abweichung (`ChangeMark`, aus `ComparedTile` herausgezogen), bei Produkten Menge mit Einheit und
+  Durchschnittspreis — ein Strich, wo der Server keine nennt. **Der Browser rechnet, sucht, sortiert
+  und blättert nichts.** Suche, Seite, Sortierung und Währung stehen in der Adresse
+  (`useRankingStatisticsAddress`: `suche` bis 100 Zeichen, `seite` ab 1, `sortierung` wie
+  `umsatz-ab`, `waehrung`), nachsichtig gelesen, jede Änderung ausser dem Blättern geht auf Seite 1.
+  **Total und Zeilen ohne Produkt stehen unter der Liste in einer eigenen Tabelle**
+  (`RankingSummary`), nicht im Fuss der `DataTable` — sie stehen auch bei leerer Liste, auf jeder
+  Seite und bei jeder Suche gleich: «Freie Positionen», «Abo- und Zeitpositionen», «Verrechnete
+  Akontorechnungen», «Belegrabatt und Rundung», je mit einem Tooltip, der sagt, was sie enthält,
+  kein Link, und zuletzt das Total — die Zahl des Registers «Übersicht». Die Kundenzeile öffnet das
+  Register «Rechnungen» mit `kunde=<id>`, demselben Zeitraum und der Währung
+  (`invoicesOfCustomerPath`), die Zahl der Rechnungen ist derselbe Weg als Link für die Tastatur,
+  der Name führt mit `PARTNER_READ` zum Kunden; ein Produkt führt mit `PRODUCT_READ` zum Produkt,
+  ohne das Recht nirgends hin. Mehrere Buchführungswährungen: ein Umschalter, nie eine gemischte
+  Rangliste (ADR-0123, Backend ADR-0209). 🚧 im Bau: die vier Register stehen (#182–#184), der
+  Export folgt (#185)
 
 ## Tech-Stack (nicht ohne Rückfrage ändern)
 

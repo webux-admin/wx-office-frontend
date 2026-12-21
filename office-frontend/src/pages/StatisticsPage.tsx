@@ -3,7 +3,9 @@ import { PageHeader } from '../components/PageHeader'
 import { RegisterNav } from '../components/RegisterNav'
 import { RequirePermission, RequireTenant } from '../layout/RequireTenant'
 import { STATISTICS_MODULE, STATISTICS_RIGHTS, statisticsRegisters } from '../lib/statistics'
+import { CustomersRegister } from './statistics/CustomersRegister'
 import { InvoicesRegister } from './statistics/InvoicesRegister'
+import { ProductsRegister } from './statistics/ProductsRegister'
 import { SalesOverviewRegister } from './statistics/SalesOverviewRegister'
 import { useStatisticsAddress } from './statistics/useStatisticsAddress'
 
@@ -18,7 +20,8 @@ import { useStatisticsAddress } from './statistics/useStatisticsAddress'
  *
  * <p>The registers are screens with addresses of their own: «Übersicht» with the invoiced
  * revenue, and «Rechnungen» with the invoices of the period by where they stand today (#183,
- * ADR-0122). The period stands in the address and travels with every link of the strip.
+ * ADR-0122), and «Kunden» and «Produkte» with the revenue of the period by customer and by product
+ * (#184, ADR-0123). The period stands in the address and travels with every link of the strip.
  *
  * @param register which register the address opens; the overview where none is named
  */
@@ -35,11 +38,13 @@ export function StatisticsPage({ register = 'overview' }: { register?: Statistic
 }
 
 /** The registers of the screen, by the route that opens them. */
-export type StatisticsRegister = 'overview' | 'invoices'
+export type StatisticsRegister = 'overview' | 'invoices' | 'customers' | 'products'
 
 const SUBTITLES: Record<StatisticsRegister, string> = {
   overview: 'Was fakturiert wurde, für einen Zeitraum nach Wahl und neben einem zweiten.',
   invoices: 'Die Rechnungen eines Zeitraums: was bezahlt, offen und überfällig ist.',
+  customers: 'Der Umsatz eines Zeitraums nach Kunde, mit Anteil am Total und Vergleich.',
+  products: 'Der Umsatz eines Zeitraums nach Produkt, mit Menge, Anteil und Vergleich.',
 }
 
 function Statistics({ tenantId, register }: { tenantId: number; register: StatisticsRegister }) {
@@ -51,6 +56,10 @@ function Statistics({ tenantId, register }: { tenantId: number; register: Statis
       <div className="grid gap-4 px-8 pb-12">
         {register === 'invoices' ? (
           <InvoicesRegister tenantId={tenantId} />
+        ) : register === 'customers' ? (
+          <CustomersRegister tenantId={tenantId} />
+        ) : register === 'products' ? (
+          <ProductsRegister tenantId={tenantId} />
         ) : (
           <SalesOverview tenantId={tenantId} />
         )}

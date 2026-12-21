@@ -3,14 +3,20 @@ import {
   COMPARISON_OPTIONS,
   DEFAULT_CHOICE,
   DEFAULT_INVOICE_LIST,
+  DEFAULT_RANKING,
   GROUPING_OPTIONS,
   INVOICE_STATE_LABELS,
   INVOICE_STATE_OPTIONS,
   NO_INVOICE_IN_STATE,
   PERIOD_OPTIONS,
+  RANKING_SEARCH_MAX,
   STATISTICS_ACCESS,
+  STATISTICS_CUSTOMERS_PATH,
   STATISTICS_INVOICES_PATH,
   STATISTICS_PATH,
+  STATISTICS_PRODUCTS_PATH,
+  WITHOUT_PRODUCT_HINTS,
+  WITHOUT_PRODUCT_LABELS,
   comparedCountText,
   creditNoteCountText,
   daysToPaymentText,
@@ -24,16 +30,26 @@ import {
   invoiceSearchOf,
   invoiceSummaryKey,
   invoiceSummaryUrl,
+  invoicesOfCustomerPath,
   isAskable,
+  isRangeCompared,
   moneyText,
   nothingInvoiced,
   nothingToCompare,
+  quantityText,
   rangeText,
+  rankingChoiceOf,
+  rankingKey,
+  rankingSearchOf,
+  rankingTotalOf,
+  rankingUrl,
   salesOverviewKey,
   salesOverviewUrl,
   sectionDays,
   sectionName,
   sectionShort,
+  shareBarWidth,
+  shareText,
   signedAmount,
   signedCount,
   signedDays,
@@ -45,12 +61,15 @@ import {
   statisticsSearchOf,
   trendRowName,
   type InvoiceListChoice,
+  type RankingChoice,
   type StatisticsChoice,
 } from './statistics'
 import type {
   ComparedFigure,
   InvoiceStateChoice,
   InvoiceSummaryInCurrency,
+  RevenueWithoutProductKind,
+  StatisticsRange,
   SalesTrendSection,
   StatisticsPeriod,
 } from './types'
@@ -288,6 +307,11 @@ describe('statisticsRegisters', () => {
         href: '/statistik/rechnungen?zeitraum=letzter-monat&vergleich=vorperiode',
         label: 'Rechnungen',
       },
+      { href: '/statistik/kunden?zeitraum=letzter-monat&vergleich=vorperiode', label: 'Kunden' },
+      {
+        href: '/statistik/produkte?zeitraum=letzter-monat&vergleich=vorperiode',
+        label: 'Produkte',
+      },
     ])
   })
 
@@ -296,8 +320,12 @@ describe('statisticsRegisters', () => {
     expect(statisticsRegisters('')).toEqual([
       { href: '/statistik', label: 'Übersicht' },
       { href: '/statistik/rechnungen', label: 'Rechnungen' },
+      { href: '/statistik/kunden', label: 'Kunden' },
+      { href: '/statistik/produkte', label: 'Produkte' },
     ])
     expect(STATISTICS_INVOICES_PATH).toBe('/statistik/rechnungen')
+    expect(STATISTICS_CUSTOMERS_PATH).toBe('/statistik/kunden')
+    expect(STATISTICS_PRODUCTS_PATH).toBe('/statistik/produkte')
   })
 
   /** Named days travel too, with their comparison. */
@@ -308,21 +336,327 @@ describe('statisticsRegisters', () => {
     expect(statisticsRegisters(search).map(({ href }) => href)).toEqual([
       `/statistik${search}`,
       `/statistik/rechnungen${search}`,
+      `/statistik/kunden${search}`,
+      `/statistik/produkte${search}`,
     ])
   })
 
   /**
    * What a register chose for itself stays behind: the size of a section says nothing to the
-   * list, and a state or a page says nothing to the trend.
+   * list, and a state, a page or a search term says nothing to the trend.
    */
   it('statisticsRegistersLeaveTheChoicesOfARegisterBehindTest', () => {
     const search =
-      '?zeitraum=letzter-monat&einteilung=woche&zustand=offen&seite=3&sortierung=offen-ab&waehrung=EUR&kunde=42'
+      '?zeitraum=letzter-monat&einteilung=woche&zustand=offen&seite=3&sortierung=offen-ab&waehrung=EUR&kunde=42&suche=Meier'
 
     expect(statisticsRegisters(search).map(({ href }) => href)).toEqual([
       '/statistik?zeitraum=letzter-monat',
       '/statistik/rechnungen?zeitraum=letzter-monat',
+      '/statistik/kunden?zeitraum=letzter-monat',
+      '/statistik/produkte?zeitraum=letzter-monat',
     ])
+  })
+})
+
+const RANKED: RankingChoice = {
+  search: 'Meier',
+  page: 2,
+  sort: 'change,asc',
+  currency: 'EUR',
+}
+
+describe('rankingChoiceOf', () => {
+  /** A link somebody passed on: term, page, order and currency of the customers. */
+  it('rankingChoiceOfTest', () => {
+    expect(
+      rankingChoiceOf(
+        params('zeitraum=letzter-monat&suche=Meier&seite=3&sortierung=abweichung-auf&waehrung=eur'),
+        'customers',
+      ),
+    ).toEqual(RANKED)
+  })
+
+  /** Each ranking reads its own sort keys, in both directions. */
+  it('rankingChoiceOfEverySortKeyTest', () => {
+    const customers: [string, string][] = [
+      ['umsatz-auf', 'revenue,asc'],
+      ['name-ab', 'name,desc'],
+      ['rechnungen-ab', 'invoices,desc'],
+      ['abweichung-ab', 'change,desc'],
+    ]
+    const products: [string, string][] = [
+      ['umsatz-auf', 'revenue,asc'],
+      ['name-auf', 'name,asc'],
+      ['nummer-ab', 'productNumber,desc'],
+      ['menge-ab', 'quantity,desc'],
+      ['abweichung-auf', 'change,asc'],
+    ]
+    for (const [word, sort] of customers) {
+      expect(rankingChoiceOf(params(`sortierung=${word}`), 'customers').sort).toBe(sort)
+    }
+    for (const [word, sort] of products) {
+      expect(rankingChoiceOf(params(`sortierung=${word}`), 'products').sort).toBe(sort)
+    }
+  })
+
+  /** The plain address: no term, the first page, the largest revenue first, the server's currency. */
+  it('rankingChoiceOfWithoutParametersTest', () => {
+    expect(rankingChoiceOf(params(''), 'customers')).toEqual(DEFAULT_RANKING)
+    expect(rankingChoiceOf(params(''), 'products')).toEqual({
+      search: '',
+      page: 0,
+      sort: 'revenue,desc',
+      currency: undefined,
+    })
+  })
+
+  /**
+   * What the screen does not know is read as nothing chosen — a sort key of the other ranking
+   * too, so an address typed by hand never ends in a refusal of the server.
+   */
+  it('rankingChoiceOfWithUnknownWordsTest', () => {
+    expect(rankingChoiceOf(params('sortierung=menge-ab'), 'customers').sort).toBe('revenue,desc')
+    expect(rankingChoiceOf(params('sortierung=rechnungen-ab'), 'products').sort).toBe(
+      'revenue,desc',
+    )
+    expect(rankingChoiceOf(params('sortierung=umsatz-quer'), 'products').sort).toBe('revenue,desc')
+    expect(rankingChoiceOf(params('seite=0'), 'customers').page).toBe(0)
+    expect(rankingChoiceOf(params('seite=-2'), 'customers').page).toBe(0)
+    expect(rankingChoiceOf(params('seite=zwei'), 'customers').page).toBe(0)
+    expect(rankingChoiceOf(params('waehrung=Franken'), 'customers').currency).toBeUndefined()
+  })
+
+  /** A term is trimmed and cut where the server would refuse it. */
+  it('rankingChoiceOfATermTooLongTest', () => {
+    expect(rankingChoiceOf(params('suche=%20%20Meier%20AG%20'), 'customers').search).toBe('Meier AG')
+    expect(rankingChoiceOf(params('suche=%20%20'), 'customers').search).toBe('')
+    expect(
+      rankingChoiceOf(params(`suche=${'x'.repeat(RANKING_SEARCH_MAX + 20)}`), 'products').search,
+    ).toHaveLength(RANKING_SEARCH_MAX)
+  })
+})
+
+describe('rankingSearchOf', () => {
+  it('rankingSearchOfTest', () => {
+    const choice: StatisticsChoice = { ...DEFAULT_CHOICE, period: 'LAST_MONTH' }
+
+    expect(rankingSearchOf(choice, RANKED, 'customers').toString()).toBe(
+      'zeitraum=letzter-monat&waehrung=EUR&suche=Meier&sortierung=abweichung-auf&seite=3',
+    )
+    expect(
+      rankingSearchOf(choice, { ...RANKED, sort: 'quantity,desc' }, 'products').get('sortierung'),
+    ).toBe('menge-ab')
+  })
+
+  /** What is the default is left out, so the address of the register stays the plain one. */
+  it('rankingSearchOfTheDefaultTest', () => {
+    expect(rankingSearchOf(DEFAULT_CHOICE, DEFAULT_RANKING, 'customers').toString()).toBe('')
+    expect(rankingSearchOf(DEFAULT_CHOICE, DEFAULT_RANKING, 'products').toString()).toBe('')
+  })
+
+  /** A sort key the ranking does not know is not written. */
+  it('rankingSearchOfWithAnUnknownSortKeyTest', () => {
+    expect(
+      rankingSearchOf(DEFAULT_CHOICE, { ...DEFAULT_RANKING, sort: 'quantity,desc' }, 'customers')
+        .toString(),
+    ).toBe('')
+  })
+
+  /** What was written is read back the same. */
+  it('rankingSearchOfIsReadBackTest', () => {
+    expect(
+      rankingChoiceOf(rankingSearchOf(DEFAULT_CHOICE, RANKED, 'customers'), 'customers'),
+    ).toEqual(RANKED)
+  })
+})
+
+describe('invoicesOfCustomerPath', () => {
+  /** The jump from a customer of the ranking: the same period, that customer, that currency. */
+  it('invoicesOfCustomerPathTest', () => {
+    const choice: StatisticsChoice = { ...DEFAULT_CHOICE, period: 'LAST_QUARTER', compare: 'NONE' }
+
+    expect(invoicesOfCustomerPath(choice, 42, 'CHF')).toBe(
+      '/statistik/rechnungen?zeitraum=letztes-quartal&vergleich=kein&kunde=42&waehrung=CHF',
+    )
+  })
+
+  /** Named days travel along, and the register «Rechnungen» reads the customer back. */
+  it('invoicesOfCustomerPathWithNamedDaysTest', () => {
+    const choice: StatisticsChoice = {
+      ...DEFAULT_CHOICE,
+      period: 'CUSTOM',
+      from: '2026-03-10',
+      to: '2026-03-24',
+    }
+    const path = invoicesOfCustomerPath(choice, 7, undefined)
+
+    expect(path).toBe('/statistik/rechnungen?zeitraum=frei&von=2026-03-10&bis=2026-03-24&kunde=7')
+    expect(invoiceListChoiceOf(params(path.split('?')[1]))).toEqual({
+      ...DEFAULT_INVOICE_LIST,
+      partnerId: 7,
+    })
+  })
+})
+
+describe('rankingUrl', () => {
+  it('rankingUrlTest', () => {
+    const choice: StatisticsChoice = { ...DEFAULT_CHOICE, period: 'LAST_MONTH' }
+
+    expect(rankingUrl(4, 'customers', choice, RANKED)).toBe(
+      '/api/tenants/4/statistics/customers?period=LAST_MONTH&compare=PREVIOUS_YEAR&currency=EUR&search=Meier&page=2&size=50&sort=change%2Casc',
+    )
+    expect(rankingUrl(4, 'products', choice, RANKED)).toBe(
+      '/api/tenants/4/statistics/products?period=LAST_MONTH&compare=PREVIOUS_YEAR&currency=EUR&search=Meier&page=2&size=50&sort=change%2Casc',
+    )
+  })
+
+  /** Without a term and a currency neither is sent: the server takes its first currency. */
+  it('rankingUrlWithoutSearchAndCurrencyTest', () => {
+    expect(rankingUrl(4, 'customers', DEFAULT_CHOICE, DEFAULT_RANKING)).toBe(
+      '/api/tenants/4/statistics/customers?period=THIS_FISCAL_YEAR&compare=PREVIOUS_YEAR&page=0&size=50&sort=revenue%2Cdesc',
+    )
+  })
+
+  /** One key per question: tenant, ranking, period, term, page, order and currency. */
+  it('rankingKeyTest', () => {
+    const key = rankingKey(4, 'customers', DEFAULT_CHOICE, DEFAULT_RANKING)
+
+    expect(rankingKey(4, 'customers', { ...DEFAULT_CHOICE }, { ...DEFAULT_RANKING })).toEqual(key)
+    expect(rankingKey(5, 'customers', DEFAULT_CHOICE, DEFAULT_RANKING)).not.toEqual(key)
+    expect(rankingKey(4, 'products', DEFAULT_CHOICE, DEFAULT_RANKING)).not.toEqual(key)
+    expect(
+      rankingKey(4, 'customers', { ...DEFAULT_CHOICE, compare: 'NONE' }, DEFAULT_RANKING),
+    ).not.toEqual(key)
+    for (const change of [{ search: 'M' }, { page: 1 }, { sort: 'name,asc' }, { currency: 'EUR' }]) {
+      expect(
+        rankingKey(4, 'customers', DEFAULT_CHOICE, { ...DEFAULT_RANKING, ...change }),
+      ).not.toEqual(key)
+    }
+  })
+})
+
+describe('isRangeCompared', () => {
+  const range: StatisticsRange = {
+    period: 'THIS_QUARTER',
+    from: '2026-10-01',
+    to: '2026-12-20',
+    compare: 'PREVIOUS_YEAR',
+    compareFrom: '2025-10-01',
+    compareTo: '2025-12-20',
+    today: '2026-12-20',
+  }
+
+  it('isRangeComparedTest', () => {
+    expect(isRangeCompared(range)).toBe(true)
+  })
+
+  /** Without a comparison the server names no days of one. */
+  it('isRangeComparedWithoutAComparisonTest', () => {
+    expect(
+      isRangeCompared({ ...range, compare: 'NONE', compareFrom: undefined, compareTo: undefined }),
+    ).toBe(false)
+    expect(isRangeCompared({ ...range, compareTo: undefined })).toBe(false)
+  })
+})
+
+describe('rankingTotalOf', () => {
+  const francs = { currencyCode: 'CHF', revenue: { value: 12500 } }
+  const euros = { currencyCode: 'EUR', revenue: { value: 800 } }
+  const range: StatisticsRange = {
+    period: 'THIS_QUARTER',
+    from: '2026-10-01',
+    to: '2026-12-20',
+    compare: 'NONE',
+    today: '2026-12-20',
+  }
+
+  /** The total of the currency the rows are in, not the first one. */
+  it('rankingTotalOfTest', () => {
+    expect(rankingTotalOf({ range, currencies: [francs, euros], currencyCode: 'EUR' })).toBe(euros)
+    expect(rankingTotalOf({ range, currencies: [francs], currencyCode: 'CHF' })).toBe(francs)
+  })
+
+  /** A currency nothing was invoiced in has no total, and a tenant without invoices none either. */
+  it('rankingTotalOfWithoutATotalTest', () => {
+    expect(rankingTotalOf({ range, currencies: [francs], currencyCode: 'USD' })).toBeUndefined()
+    expect(rankingTotalOf({ range, currencies: [] })).toBeUndefined()
+    expect(rankingTotalOf({ range, currencies: [francs] })).toBeUndefined()
+  })
+})
+
+describe('shareText', () => {
+  it('shareTextTest', () => {
+    expect(shareText(72.1)).toBe('72.1 %')
+  })
+
+  /** Always one decimal; below zero with its minus, above a hundred as it is. */
+  it('shareTextAtTheEndsTest', () => {
+    expect(shareText(0)).toBe('0.0 %')
+    expect(shareText(100)).toBe('100.0 %')
+    expect(shareText(-5)).toBe('-5.0 %')
+    expect(shareText(122.5)).toBe('122.5 %')
+  })
+
+  /** Where the total has no share to give, there is a hyphen and no number. */
+  it('shareTextWithoutAShareTest', () => {
+    expect(shareText(undefined)).toBe('-')
+  })
+})
+
+describe('shareBarWidth', () => {
+  it('shareBarWidthTest', () => {
+    expect(shareBarWidth(72.1)).toBe(72.1)
+  })
+
+  /** Nothing draws no bar, everything a full one. */
+  it('shareBarWidthAtTheEndsTest', () => {
+    expect(shareBarWidth(0)).toBe(0)
+    expect(shareBarWidth(100)).toBe(100)
+    expect(shareBarWidth(0.1)).toBe(0.1)
+  })
+
+  /** A share outside the whole stays inside the track; none at all draws nothing. */
+  it('shareBarWidthOutsideTheWholeTest', () => {
+    expect(shareBarWidth(-5)).toBe(0)
+    expect(shareBarWidth(122.5)).toBe(100)
+    expect(shareBarWidth(undefined)).toBe(0)
+    expect(shareBarWidth(Number.NaN)).toBe(0)
+  })
+})
+
+describe('quantityText', () => {
+  it('quantityTextTest', () => {
+    expect(quantityText(120, 'Stk.')).toBe('120 Stk.')
+    expect(quantityText(2.5, 'Std.')).toBe('2.5 Std.')
+  })
+
+  /** A product in two units has no quantity; one without a name of its unit just the number. */
+  it('quantityTextWithoutAQuantityTest', () => {
+    expect(quantityText(undefined, undefined)).toBe('-')
+    expect(quantityText(undefined, 'Stk.')).toBe('-')
+    expect(quantityText(0, 'Stk.')).toBe('0 Stk.')
+    expect(quantityText(-3, 'Stk.')).toBe('-3 Stk.')
+    expect(quantityText(12, undefined)).toBe('12')
+  })
+})
+
+describe('the revenue without a product', () => {
+  /** Every kind the server names has a name and says what it holds. */
+  it('withoutProductLabelsTest', () => {
+    const kinds: RevenueWithoutProductKind[] = [
+      'FREE_POSITIONS',
+      'MODULE_POSITIONS',
+      'ADVANCE_DEDUCTIONS',
+      'DISCOUNT_AND_ROUNDING',
+    ]
+
+    expect(Object.keys(WITHOUT_PRODUCT_LABELS).sort()).toEqual([...kinds].sort())
+    for (const kind of kinds) {
+      expect(WITHOUT_PRODUCT_LABELS[kind]).not.toBe('')
+      expect(WITHOUT_PRODUCT_HINTS[kind].length).toBeGreaterThan(40)
+    }
+    expect(WITHOUT_PRODUCT_LABELS.DISCOUNT_AND_ROUNDING).toBe('Belegrabatt und Rundung')
+    expect(WITHOUT_PRODUCT_HINTS.DISCOUNT_AND_ROUNDING).toContain('auf kein Produkt verteilt')
   })
 })
 

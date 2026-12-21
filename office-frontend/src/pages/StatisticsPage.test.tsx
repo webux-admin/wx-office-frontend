@@ -246,11 +246,18 @@ describe('StatisticsPage', () => {
 
     const strip = container.querySelector('nav[aria-label="Statistik"]')
     const links = [...(strip?.querySelectorAll('a') ?? [])]
-    expect(links.map((link) => link.textContent)).toEqual(['Übersicht', 'Rechnungen'])
+    expect(links.map((link) => link.textContent)).toEqual([
+      'Übersicht',
+      'Rechnungen',
+      'Kunden',
+      'Produkte',
+    ])
     expect(links[0].getAttribute('href')).toBe('/statistik?zeitraum=letzter-monat')
     expect(links[0].getAttribute('aria-current')).toBe('page')
     expect(links[1].getAttribute('href')).toBe('/statistik/rechnungen?zeitraum=letzter-monat')
     expect(links[1].getAttribute('aria-current')).toBeNull()
+    expect(links[2].getAttribute('href')).toBe('/statistik/kunden?zeitraum=letzter-monat')
+    expect(links[3].getAttribute('href')).toBe('/statistik/produkte?zeitraum=letzter-monat')
   })
 
   /** What «fakturierter Umsatz» means stands on the screen, in the words of the widget. */

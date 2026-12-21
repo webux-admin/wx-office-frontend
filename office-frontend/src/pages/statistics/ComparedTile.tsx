@@ -52,8 +52,6 @@ export function ComparedTile({
   missing?: string
   children?: ReactNode
 }) {
-  const direction = directionOf(figure)
-  const Arrow = direction === undefined ? undefined : ARROWS[direction]
   return (
     <section className="flex min-w-0 flex-col gap-1 rounded-[var(--radius-lg)] border border-line-subtle bg-surface p-5">
       <h3 className="text-small font-medium text-text-secondary">{title}</h3>
@@ -69,16 +67,7 @@ export function ComparedTile({
       )}
       {compared && (
         <div className="text-small text-text-secondary">
-          {direction !== undefined && Arrow !== undefined && figure.change !== undefined && (
-            <p className="inline-flex flex-wrap items-center gap-x-1 font-medium text-text-primary">
-              <Arrow size={14} aria-hidden />
-              <span className="sr-only">{DIRECTION_WORDS[direction]}: </span>
-              <span className="tabular-nums">{formatChange(figure.change)}</span>
-              {figure.changePercent !== undefined && (
-                <span className="tabular-nums">({changeText(figure.changePercent)})</span>
-              )}
-            </p>
-          )}
+          <ChangeMark figure={figure} formatChange={formatChange} />
           <p>
             Vergleich:{' '}
             <span className="whitespace-nowrap tabular-nums">
@@ -91,5 +80,43 @@ export function ComparedTile({
       )}
       {children !== undefined && <div className="text-small text-text-secondary">{children}</div>}
     </section>
+  )
+}
+
+/**
+ * By how much a figure differs from its comparison: an arrow, the direction in a word for the
+ * screen reader, the amount with its sign and, where the server sent one, the percentage.
+ *
+ * <p>Shared by the tiles and the rows of a ranking, so the deviation reads the same everywhere —
+ * <b>never a colour alone</b>.
+ *
+ * @param figure the figure with its deviation
+ * @param formatChange writes the deviation, with its sign
+ * @param className how the line is aligned where it stands, for example at the end of a cell
+ * @returns nothing where there is no deviation to show
+ */
+export function ChangeMark({
+  figure,
+  formatChange,
+  className = '',
+}: {
+  figure: ComparedFigure
+  formatChange: (change: number) => string
+  className?: string
+}) {
+  const direction = directionOf(figure)
+  if (direction === undefined || figure.change === undefined) return null
+  const Arrow = ARROWS[direction]
+  return (
+    <p
+      className={`inline-flex flex-wrap items-center gap-x-1 font-medium text-text-primary ${className}`.trim()}
+    >
+      <Arrow size={14} aria-hidden />
+      <span className="sr-only">{DIRECTION_WORDS[direction]}: </span>
+      <span className="tabular-nums">{formatChange(figure.change)}</span>
+      {figure.changePercent !== undefined && (
+        <span className="tabular-nums">({changeText(figure.changePercent)})</span>
+      )}
+    </p>
   )
 }

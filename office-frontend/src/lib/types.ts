@@ -776,6 +776,88 @@ export type PeriodInvoiceRow = {
   daysToPayment?: number
 }
 
+/**
+ * The invoiced revenue of a period in one bookkeeping currency, beside the comparison: what the
+ * rows of a ranking add up to (backend `RankingTotalDto`, ADR-0209).
+ */
+export type RankingTotal = {
+  currencyCode: string
+  revenue: ComparedFigure
+}
+
+/**
+ * The revenue of a period by customer (backend `CustomerRankingDto`).
+ *
+ * <p>All rows of all pages add up to the total of the listed currency — the revenue of the sales
+ * overview for the same period.
+ */
+export type CustomerRanking = {
+  range: StatisticsRange
+  /** One total per bookkeeping currency, never added up; empty before the first invoice. */
+  currencies: RankingTotal[]
+  /** The currency the rows are in; missing before the first invoice. */
+  currencyCode?: string
+  /** The term the rows are narrowed by, as the server read it. */
+  search?: string
+  customers: Page<CustomerRankingRow>
+}
+
+/** One customer of a ranking, under the name of their newest document. */
+export type CustomerRankingRow = {
+  partnerId: number
+  partnerNumber?: string
+  name: string
+  revenue: ComparedFigure
+  /** Invoices of the period; a Gutschrift is none. */
+  invoices: number
+  /** In per cent of the total, to one decimal. Missing where the total is not above 0.00. */
+  share?: number
+}
+
+/** The revenue of a period by product (backend `ProductRankingDto`). */
+export type ProductRanking = {
+  range: StatisticsRange
+  currencies: RankingTotal[]
+  currencyCode?: string
+  search?: string
+  products: Page<ProductRankingRow>
+  /**
+   * What belongs to no product, by what it is. A fixed list beside the page: never paged, sorted
+   * or searched. With the products of all pages it adds up to the total.
+   */
+  withoutProduct: RevenueWithoutProductRow[]
+}
+
+/** One product of a ranking, under number and name of its newest position. */
+export type ProductRankingRow = {
+  productId: number
+  productNumber?: string
+  name: string
+  /** Before any discount on a whole document. */
+  revenue: ComparedFigure
+  share?: number
+  /** Missing where the positions of the period are in more than one unit. */
+  quantity?: number
+  unitCode?: string
+  unitName?: string
+  /** Revenue by quantity; missing without a quantity above 0. */
+  averagePrice?: number
+}
+
+/** What a part of the revenue without a product is (backend `RevenueWithoutProduct.Kind`). */
+export type RevenueWithoutProductKind =
+  | 'FREE_POSITIONS'
+  | 'MODULE_POSITIONS'
+  | 'ADVANCE_DEDUCTIONS'
+  | 'DISCOUNT_AND_ROUNDING'
+
+/** The revenue of one kind of position without a product. */
+export type RevenueWithoutProductRow = {
+  kind: RevenueWithoutProductKind
+  revenue: ComparedFigure
+  share?: number
+}
+
 // --- invoice statistics --------------------------------------------------------
 
 /**

@@ -1,11 +1,17 @@
+import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router'
+import { useQuickSearch } from '../../components/useQuickSearch'
 import {
   invoiceListChoiceOf,
   invoiceSearchOf,
+  rankingChoiceOf,
+  rankingSearchOf,
   statisticsChoiceOf,
   statisticsGroupingOf,
   statisticsSearchOf,
   type InvoiceListChoice,
+  type RankingChoice,
+  type RankingKind,
   type StatisticsChoice,
 } from '../../lib/statistics'
 import type { InvoiceStateChoice, StatisticsGrouping } from '../../lib/types'
@@ -80,4 +86,68 @@ export function useInvoiceStatisticsAddress() {
     /** Takes the customer out of the question. */
     clearPartner: () => narrow({ partnerId: undefined }),
   }
+}
+
+/**
+ * The question of a ranking — «Kunden» or «Produkte» —, held in the address like the period: the
+ * term, the page, the order and the currency of the rows (frontend ADR-0123).
+ *
+ * <p>Every change but a turned page goes back to the first page, as in the register
+ * «Rechnungen»: page three of one order is not page three of another.
+ *
+ * @param kind which ranking, for the sort keys its address knows
+ * @returns the period, what the ranking is narrowed to, and the ways to change them
+ */
+export function useRankingStatisticsAddress(kind: RankingKind) {
+  const [params, setParams] = useSearchParams()
+  const choice = statisticsChoiceOf(params)
+  const ranking = rankingChoiceOf(params, kind)
+
+  const write = (nextChoice: StatisticsChoice, nextRanking: RankingChoice) =>
+    setParams(rankingSearchOf(nextChoice, nextRanking, kind), { replace: true })
+  const narrow = (change: Partial<RankingChoice>) => write(choice, { ...ranking, ...change, page: 0 })
+
+  return {
+    choice,
+    ranking,
+    /** Replaces the period and its comparison. */
+    setChoice: (next: StatisticsChoice) => write(next, { ...ranking, page: 0 }),
+    /** Narrows the rows to a term; empty for all. */
+    setSearch: (search: string) => narrow({ search }),
+    /** Turns to a page, counted from 0. */
+    setPage: (page: number) => write(choice, { ...ranking, page }),
+    /** Orders the rows, as `field,direction`. */
+    setSort: (sort: string) => narrow({ sort }),
+    /** Chooses the bookkeeping currency of the rows. */
+    setCurrency: (currency: string) => narrow({ currency }),
+  }
+}
+
+/**
+ * The search field of a ranking, in step with the address.
+ *
+ * <p>The field leads: what is typed goes into the address once it has stood still, so a link
+ * passes the search on and a reload keeps it. Where the address changes without the field — a
+ * link of the register strip drops the term — the field follows, so it never shows a term the
+ * rows are not narrowed by.
+ *
+ * @param term the term the address holds
+ * @param onTerm writes a new term into the address
+ * @returns the value for the field and the setter it reports a keystroke to
+ */
+export function useRankingSearch(term: string, onTerm: (term: string) => void) {
+  const search = useQuickSearch(term)
+  const [seen, setSeen] = useState(term)
+  if (seen !== term) {
+    setSeen(term)
+    // Not what the field itself just wrote: the address was changed from outside.
+    if (term !== search.term) search.setValue(term)
+  }
+
+  useEffect(() => {
+    if (search.term !== term) onTerm(search.term)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a term that stood still is written; a change of the address must not write the old term back
+  }, [search.term])
+
+  return { value: search.value, setValue: search.setValue }
 }
