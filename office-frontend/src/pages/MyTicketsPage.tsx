@@ -86,14 +86,22 @@ function MyTickets({ tenantId }: { tenantId: number }) {
       key: 'title',
       header: 'Titel',
       render: ({ ticket, isNew }) => (
-        <Link
-          to={`${TICKET_PATH}/${ticket.id}`}
-          state={ORIGIN}
-          className="relative block font-medium break-words transition-colors hover:text-accent-text"
-        >
-          {isNew && <TicketNewMark />}
-          {ticket.title}
-        </Link>
+        <>
+          <Link
+            to={`${TICKET_PATH}/${ticket.id}`}
+            state={ORIGIN}
+            className="relative block font-medium break-words transition-colors hover:text-accent-text"
+          >
+            {isNew && <TicketNewMark />}
+            {ticket.title}
+          </Link>
+          {/* A phone has no room for the column, and the date is what the blocks go by. */}
+          {ticket.dueDate && (
+            <div className="mt-0.5 text-small sm:hidden">
+              <TicketDueDate ticket={ticket} />
+            </div>
+          )}
+        </>
       ),
     },
     {
@@ -128,6 +136,7 @@ function MyTickets({ tenantId }: { tenantId: number }) {
       key: 'dueDate',
       header: 'Termin',
       width: 'w-column-sm',
+      hideBelow: 'sm',
       render: ({ ticket }) => <TicketDueDate ticket={ticket} />,
     },
   ]

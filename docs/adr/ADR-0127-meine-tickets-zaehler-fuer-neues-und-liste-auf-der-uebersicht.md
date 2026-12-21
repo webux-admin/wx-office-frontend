@@ -46,7 +46,8 @@ Server. Die Überschrift einer Gruppe steht als Zeile in der Tabelle (`sectionTi
 sortiert wird hier nicht; das kann «Alle Tickets».
 
 Der Titel ist der Link, wie auf der Karte des Boards. Auf dem Telefon fallen Nummer, Projekt und
-Priorität weg, damit der Status, den man hier ändert, zu sehen ist.
+Priorität weg, damit der Status, den man hier ändert, zu sehen ist. Der Termin steht dort unter dem
+Titel, weil die Gruppen nach ihm geordnet sind.
 
 Kommt jemand ins Fenster zurück, lädt die Seite neu, wie das Board.
 

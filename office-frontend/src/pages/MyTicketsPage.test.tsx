@@ -47,8 +47,20 @@ const lines = () =>
     (row) => row.querySelector('th, td')?.textContent,
   )
 
-/** The cells of the tickets; the rule above a block has none. */
-const cells = () => stage.cells().filter((row) => row.length > 0)
+/** What a phone shows under the title, because it has no room for the column. */
+const PHONE_LINE = '[class~="sm:hidden"]'
+
+/** The cells of the tickets as a wide screen shows them; the rule above a block has none. */
+const cells = () =>
+  [...document.querySelectorAll('tbody tr')]
+    .map((row) =>
+      [...row.querySelectorAll('td')].map((cell) => {
+        const shown = cell.cloneNode(true) as HTMLElement
+        shown.querySelectorAll(PHONE_LINE).forEach((line) => line.remove())
+        return shown.textContent?.trim() ?? ''
+      }),
+    )
+    .filter((row) => row.length > 0)
 
 const statusButton = (number: string) =>
   document.querySelector<HTMLButtonElement>(`button[aria-label^="Status von ${number}"]`)
@@ -107,6 +119,21 @@ describe('«Meine Tickets»', () => {
     expect(stage.requests().map(({ url }) => url)).toEqual([
       '/api/tenants/1/tickets/mine?page=0&size=50',
     ])
+  })
+
+  /** On a phone the date stands under the title and the column is gone; no date, no line. */
+  it('myTicketsPageOnAPhoneTest', async () => {
+    stage.holdsMine(THREE)
+    await render()
+
+    const under = [...document.querySelectorAll('tbody tr')]
+      .filter((row) => row.querySelector('td') !== null)
+      .map((row) => row.querySelector(`td:nth-child(2) ${PHONE_LINE}`)?.textContent)
+    expect(under).toEqual(['01.12.2026überfällig', '15.02.2027', undefined])
+    const column = [...document.querySelectorAll('thead th')].find(
+      ({ textContent }) => textContent === 'Termin',
+    )
+    expect(column?.className).toContain('hidden sm:table-cell')
   })
 
   /** Two tickets of one block stand under one heading. */
