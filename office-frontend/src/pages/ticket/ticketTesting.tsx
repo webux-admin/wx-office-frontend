@@ -8,14 +8,19 @@ import { chooseOption, typeIntoField } from '../../components/choiceTesting'
 import { fillRichText } from '../../components/richTextTesting'
 import { TICKET_STATUS_LABELS } from '../../lib/ticket'
 import { compareTickets } from '../../lib/ticketBoard'
+import { withComment } from '../../lib/ticketTimeline'
 import type {
+  ChecklistEntry,
+  ChecklistItem,
   MyTicket,
   Page,
   Ticket,
   TicketAssignee,
   TicketBoard,
+  TicketComment,
   TicketProjectChoice,
   TicketRow,
+  TicketTimelineEntry,
 } from '../../lib/types'
 import { TestAddress } from './TestAddress'
 
@@ -59,6 +64,9 @@ export const LOGO: TicketRow = {
   overdue: true,
   closedAt: null,
   editable: true,
+  checklistDone: 0,
+  checklistTotal: 0,
+  commentCount: 0,
   lockVersion: 3,
 }
 
@@ -99,10 +107,31 @@ export function mineOf(row: TicketRow, more: Partial<Omit<MyTicket, 'ticket'>> =
   return { ticket, group: 'TODAY', isNew: true, ...more }
 }
 
+/** The checklist of a ticket: every item open, unless its id is among the done ones. */
+export function checklistOf(texts: string[], done: number[] = []): ChecklistItem[] {
+  return texts.map((text, index) => ({ id: index + 1, text, done: done.includes(index + 1) }))
+}
+
+/** A comment in the timeline, written by this person. */
+export function commentOf(
+  id: number,
+  by: TicketAssignee,
+  body: string,
+  more: Partial<TicketComment> = {},
+): TicketTimelineEntry {
+  return {
+    kind: 'COMMENT',
+    at: `2026-11-21T09:${String(id).padStart(2, '0')}:00Z`,
+    by: { userId: by.userId, name: by.name, active: by.active },
+    comment: { id, body, lockVersion: 0, ...more },
+  }
+}
+
 /** The ticket behind a row, as its own mask reads it. */
 export function ticketOf(row: TicketRow, more: Partial<Ticket> = {}): Ticket {
   return {
     ...row,
+    checklist: [],
     description: null,
     reporterUserId: 1,
     reporterName: 'Mara Muster',
@@ -165,6 +194,9 @@ export const READ = ['TICKET_READ']
 /** Working on them. */
 export const WRITE = ['TICKET_READ', 'TICKET_WRITE']
 
+/** What a write says that was made to an older state of the ticket. */
+const OVERTAKEN = 'Das Ticket wurde inzwischen geändert.'
+
 /** One request a screen sent. */
 type SentRequest = { method: string; url: string; body: unknown }
 
@@ -183,6 +215,8 @@ export function ticketStage() {
   let total: number | undefined
   /** What the server says of a ticket to whoever it is assigned to, and to nobody else. */
   let own = new Map<number, Pick<MyTicket, 'group' | 'isNew'>>()
+  /** The timeline of the ticket on the mask, without the entry that it was written down. */
+  let timeline: TicketTimelineEntry[] = []
   let refusal: { status: number; body: unknown; after: number } | null = null
   /** What every write waits for, while a test holds the answers back. */
   let gate: Promise<void> | null = null
@@ -214,6 +248,56 @@ export function ticketStage() {
   function noteSeen(id: number) {
     const entry = own.get(id)
     if (entry !== undefined) own.set(id, { ...entry, isNew: false })
+  }
+
+  /** The checklist with its counts, as every answer about a ticket carries them. */
+  function counted(checklist: ChecklistItem[]) {
+    const checklistDone = checklist.filter((item) => item.done).length
+    return { checklist, checklistDone, checklistTotal: checklist.length }
+  }
+
+  /** What belongs to one ticket: its timeline, its comments and its checklist. */
+  function handlePart(method: string, ticket: Ticket, part: string[], body: Record<string, unknown>) {
+    const [name, itemId] = part
+    const at = tickets.indexOf(ticket)
+    if (name === 'timeline') {
+      const by = { userId: ticket.reporterUserId, name: ticket.reporterName, active: true }
+      return answer([{ kind: 'CREATED', at: ticket.createdAt, by }, ...timeline])
+    }
+    if (name === 'checklist' && itemId === undefined) {
+      if (body.lockVersion !== ticket.lockVersion) return answer({ detail: OVERTAKEN }, 409)
+      const kept = new Map(ticket.checklist.map((item) => [item.id, item]))
+      const checklist = (body.items as ChecklistEntry[]).map(({ id, text }, index) => ({
+        id: id ?? 100 + requests.length + index,
+        text,
+        done: id !== undefined && (kept.get(id)?.done ?? false),
+      }))
+      return answer(store(ticket.id, counted(checklist)))
+    }
+    if (name === 'checklist') {
+      const checklist = ticket.checklist.map((item) =>
+        item.id === Number(itemId) ? { ...item, done: body.done as boolean } : item)
+      // A tick leaves the version of the ticket where it is.
+      tickets = tickets.with(at, { ...ticket, ...counted(checklist) })
+      return answer(tickets[at])
+    }
+    if (itemId === undefined) {
+      const entry = commentOf(50 + requests.length, ME, body.body as string)
+      timeline = [...timeline, entry]
+      return answer(entry.kind === 'COMMENT' ? entry.comment : null, 201)
+    }
+    if (method === 'DELETE') {
+      timeline = withComment(timeline, Number(itemId), null)
+      return Promise.resolve(new Response(null, { status: 204 }))
+    }
+    const changed: TicketComment = {
+      id: Number(itemId),
+      body: body.body as string,
+      editedAt: '2026-11-22T10:00:00Z',
+      lockVersion: (body.lockVersion as number) + 1,
+    }
+    timeline = withComment(timeline, changed.id, changed)
+    return answer(changed)
   }
 
   function handle(method: string, path: string, body: Record<string, unknown>) {
@@ -271,6 +355,10 @@ export function ticketStage() {
     const id = Number(path.split('/')[1])
     const stored = tickets.find((ticket) => ticket.id === id)
     if (stored === undefined) return Promise.resolve(new Response(null, { status: 404 }))
+    const part = path.split('/').slice(2)
+    if (/^(timeline|comments|checklist)$/.test(part[0] ?? '')) {
+      return handlePart(method, stored, part, body)
+    }
     if (method === 'GET') return answer(stored)
     if (method === 'PUT') return answer(store(id, body))
     if (method === 'DELETE') {
@@ -290,6 +378,7 @@ export function ticketStage() {
     tickets = []
     total = undefined
     own = new Map()
+    timeline = []
     refusal = null
     gate = null
     vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
@@ -361,6 +450,10 @@ export function ticketStage() {
       tickets = rows.map((row) => ('createdAt' in row ? (row as Ticket) : ticketOf(row)))
       total = all
     },
+    /** What the timeline of the ticket on the mask holds, after the entry that starts it. */
+    holdsTimeline: (entries: TicketTimelineEntry[]) => {
+      timeline = entries
+    },
     /** Holds tickets of the signed-in user, in the order the server gives them. */
     holdsMine: (entries: MyTicket[]) => {
       tickets = entries.map(({ ticket }) => ticketOf(ticket))
@@ -426,6 +519,25 @@ export function ticketStage() {
         .at(-1)
       if (button === undefined) throw new Error(`no button «${label}» to press`)
       await act(async () => button.click())
+      await settle()
+    },
+    /** Presses the button that shows a sign only, by the name it is read out with. */
+    async pressSign(label: string) {
+      const button = [...document.querySelectorAll('button')].find(
+        (entry) => entry.getAttribute('aria-label') === label && !entry.disabled,
+      )
+      if (button === undefined) throw new Error(`no sign «${label}» to press`)
+      await act(async () => button.click())
+      await settle()
+    },
+    /** Presses a key where the focus is. */
+    async key(key: string, more: KeyboardEventInit = {}) {
+      const target = document.activeElement ?? document.body
+      await act(async () => {
+        target.dispatchEvent(
+          new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...more }),
+        )
+      })
       await settle()
     },
     async tick(label: string) {

@@ -14,7 +14,6 @@ import { useAuth } from '../auth/useAuth'
 import { RequireTenant } from '../layout/RequireTenant'
 import { ApiError, api } from '../lib/api'
 import { isToldByFields } from '../lib/fieldErrors'
-import { formatDateTime } from '../lib/format'
 import { originOf } from '../lib/origin'
 import {
   TICKET_DESCRIPTION_MAX_LENGTH,
@@ -27,7 +26,9 @@ import {
   isTicketFormChanged,
   isTicketStatus,
   rebaseTicketForm,
+  savedTicketForm,
   ticketAssignmentsUrl,
+  ticketChangerName,
   ticketComplaints,
   ticketKey,
   ticketProjectLabel,
@@ -38,7 +39,16 @@ import {
   toTicketRequest,
   type TicketForm,
 } from '../lib/ticket'
-import type { Ticket, TicketAssignmentRequest, TicketRow } from '../lib/types'
+import { NO_TICKET_DRAFTS, hasTicketDrafts, type TicketDrafts } from '../lib/ticketDrafts'
+import { ticketTimelineKey, ticketTimelineUrl } from '../lib/ticketTimeline'
+import type {
+  Ticket,
+  TicketAssignmentRequest,
+  TicketRow,
+  TicketTimelineEntry,
+} from '../lib/types'
+import { focusDraft } from './ticket/draftFocus'
+import { TicketChecklist } from './ticket/TicketChecklist'
 import {
   TicketAssigneeField,
   TicketDueDateField,
@@ -46,17 +56,21 @@ import {
   TicketTitleField,
   TicketTypeField,
 } from './ticket/TicketFields'
-import { TicketDueDate, TicketStatusBadge } from './ticket/TicketMarks'
+import { TicketDueDate, TicketStatusBadge, TicketTime } from './ticket/TicketMarks'
 import { TicketProjectField } from './ticket/TicketProjectField'
+import { TicketTimeline } from './ticket/TicketTimeline'
 import { useTicketSeen } from './ticket/useTicketSeen'
 
 /**
- * One ticket: what is to be done on the left, where it stands and who does it on the right.
+ * One ticket: what is to be done on the left, where it stands and who does it on the right, and
+ * below its checklist, its comments and its history.
  *
  * <p>«Speichern» sends what was changed and leads back to where the ticket was opened from. The
  * status goes as a step of its own, naming where the ticket stood, so two people moving it at
  * once are told instead of overwriting each other. «Mir zuweisen» is the one thing that saves at
- * once, with a single press, and keeps the mask open with everything typed in it.
+ * once, with a single press, and keeps the mask open with everything typed in it. The checklist
+ * and the comments save on their own as well: they are steps in the work and no field of the
+ * ticket.
  *
  * <p>With `TICKET_READ` alone, and on an archived project, everything stands there to be read.
  */
@@ -105,6 +119,26 @@ function TicketMask({ tenantId, ticket }: { tenantId: number; ticket: Ticket }) 
   }
   const { form, basis } = work
   const before = toTicketForm(basis)
+
+  const timeline = useQuery({
+    queryKey: ticketTimelineKey(tenantId, ticket.id),
+    queryFn: () => api.get<TicketTimelineEntry[]>(ticketTimelineUrl(tenantId, ticket.id)),
+  })
+  // What is typed below the fields of the ticket and goes out on its own. Kept here, so leaving
+  // the mask asks one question for everything on it.
+  const [drafts, setDrafts] = useState(NO_TICKET_DRAFTS)
+  const unsent = hasTicketDrafts(drafts, ticket.checklist, timeline.data ?? [])
+  // Said at the field that kept the mask open after «Speichern», until somebody types on.
+  const [reminded, setReminded] = useState(false)
+  const changeDrafts = (next: (drafts: TicketDrafts) => TicketDrafts) => {
+    setReminded(false)
+    setDrafts(next)
+  }
+  const stay = () => {
+    setReminded(true)
+    focusDraft()
+  }
+
   const change = (part: Partial<TicketForm>) =>
     setWork((current) => ({ ...current, form: { ...current.form, ...part } }))
 
@@ -113,27 +147,42 @@ function TicketMask({ tenantId, ticket }: { tenantId: number; ticket: Ticket }) 
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ticketsKey(tenantId) })
 
   const save = useMutation({
-    mutationFn: async () => {
-      if (areTicketDetailsChanged(form, before)) {
-        const changed = await api.put<Ticket>(
-          ticketUrl(tenantId, ticket.id),
-          toTicketRequest(form, basis.lockVersion),
+    mutationFn: async (sent: TicketForm) => {
+      let saved = basis
+      const store = (answer: Ticket) => {
+        saved = answer
+        queryClient.setQueryData(ticketKey(tenantId, ticket.id), answer)
+      }
+      // Stored from here on, also when the step after it is refused.
+      if (areTicketDetailsChanged(sent, before)) {
+        store(
+          await api.put<Ticket>(
+            ticketUrl(tenantId, ticket.id),
+            toTicketRequest(sent, basis.lockVersion),
+          ),
         )
-        // Stored from here on, also when the step below is refused.
-        queryClient.setQueryData(ticketKey(tenantId, ticket.id), changed)
       }
-      if (form.status !== before.status) {
-        await api.post<Ticket>(ticketStatusUrl(tenantId, ticket.id), {
-          from: before.status,
-          to: form.status,
-        })
+      if (sent.status !== before.status) {
+        store(
+          await api.post<Ticket>(ticketStatusUrl(tenantId, ticket.id), {
+            from: before.status,
+            to: sent.status,
+          }),
+        )
       }
+      return saved
     },
     // Saving finishes the mask and gives way to the screen it came from. Replaced instead of
-    // pushed: a saved mask is not a place to return to with the back button.
-    onSuccess: () => {
+    // pushed: a saved mask is not a place to return to with the back button. A comment that was
+    // started is neither sent unasked nor thrown away: it keeps the mask open.
+    onSuccess: (saved, sent) => {
       refresh()
-      void navigate(origin.from, { replace: true })
+      if (!unsent) {
+        void navigate(origin.from, { replace: true })
+        return
+      }
+      setWork((current) => ({ form: savedTicketForm(current.form, sent, saved), basis: saved }))
+      stay()
     },
     // After a refusal because somebody was faster, the mask reads the ticket as it stands now.
     onError: refresh,
@@ -157,6 +206,8 @@ function TicketMask({ tenantId, ticket }: { tenantId: number; ticket: Ticket }) 
       void navigate(origin.from, { replace: true })
       refresh()
     },
+    // Somebody commented on it meanwhile, and it cannot be deleted any more.
+    onError: refresh,
   })
 
   const { errors, check } = useFieldErrors(() => ticketComplaints(form), save.error)
@@ -165,10 +216,11 @@ function TicketMask({ tenantId, ticket }: { tenantId: number; ticket: Ticket }) 
     save.reset()
     take.reset()
     if (!isTicketFormChanged(form, before)) {
-      void navigate(origin.from, { replace: true })
+      if (unsent) stay()
+      else void navigate(origin.from, { replace: true })
       return
     }
-    if (check()) save.mutate()
+    if (check()) save.mutate(form)
   }
 
   const failure =
@@ -179,6 +231,13 @@ function TicketMask({ tenantId, ticket }: { tenantId: number; ticket: Ticket }) 
   const signedIn = user?.userId
   const mayTake = editable && signedIn !== undefined && basis.assigneeUserId !== signedIn
   const fields = { form, onChange: change, errors, disabled: !editable }
+  const below = {
+    tenantId,
+    editable,
+    drafts,
+    onDrafts: changeDrafts,
+    reminder: reminded ? 'Das Ticket ist gespeichert, dieser Text noch nicht.' : undefined,
+  }
 
   return (
     <FormMask
@@ -205,7 +264,7 @@ function TicketMask({ tenantId, ticket }: { tenantId: number; ticket: Ticket }) 
           </>
         )
       }
-      dirty={editable && isTicketFormChanged(form, before)}
+      dirty={editable && (isTicketFormChanged(form, before) || unsent)}
       onSubmit={editable && !save.isPending ? submit : undefined}
     >
       {failure !== null && (
@@ -231,7 +290,8 @@ function TicketMask({ tenantId, ticket }: { tenantId: number; ticket: Ticket }) 
         </p>
       )}
 
-      <div className="grid items-start gap-6 lg:grid-cols-3">
+      {/* The right column runs beside everything on the left; the last row takes what it is longer. */}
+      <div className="grid items-start gap-6 lg:grid-cols-3 lg:grid-rows-[auto_auto_1fr]">
         <Panel title="Was zu tun ist" className="lg:col-span-2">
           <div className="grid gap-4">
             <TicketTitleField {...fields} />
@@ -250,7 +310,10 @@ function TicketMask({ tenantId, ticket }: { tenantId: number; ticket: Ticket }) 
           </div>
         </Panel>
 
-        <Panel title="Stand und Zuständigkeit">
+        <Panel
+          title="Stand und Zuständigkeit"
+          className="lg:col-start-3 lg:row-span-3 lg:row-start-1"
+        >
           <div className="grid gap-4">
             <SelectField
               label="Status"
@@ -305,15 +368,21 @@ function TicketMask({ tenantId, ticket }: { tenantId: number; ticket: Ticket }) 
             />
           </div>
         </Panel>
+
+        {(editable || ticket.checklist.length > 0) && (
+          <TicketChecklist {...below} ticket={ticket} className="lg:col-span-2" />
+        )}
+        <TicketTimeline
+          {...below}
+          ticketId={ticket.id}
+          entries={timeline.data}
+          failure={timeline.error}
+          userId={signedIn}
+          className="lg:col-span-2"
+        />
       </div>
 
-      <p className="mt-6 text-small text-text-tertiary">
-        Erfasst {formatDateTime(ticket.createdAt)}
-        {ticket.reporterName ? ` von ${ticket.reporterName}` : ''}
-        {ticket.changedAt ? ` · geändert ${formatDateTime(ticket.changedAt)}` : ''}
-        {ticket.changedBy ? ` von ${ticket.changedBy}` : ''}
-        {ticket.closedAt ? ` · abgeschlossen ${formatDateTime(ticket.closedAt)}` : ''}
-      </p>
+      <TicketFoot ticket={ticket} />
 
       <ConfirmDialog
         open={deleting}
@@ -328,6 +397,30 @@ function TicketMask({ tenantId, ticket }: { tenantId: number; ticket: Ticket }) 
         Das Ticket verschwindet ganz. Seine Nummer wird nicht wieder vergeben.
       </ConfirmDialog>
     </FormMask>
+  )
+}
+
+/** Who wrote the ticket down and who changed it last. A tick and a comment are no change of it. */
+function TicketFoot({ ticket }: { ticket: Ticket }) {
+  const changer = ticketChangerName(ticket)
+  return (
+    <p className="mt-6 text-small text-text-tertiary">
+      Erfasst {ticket.createdAt && <TicketTime at={ticket.createdAt} />}
+      {ticket.reporterName && ` von ${ticket.reporterName}`}
+      {ticket.changedAt && (
+        <>
+          {' · geändert '}
+          <TicketTime at={ticket.changedAt} />
+          {changer !== null && ` von ${changer}`}
+        </>
+      )}
+      {ticket.closedAt && (
+        <>
+          {' · abgeschlossen '}
+          <TicketTime at={ticket.closedAt} />
+        </>
+      )}
+    </p>
   )
 }
 

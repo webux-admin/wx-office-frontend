@@ -187,6 +187,86 @@ test('I2 Ein zugewiesenes Ticket ist für die Kollegin neu, bis sie es öffnet, 
   await api.dispose()
 })
 
+test('I3 Ein Kommentar, ein abgehakter Punkt und ein neuer Status stehen nach dem Neuladen im Ticket', async ({
+  page,
+}) => {
+  const { users } = world()
+  const title = unique('Schaufenster beschriften')
+  const api = await Api.signIn(BACKEND_URL, users.admin.username, users.admin.password)
+  const ticket = await writeTicket(api, title)
+  await api.dispose()
+  const name = users.admin.displayName
+  const checklist = page.getByRole('list', { name: 'Checkliste' })
+  const timeline = page.getByRole('list', { name: 'Kommentare und Verlauf' })
+  const comment = page.getByRole('textbox', { name: 'Neuer Kommentar' })
+
+  await test.step('Zwei Punkte mit Enter anfügen, den ersten abhaken', async () => {
+    await page.goto(`/tickets/${ticket}`)
+    await field(page, 'Neuer Punkt').fill('Folie bestellen')
+    await field(page, 'Neuer Punkt').press('Enter')
+    await expect(checklist.getByRole('listitem')).toHaveCount(1)
+    await expect(field(page, 'Neuer Punkt')).toBeFocused()
+    await expect(field(page, 'Neuer Punkt')).toHaveValue('')
+    await field(page, 'Neuer Punkt').fill('Scheibe reinigen')
+    await field(page, 'Neuer Punkt').press('Enter')
+    await expect(checklist.getByRole('listitem')).toHaveCount(2)
+
+    const ticked = page.waitForResponse((answer) => /\/checklist\/\d+\/done$/.test(answer.url()))
+    await page.getByText('Folie bestellen', { exact: true }).click()
+    expect((await ticked).status()).toBe(200)
+    await expect(page.getByText('1 von 2')).toBeVisible()
+  })
+
+  await test.step('Einen Kommentar mit Strg+Enter senden', async () => {
+    await comment.click()
+    await page.keyboard.press('Control+B')
+    await page.keyboard.type('Freitag')
+    await page.keyboard.press('Control+B')
+    await page.keyboard.type(' passt.')
+    await page.keyboard.press('Control+Enter')
+
+    await expect(timeline.getByRole('listitem').last()).toContainText('Freitag passt.')
+    await expect(comment).toHaveText('')
+    // The mask, which saves with the same keys, is still there.
+    await expect(page).toHaveURL(new RegExp(`/tickets/${ticket}$`))
+  })
+
+  await test.step('«Speichern» hält die Maske offen, solange ein Kommentar angefangen ist', async () => {
+    await comment.click()
+    await page.keyboard.type('Und danach')
+    await field(page, 'Status').selectOption({ label: 'In Arbeit' })
+    await page.getByRole('button', { name: 'Speichern' }).click()
+
+    await expect(page.getByText('Das Ticket ist gespeichert, dieser Text noch nicht.')).toBeVisible()
+    await expect(comment).toBeFocused()
+    await expect(comment).toHaveText('Und danach')
+    await page.keyboard.type(' die Rechnung.')
+    await page.getByRole('button', { name: 'Senden' }).click()
+    await expect(timeline.getByRole('listitem').last()).toContainText('Und danach die Rechnung.')
+  })
+
+  await test.step('Nach dem Neuladen steht alles da, in seiner Reihenfolge', async () => {
+    await page.reload()
+
+    await expect(checklist.getByRole('checkbox', { name: 'Folie bestellen' })).toBeChecked()
+    await expect(checklist.getByRole('checkbox', { name: 'Scheibe reinigen' })).not.toBeChecked()
+    await expect(timeline.getByRole('listitem')).toHaveText([
+      new RegExp(`^${name} hat das Ticket erfasst, `),
+      /Freitag passt\.$/,
+      new RegExp(`^${name} hat den Status auf «In Arbeit» gesetzt, `),
+      /Und danach die Rechnung\.$/,
+    ])
+    await expect(timeline.locator('strong')).toHaveText('Freitag')
+    await expect(page.getByRole('button', { name: 'Löschen' })).toHaveCount(0)
+  })
+
+  await test.step('Auf dem Board sagt die Karte, wie weit es ist', async () => {
+    await page.goto('/tickets?ansicht=board')
+    await expect(card(page, 'In Arbeit', title)).toContainText('Checkliste: 1 von 2 erledigt')
+    await expect(card(page, 'In Arbeit', title)).toContainText('2 Kommentare')
+  })
+})
+
 /**
  * Switches projects and tickets on, where they are not, and writes a ticket nobody has.
  *

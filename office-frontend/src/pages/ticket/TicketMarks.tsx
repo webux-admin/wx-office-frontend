@@ -1,8 +1,29 @@
-import { ChevronDown, ChevronUp, ChevronsUp, Equal, TriangleAlert, type LucideIcon } from 'lucide-react'
+import {
+  ChevronDown,
+  ChevronUp,
+  ChevronsUp,
+  Equal,
+  MessageSquare,
+  SquareCheck,
+  TriangleAlert,
+  type LucideIcon,
+} from 'lucide-react'
 import { Badge } from '../../components/Badge'
-import { formatDate, initialsOf } from '../../lib/format'
-import { TICKET_PRIORITY_LABELS, TICKET_STATUS_LABELS, TICKET_STATUS_TONES } from '../../lib/ticket'
-import type { TicketPriority, TicketRow, TicketStatus } from '../../lib/types'
+import { formatCount, formatDate, formatZurichDateTime, initialsOf } from '../../lib/format'
+import {
+  TICKET_PRIORITY_LABELS,
+  TICKET_STATUS_LABELS,
+  TICKET_STATUS_TONES,
+  ticketPersonName,
+} from '../../lib/ticket'
+import { checklistProgressText } from '../../lib/ticketChecklist'
+import { ticketCommentCountText } from '../../lib/ticketTimeline'
+import type {
+  TicketPriority,
+  TicketRow,
+  TicketStatus,
+  TicketTimelinePerson,
+} from '../../lib/types'
 
 /**
  * The marks of a ticket. Each says in words what it stands for; sign and colour only help the eye
@@ -99,18 +120,27 @@ export function TicketAssigneeInitials({
 }: {
   ticket: Pick<TicketRow, 'assigneeUserId' | 'assigneeName' | 'assigneeActive'>
 }) {
-  if (ticket.assigneeUserId == null) return <span className="sr-only">Niemandem zugewiesen</span>
-  const name = ticket.assigneeName ?? `Benutzer ${ticket.assigneeUserId}`
-  const said = ticket.assigneeActive ? name : `${name} (deaktiviert)`
+  const { assigneeUserId: userId, assigneeName: name, assigneeActive: active } = ticket
+  if (userId == null) return <span className="sr-only">Niemandem zugewiesen</span>
+  const person = { userId, name, active }
+  return (
+    <span title={ticketPersonName(person)}>
+      <TicketPersonInitials person={person} />
+      <span className="sr-only">Zugewiesen an {ticketPersonName(person)}</span>
+    </span>
+  )
+}
+
+/** The initials of a person in a circle, for the eye only: the name stands beside them. */
+export function TicketPersonInitials({ person }: { person: TicketTimelinePerson }) {
   return (
     <span
-      title={said}
+      aria-hidden
       className={`grid size-6 shrink-0 place-items-center rounded-[var(--radius-full)] bg-sunken text-micro font-semibold ${
-        ticket.assigneeActive ? 'text-text-secondary' : 'text-text-tertiary'
+        person.active ? 'text-text-secondary' : 'text-text-tertiary'
       }`}
     >
-      <span aria-hidden>{initialsOf(name)}</span>
-      <span className="sr-only">Zugewiesen an {said}</span>
+      {initialsOf(person.name ?? ticketPersonName(person))}
     </span>
   )
 }
@@ -121,11 +151,64 @@ export function TicketAssigneeName({
 }: {
   ticket: Pick<TicketRow, 'assigneeUserId' | 'assigneeName' | 'assigneeActive'>
 }) {
-  if (ticket.assigneeUserId == null) return <span className="text-text-tertiary">Niemand</span>
-  const name = ticket.assigneeName ?? `Benutzer ${ticket.assigneeUserId}`
-  return ticket.assigneeActive ? (
-    <span className="text-text-secondary">{name}</span>
-  ) : (
-    <span className="text-text-tertiary">{name} (deaktiviert)</span>
+  const { assigneeUserId: userId, assigneeName: name, assigneeActive: active } = ticket
+  if (userId == null) return <span className="text-text-tertiary">Niemand</span>
+  return (
+    <span className={active ? 'text-text-secondary' : 'text-text-tertiary'}>
+      {ticketPersonName({ userId, name, active })}
+    </span>
+  )
+}
+
+/**
+ * How far the checklist of a ticket is and how many comments it has, «3/5» and «2», side by side.
+ * Each stands there only when there is something to count.
+ */
+export function TicketCountMarks({
+  ticket: { checklistDone: done, checklistTotal: total, commentCount },
+}: {
+  ticket: Pick<TicketRow, 'checklistDone' | 'checklistTotal' | 'commentCount'>
+}) {
+  if (total === 0 && commentCount === 0) return null
+  return (
+    <span className="inline-flex items-center gap-x-2.5">
+      {total > 0 && (
+        <CountMark
+          icon={SquareCheck}
+          short={`${done}/${total}`}
+          said={`Checkliste: ${checklistProgressText(done, total)}`}
+        />
+      )}
+      {commentCount > 0 && (
+        <CountMark
+          icon={MessageSquare}
+          short={formatCount(commentCount)}
+          said={ticketCommentCountText(commentCount)}
+        />
+      )}
+    </span>
+  )
+}
+
+/** A sign and a number for the eye, and what they stand for in words. */
+function CountMark({ icon: Sign, short, said }: { icon: LucideIcon; short: string; said: string }) {
+  return (
+    <span
+      title={said}
+      className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums text-text-secondary"
+    >
+      <Sign size={13} aria-hidden className="shrink-0" />
+      <span aria-hidden>{short}</span>
+      <span className="sr-only">{said}</span>
+    </span>
+  )
+}
+
+/** A moment in the life of a ticket: day and time in Zurich, the same for whoever reads it. */
+export function TicketTime({ at }: { at: string }) {
+  return (
+    <time dateTime={at} className="whitespace-nowrap tabular-nums">
+      {formatZurichDateTime(at)}
+    </time>
   )
 }

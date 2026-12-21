@@ -582,7 +582,7 @@ export function ticketAssigneeFilterChoices(people: readonly TicketAssignee[]): 
 function personChoice(person: TicketAssignee): Choice {
   return {
     value: String(person.userId),
-    label: person.active ? person.name : `${person.name} (deaktiviert)`,
+    label: ticketPersonName(person),
     quiet: !person.active,
   }
 }
@@ -751,6 +751,46 @@ export function rebaseTicketForm(
   const clash = typed.some(([field, value]) => elsewhere.has(field) && elsewhere.get(field) !== value)
   if (clash) return { form, basis }
   return { form: { ...after, ...Object.fromEntries(typed) }, basis: next }
+}
+
+/**
+ * The form after it was saved without leaving the mask.
+ *
+ * @param form the form as it stands by now
+ * @param sent the form that was saved
+ * @param saved the ticket as the backend answered it
+ * @returns the form filled in with the ticket, and with whatever was typed since it was sent
+ */
+export function savedTicketForm(form: TicketForm, sent: TicketForm, saved: Ticket): TicketForm {
+  return { ...toTicketForm(saved), ...Object.fromEntries(changedFields(form, sent)) }
+}
+
+/**
+ * Who changed a ticket last.
+ *
+ * @param ticket the ticket
+ * @returns the name, the login name for a ticket changed last before it kept who it was, `null`
+ *   where neither is known
+ */
+export function ticketChangerName(
+  ticket: Pick<Ticket, 'changedBy' | 'changedByName'>,
+): string | null {
+  return ticket.changedByName ?? ticket.changedBy ?? null
+}
+
+/**
+ * What a ticket calls a person.
+ *
+ * @param person the person; without a name once the user is gone
+ * @returns «Anna Meier», «Beat Keller (deaktiviert)» or «Benutzer 32»
+ */
+export function ticketPersonName(person: {
+  userId: number | string
+  name?: string | null
+  active: boolean
+}): string {
+  if (!person.name) return `Benutzer ${person.userId}`
+  return person.active ? person.name : `${person.name} (deaktiviert)`
 }
 
 /**

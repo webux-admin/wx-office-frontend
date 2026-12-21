@@ -53,6 +53,15 @@ const DATE_TIME = new Intl.DateTimeFormat('de-CH', {
   minute: '2-digit',
 })
 
+const ZURICH_DATE_TIME = new Intl.DateTimeFormat('de-CH', {
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  timeZone: 'Europe/Zurich',
+})
+
 const LONG_DATE = new Intl.DateTimeFormat('de-CH', {
   weekday: 'long',
   day: 'numeric',
@@ -132,10 +141,24 @@ export function formatDate(value: string | undefined | null): string {
  * @returns the formatted moment, or a hyphen when there is nothing to show
  */
 export function formatDateTime(value: string | undefined | null): string {
+  return momentText(value, DATE_TIME)
+}
+
+/**
+ * Formats an instant as day and time in Zurich, wherever the reader is: for what several people
+ * read together and refer to, such as the timeline of a ticket.
+ *
+ * @param value the ISO instant, `undefined` for an empty field
+ * @returns for example `12.01.2027, 14:05`, or a hyphen when there is nothing to show
+ */
+export function formatZurichDateTime(value: string | undefined | null): string {
+  return momentText(value, ZURICH_DATE_TIME)
+}
+
+function momentText(value: string | undefined | null, format: Intl.DateTimeFormat): string {
   if (!value) return '-'
   const moment = new Date(value)
-  if (Number.isNaN(moment.getTime())) return value
-  return DATE_TIME.format(moment)
+  return Number.isNaN(moment.getTime()) ? value : format.format(moment)
 }
 
 /**

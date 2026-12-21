@@ -11,6 +11,7 @@ import {
   formatRelativeTime,
   formatShortAmount,
   formatUid,
+  formatZurichDateTime,
   initialsOf,
   isCompleteIsoDate,
   parseDecimal,
@@ -176,6 +177,24 @@ describe('formatDateTime', () => {
 
   it('formatDateTimeWithUnexpectedValueTest', () => {
     expect(formatDateTime('kein Zeitpunkt')).toBe('kein Zeitpunkt')
+  })
+})
+
+describe('formatZurichDateTime', () => {
+  /** An hour ahead of UTC in winter and two in summer, wherever the test runs. */
+  it('formatZurichDateTimeTest', () => {
+    expect(formatZurichDateTime('2027-01-12T13:05:00Z')).toBe('12.01.2027, 14:05')
+    expect(formatZurichDateTime('2026-08-18T12:05:00Z')).toBe('18.08.2026, 14:05')
+  })
+
+  it('formatZurichDateTimeAroundMidnightTest', () => {
+    expect(formatZurichDateTime('2026-12-31T22:59:59Z')).toBe('31.12.2026, 23:59')
+    expect(formatZurichDateTime('2026-12-31T23:00:00Z')).toBe('01.01.2027, 00:00')
+  })
+
+  it('formatZurichDateTimeWithoutAMomentTest', () => {
+    expect(formatZurichDateTime(null)).toBe('-')
+    expect(formatZurichDateTime('kein Zeitpunkt')).toBe('kein Zeitpunkt')
   })
 })
 

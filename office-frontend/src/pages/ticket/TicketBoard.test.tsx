@@ -109,7 +109,7 @@ describe('the board', () => {
     ])
   })
 
-  /** Number, project, title, priority, kind, date and person, and nothing else. */
+  /** Number, project, title, priority, kind, date and person, and nothing else without more. */
   it('ticketBoardCardTest', async () => {
     stage.holds([LOGO, TEXTS])
     await render('/tickets', READ)
@@ -124,6 +124,28 @@ describe('the board', () => {
     expect(link(7).getAttribute('aria-label')).toBe('T-00007 Logo ersetzen')
     const facts = document.getElementById(link(7).getAttribute('aria-describedby') ?? '')
     expect(facts?.textContent).toContain('überfällig')
+  })
+
+  /** «3/5» and a number for the eye, the whole sentence for whoever hears the card. */
+  it('ticketBoardCardWithAChecklistAndCommentsTest', async () => {
+    stage.holds([
+      { ...PLAIN, checklistDone: 3, checklistTotal: 5, commentCount: 2 },
+      { ...LOGO, commentCount: 1 },
+    ])
+    await render('/tickets', READ)
+
+    const marks = (id: number) =>
+      [...card(id).querySelectorAll('[title]')].map((mark) => [
+        mark.querySelector('[aria-hidden]:not(svg)')?.textContent,
+        mark.querySelector('.sr-only')?.textContent,
+      ])
+    expect(marks(PLAIN.id)).toEqual([
+      ['3/5', 'Checkliste: 3 von 5 erledigt'],
+      ['2', '2 Kommentare'],
+    ])
+    expect(marks(LOGO.id)).toEqual([['1', '1 Kommentar']])
+    const facts = document.getElementById(link(PLAIN.id).getAttribute('aria-describedby') ?? '')
+    expect(facts?.textContent).toContain('3 von 5 erledigt')
   })
 
   it('ticketBoardWithoutTicketsTest', async () => {

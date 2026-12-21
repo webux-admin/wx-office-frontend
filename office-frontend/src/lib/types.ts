@@ -7788,6 +7788,10 @@ export type TicketRow = {
   closedAt?: string | null
   /** `false` on an archived project, whose tickets can only be read. */
   editable: boolean
+  /** How many items of its checklist are ticked, and how many there are; 0 for no checklist. */
+  checklistDone: number
+  checklistTotal: number
+  commentCount: number
   lockVersion: number
 }
 
@@ -7799,13 +7803,81 @@ export type Ticket = TicketRow & {
   reporterName?: string | null
   /** Why it can only be read, in a sentence; absent while it can be changed. */
   readOnlyReason?: string | null
-  /** Only a ticket nobody started can be deleted. */
+  /** Only a ticket nobody started and nobody commented on can be deleted. */
   deletable: boolean
+  checklist: ChecklistItem[]
   createdAt?: string | null
   createdBy?: string | null
+  /** Title, fields and list of the ticket; a tick and a comment do not count as a change. */
   changedAt?: string | null
+  /** The login name of whoever changed it last. */
   changedBy?: string | null
+  /** Their name; absent when it was changed last before the ticket kept who it was. */
+  changedByName?: string | null
 }
+
+/** One item of the checklist of a ticket (`ChecklistItemDto`). */
+export type ChecklistItem = { id: number; text: string; done: boolean }
+
+/** One item as the list is saved: by its id, or without one for a new item. */
+export type ChecklistEntry = { id?: number; text: string }
+
+/**
+ * Saves the whole checklist in its order (`ChecklistRequest`). It says nothing about the ticks: an
+ * item that is named by its id keeps the one it has.
+ */
+export type ChecklistRequest = { lockVersion: number; items: ChecklistEntry[] }
+
+/** The state a tick asks for (`ChecklistTickRequest`), never «the other one». */
+export type ChecklistTickRequest = { done: boolean }
+
+/** A comment on a ticket (`TicketCommentDto`). */
+export type TicketComment = {
+  id: number
+  /** Small Markdown, see `lib/markdownLite`. */
+  body: string
+  /** When its text was changed; absent while it is the one it was written with. */
+  editedAt?: string | null
+  lockVersion: number
+}
+
+/** What a comment sends (`TicketCommentRequest`); `lockVersion` is `null` for a new one. */
+export type TicketCommentRequest = { body: string; lockVersion: number | null }
+
+/** Somebody the timeline of a ticket names. */
+export type TicketTimelinePerson = {
+  userId: number
+  /** Absent once the user is gone. */
+  name?: string | null
+  active: boolean
+}
+
+/** A field whose changes the history of a ticket keeps (`TicketField`). */
+export type TicketField = 'STATUS' | 'ASSIGNEE' | 'PRIORITY' | 'DUE_DATE' | 'PROJECT'
+
+/** A value the history kept. */
+export type TicketFieldValue = {
+  /** A status, a priority, an ISO date, or the id of a person or a project. */
+  code: string
+  /** What that person or project is called; absent when it is gone and for the other fields. */
+  name?: string | null
+  /** `false` for a person who was deactivated. */
+  active: boolean
+}
+
+/** What changed; a side that is absent stands for nobody, or for no date. */
+export type TicketFieldChange = {
+  field: TicketField
+  from?: TicketFieldValue | null
+  to?: TicketFieldValue | null
+}
+
+/** One entry of the timeline of a ticket, oldest first (`TimelineEntryDto`). */
+export type TicketTimelineEntry = { at: string; by: TicketTimelinePerson } & (
+  | { kind: 'CREATED' }
+  | { kind: 'CHANGE'; change: TicketFieldChange }
+  | { kind: 'COMMENT'; comment: TicketComment }
+)
 
 /** One column of the ticket board (`TicketBoardDto.Column`). */
 export type TicketColumn = {

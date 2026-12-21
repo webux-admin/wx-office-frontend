@@ -1,5 +1,5 @@
 import { formatCount } from './format'
-import { TICKET_PRIORITY_LABELS, TICKET_STATUS_LABELS } from './ticket'
+import { TICKET_PRIORITY_LABELS, TICKET_STATUS_LABELS, ticketChangerName } from './ticket'
 import type { Ticket, TicketBoard, TicketColumn, TicketRow, TicketStatus } from './types'
 
 /**
@@ -140,16 +140,17 @@ export function ticketMovedText(ticket: Pick<TicketRow, 'ticketNumber'>, to: Tic
 /**
  * Why a card went back, when somebody else moved the ticket first.
  *
- * <p>The backend knows who changed a ticket last and not what they changed, so that is all this
- * says about them.
+ * <p>Whoever changed a ticket last need not be the one who moved it, so this says no more about
+ * them; the timeline of the ticket has it all.
  *
  * @param now the ticket as it stands now
- * @returns «Jemand war schneller: T-00007 steht auf «Erledigt», zuletzt geändert von keller.»
+ * @returns «Jemand war schneller: T-00007 steht auf «Erledigt», zuletzt geändert von Beat Keller.»
  */
 export function ticketOvertakenText(
-  now: Pick<Ticket, 'ticketNumber' | 'status' | 'changedBy'>,
+  now: Pick<Ticket, 'ticketNumber' | 'status' | 'changedBy' | 'changedByName'>,
 ): string {
-  const by = now.changedBy ? `, zuletzt geändert von ${now.changedBy}` : ''
+  const name = ticketChangerName(now)
+  const by = name === null ? '' : `, zuletzt geändert von ${name}`
   return `Jemand war schneller: ${now.ticketNumber} steht auf «${TICKET_STATUS_LABELS[now.status]}»${by}.`
 }
 

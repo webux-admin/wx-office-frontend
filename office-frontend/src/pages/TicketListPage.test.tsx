@@ -60,6 +60,17 @@ describe('the list', () => {
     expect(stage.text()).toContain('Nichts gefunden')
   })
 
+  /** Behind the title, and only where there are any: no column of their own. */
+  it('ticketListPageWithAChecklistAndCommentsTest', async () => {
+    stage.holds([LOGO, { ...TEXTS, checklistDone: 3, checklistTotal: 5, commentCount: 2 }])
+    await render('/tickets', READ)
+
+    expect(stage.cells().map((row) => row[1])).toEqual([
+      'Logo ersetzen',
+      'Texte prüfen3/5Checkliste: 3 von 5 erledigt22 Kommentare',
+    ])
+  })
+
   it('ticketListPageWithAnErrorTest', async () => {
     const { fetch } = globalThis
     globalThis.fetch = (input, init) =>

@@ -381,6 +381,32 @@ describe('deleting', () => {
     expect(stage.buttons()).not.toContain('Löschen')
   })
 
+  /** Somebody wrote on it: it is discarded as well, which the status offers. */
+  it('deleteIsNotOfferedWithCommentsTest', async () => {
+    stage.holds([ticketOf(LOGO, { commentCount: 1, deletable: false })])
+    await render()
+
+    expect(stage.buttons()).not.toContain('Löschen')
+    expect(stage.field('Status').textContent).toContain('Verworfen')
+  })
+
+  /** A comment that came in between: the reason stands there, and the button is gone after it. */
+  it('deleteRefusedByACommentTest', async () => {
+    stage.holds([LOGO])
+    await render()
+    await stage.press('Löschen')
+
+    stage.changeElsewhere(7, { commentCount: 1, deletable: false })
+    stage.refuse(409, { detail: 'Das Ticket T-00007 hat Kommentare.' })
+    await stage.press('Löschen')
+    expect(stage.dialog()?.querySelector('[role="alert"]')?.textContent).toContain('hat Kommentare')
+
+    await stage.press('Abbrechen')
+    await stage.settle(300)
+    expect(stage.dialog()).toBeUndefined()
+    expect(stage.buttons()).not.toContain('Löschen')
+  })
+
   it('deleteRefusedTest', async () => {
     stage.holds([LOGO])
     await render()

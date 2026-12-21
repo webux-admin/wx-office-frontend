@@ -14,6 +14,7 @@ import {
   namedTicketView,
   newTicketForm,
   rebaseTicketForm,
+  savedTicketForm,
   rememberTicketView,
   takesNewTickets,
   ticketAssigneeChoices,
@@ -30,7 +31,9 @@ import {
   ticketFilterOf,
   ticketKey,
   ticketListPath,
+  ticketChangerName,
   ticketName,
+  ticketPersonName,
   ticketProjectKey,
   ticketProjectLabel,
   ticketProjectUrl,
@@ -72,6 +75,10 @@ const LOGO: Ticket = {
   overdue: false,
   editable: true,
   deletable: true,
+  checklist: [],
+  checklistDone: 0,
+  checklistTotal: 0,
+  commentCount: 0,
   lockVersion: 3,
 }
 
@@ -354,6 +361,18 @@ describe('wording', () => {
     expect(ticketsAssignedText(1, null)).toBe('1 Ticket ist niemandem zugewiesen.')
   })
 
+  it('ticketPersonNameTest', () => {
+    expect(ticketPersonName(ANNA)).toBe('Anna Meier')
+    expect(ticketPersonName(BEAT)).toBe('Beat Keller (deaktiviert)')
+    expect(ticketPersonName({ userId: 32, name: null, active: false })).toBe('Benutzer 32')
+  })
+
+  it('ticketChangerNameTest', () => {
+    expect(ticketChangerName({ changedBy: 'keller', changedByName: 'Beat Keller' })).toBe('Beat Keller')
+    expect(ticketChangerName({ changedBy: 'keller' })).toBe('keller')
+    expect(ticketChangerName({})).toBeNull()
+  })
+
   it('ticketNameTest', () => {
     expect(ticketName(LOGO)).toBe('T-00007 «Logo ersetzen»')
   })
@@ -475,6 +494,25 @@ describe('the form', () => {
 
     expect(areTicketDetailsChanged({ ...before, status: 'DONE' }, before)).toBe(false)
     expect(areTicketDetailsChanged({ ...before, dueDate: '' }, before)).toBe(true)
+  })
+})
+
+describe('savedTicketForm', () => {
+  const sent = { ...toTicketForm(LOGO), title: '  Logo tauschen ' }
+  const saved: Ticket = { ...LOGO, title: 'Logo tauschen', lockVersion: 4 }
+
+  /** What the backend made of it counts, not what was typed: the blanks are gone. */
+  it('savedTicketFormTest', () => {
+    expect(savedTicketForm(sent, sent, saved)).toEqual(toTicketForm(saved))
+  })
+
+  it('savedTicketFormWithSomethingTypedMeanwhileTest', () => {
+    const now = { ...sent, description: 'Noch ein Satz' }
+
+    expect(savedTicketForm(now, sent, saved)).toEqual({
+      ...toTicketForm(saved),
+      description: 'Noch ein Satz',
+    })
   })
 })
 

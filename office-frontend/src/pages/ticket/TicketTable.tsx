@@ -22,7 +22,13 @@ import {
 } from '../../lib/ticket'
 import type { Page, TicketRow } from '../../lib/types'
 import { AssignTicketsDialog } from './AssignTicketsDialog'
-import { TicketAssigneeName, TicketDueDate, TicketPriorityMark, TicketStatusBadge } from './TicketMarks'
+import {
+  TicketAssigneeName,
+  TicketCountMarks,
+  TicketDueDate,
+  TicketPriorityMark,
+  TicketStatusBadge,
+} from './TicketMarks'
 
 /**
  * The tickets of a filter: the list of «Alle Tickets» and of the register of a project.
@@ -113,7 +119,12 @@ export function TicketTable({
     {
       key: 'title',
       header: 'Titel',
-      render: (ticket) => <span className="font-medium break-words">{ticket.title}</span>,
+      render: (ticket) => (
+        <span className="inline-flex flex-wrap items-center gap-x-2.5 text-small">
+          <span className="text-body font-medium break-words">{ticket.title}</span>
+          <TicketCountMarks ticket={ticket} />
+        </span>
+      ),
     },
     ...(showsProject ? [projectColumn] : []),
     {

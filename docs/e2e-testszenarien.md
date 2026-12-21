@@ -328,6 +328,25 @@ legt das Szenario über die REST-API an.
    auf «Erledigt»: die Seite sagt «Nichts zu tun», der Schritt ist einmal angesagt, und der Fokus steht
    auf «Alle Tickets».
 
+### I3 Ein Kommentar, ein abgehakter Punkt und ein neuer Status stehen nach dem Neuladen im Ticket
+
+Als Administrator des Laufs. Module, Projekt und Ticket legt das Szenario über die REST-API an.
+
+1. **Checkliste** — zwei Punkte mit Enter anfügen, das Feld bleibt im Fokus und ist wieder leer. Den
+   ersten abhaken: `200`, und die Maske sagt «1 von 2».
+2. **Kommentar** — einen Text mit einem fetten Wort tippen, Strg+Enter: er steht unten in «Kommentare und
+   Verlauf», das Feld ist leer, und die Maske ist noch offen.
+3. **«Speichern» mit angefangenem Kommentar** — einen zweiten Kommentar beginnen, den Status auf «In
+   Arbeit» setzen, speichern: «Das Ticket ist gespeichert, dieser Text noch nicht.», der Text steht noch
+   da und hat den Fokus. Fertig schreiben und senden.
+4. **Neu laden** — der erste Punkt ist abgehakt, der zweite nicht. Der Verlauf nennt in dieser
+   Reihenfolge: erfasst, erster Kommentar, neuer Status, zweiter Kommentar. «Löschen» wird nicht mehr
+   angeboten.
+5. **Board** — die Karte in «In Arbeit» nennt «Checkliste: 1 von 2 erledigt» und «2 Kommentare».
+
+Dass niemand einen fremden Kommentar ändert und dass ein Haken das Speichern einer Kollegin nicht stört,
+steht in den Tests des Backends.
+
 ## Noch nicht abgedeckt
 
 Bewusst offen, als Kandidaten für die nächsten Szenarien:

@@ -4,7 +4,12 @@ import { Link } from 'react-router'
 import type { OriginState } from '../../lib/origin'
 import { TICKET_PATH, TICKET_TYPE_LABELS } from '../../lib/ticket'
 import type { TicketRow } from '../../lib/types'
-import { TicketAssigneeInitials, TicketDueDate, TicketPriorityMark } from './TicketMarks'
+import {
+  TicketAssigneeInitials,
+  TicketCountMarks,
+  TicketDueDate,
+  TicketPriorityMark,
+} from './TicketMarks'
 
 /** The frame of a card, the same in a column and in the hand. */
 const FRAME = 'rounded-[var(--radius-md)] border border-line bg-surface'
@@ -13,6 +18,7 @@ const READ_ONLY = 'Nur lesen, das Projekt ist archiviert'
 
 /**
  * One ticket on the board: number, project, title, priority, kind of work, date and who has it.
+ * How far its checklist is and how many comments it has stand there only when there are any.
  * Nothing more, so a column can be read at a glance.
  *
  * <p>The title is the link and reaches over the whole card, so Enter and a click anywhere open the
@@ -132,6 +138,7 @@ function CardContent({
           <TicketPriorityMark priority={ticket.priority} />
           <span className="text-text-secondary">{TICKET_TYPE_LABELS[ticket.type]}</span>
           {ticket.dueDate && <TicketDueDate ticket={ticket} />}
+          <TicketCountMarks ticket={ticket} />
         </span>
         <span className="relative z-10 shrink-0">
           <TicketAssigneeInitials ticket={ticket} />

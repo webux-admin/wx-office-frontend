@@ -175,8 +175,16 @@ Stand der Module (in dieser Reihenfolge gebaut):
   Neues** — von jemand anderem zugewiesen, noch nicht geöffnet — und verschwindet beim Öffnen
   (`useTicketSeen`, für jeden geschickt, nie eine Meldung); **ein zugeklappter Ordner zeigt die Zahlen
   seiner Einträge**, in jedem Modul. Auf der Übersicht steht dieselbe Liste als Widget `myTickets`, im
-  Standard, sobald es etwas zu zeigen gibt. Es fehlen Kommentare, Phasen, Zeit und Anhänge
-  (ADR-0125 bis ADR-0127, Backend ADR-0213 bis ADR-0215)
+  Standard, sobald es etwas zu zeigen gibt. Dazu auf der Maske **Checkliste, Kommentare und Verlauf**
+  (`TicketChecklist`, `TicketTimeline`). Haken, neue Punkte, Namen und Reihenfolge speichern sich selbst,
+  **nacheinander** und jeder auf dem neuesten Stand (`useChecklist`), damit die `lockVersion` der offenen
+  Maske stimmt; ein Kommentar geht mit «Senden» oder Strg+Enter, das im Kommentarfeld **nicht** das Ticket
+  speichert. Angefangenes gehört zur einen Frage beim Weggehen (`ticketDrafts`), und «Speichern» sendet
+  keinen Kommentar, sondern bleibt offen und weist darauf hin. Kommentare und Verlauf sind eine Liste, die
+  ältesten oben; **die Sätze des Verlaufs entstehen hier** (`ticketHistoryText`), Zeiten stehen in
+  Zürcher Zeit (`formatZurichDateTime`). Karte und Liste zeigen «3/5» und die Zahl der Kommentare nur,
+  wenn es etwas zu zählen gibt (`TicketCountMarks`). Es fehlen Phasen, Zeit und Anhänge
+  (ADR-0125 bis ADR-0128, Backend ADR-0213 bis ADR-0216)
 - **contract** — Vertragsliste und Vertragsmaske unter `/vertraege`, hinter dem Modulschalter
   `CONTRACT`. Der Kunde kommt aus dem Nachschlageweg des Vertragsmoduls, die Positionen werden
   in einem Dialog erfasst und mit dem Vertrag gespeichert. Ein Produkt aus dem Katalog ist nur

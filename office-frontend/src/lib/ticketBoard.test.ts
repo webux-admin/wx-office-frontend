@@ -26,6 +26,9 @@ function ticket(id: number, more: Partial<TicketRow> = {}): TicketRow {
     assigneeActive: false,
     overdue: false,
     editable: true,
+    checklistDone: 0,
+    checklistTotal: 0,
+    commentCount: 0,
     lockVersion: 0,
     ...more,
   }
@@ -144,7 +147,12 @@ describe('moveTicket', () => {
 })
 
 describe('withTicket', () => {
-  const answered = (row: TicketRow): Ticket => ({ ...row, reporterUserId: 1, deletable: false })
+  const answered = (row: TicketRow): Ticket => ({
+    ...row,
+    reporterUserId: 1,
+    deletable: false,
+    checklist: [],
+  })
 
   it('withTicketTest', () => {
     const before = board([ticket(1), ticket(2)])
@@ -211,6 +219,10 @@ describe('wording', () => {
   it('ticketOvertakenTextTest', () => {
     const now = { ticketNumber: 'T-00007', status: 'DONE', changedBy: 'keller' } as const
 
+    expect(ticketOvertakenText({ ...now, changedByName: 'Beat Keller' })).toBe(
+      'Jemand war schneller: T-00007 steht auf «Erledigt», zuletzt geändert von Beat Keller.',
+    )
+    // Changed last before the ticket kept who it was: the login name is all there is.
     expect(ticketOvertakenText(now)).toBe(
       'Jemand war schneller: T-00007 steht auf «Erledigt», zuletzt geändert von keller.',
     )
