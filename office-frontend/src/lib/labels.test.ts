@@ -6,6 +6,7 @@ describe('labelOf', () => {
     expect(labelOf(PERMISSION_MODULES, 'PARTNER')).toBe('Kunden und Lieferanten')
     expect(labelOf(PERMISSION_MODULES, 'MASTERDATA')).toBe('Stammdaten')
     expect(labelOf(PERMISSION_MODULES, 'PROJECT')).toBe('Projekte')
+    expect(labelOf(PERMISSION_MODULES, 'TICKET')).toBe('Tickets')
     expect(labelOf(PERMISSION_MODULES, 'CONTRACT')).toBe('Verträge')
     expect(labelOf(PERMISSION_MODULES, 'SUBSCRIPTION')).toBe('Abo-Lauf')
     expect(labelOf(PERMISSION_MODULES, 'TIMETRACKING')).toBe('Zeiterfassung')
@@ -51,6 +52,7 @@ describe('PERMISSION_MODULES', () => {
       'BANKING',
       'ACCOUNTING',
       'PROJECT',
+      'TICKET',
       'CONTRACT',
       'SUBSCRIPTION',
       'TIMETRACKING',
@@ -103,6 +105,12 @@ describe('permissionAction', () => {
     expect(permissionAction('CONTRACT_READ')).toBe('Lesen')
     expect(permissionAction('CONTRACT_WRITE')).toBe('Bearbeiten')
     expect(permissionAction('SUBSCRIPTION_RUN')).toBe('Ausführen')
+  })
+
+  /** Read and write, like the projects: handing a ticket over is «Bearbeiten» (backend ADR-0213). */
+  it('permissionActionForTicketsTest', () => {
+    expect(permissionAction('TICKET_READ')).toBe('Lesen')
+    expect(permissionAction('TICKET_WRITE')).toBe('Bearbeiten')
   })
 
   it('permissionActionForVatRateWriteTest', () => {

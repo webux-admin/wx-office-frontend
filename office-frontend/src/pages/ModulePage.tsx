@@ -50,6 +50,9 @@ const CONSEQUENCES: Record<string, string> = {
   PROJECT:
     'Projekte lassen sich danach nicht mehr anlegen, ändern oder im Status weiterschalten. ' +
     'Bestehende Projekte bleiben lesbar — gelöscht wird nichts.',
+  TICKET:
+    'Tickets lassen sich danach nicht mehr erfassen, zuweisen oder ändern. Bestehende Tickets ' +
+    'bleiben lesbar — gelöscht wird nichts.',
   CONTRACT:
     'Verträge lassen sich danach nicht mehr anlegen, ändern oder beenden. Bestehende ' +
     'Verträge bleiben mit allen Versionen lesbar — gelöscht wird nichts.',

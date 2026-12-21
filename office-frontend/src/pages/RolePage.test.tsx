@@ -36,11 +36,14 @@ const SESSION: AuthState = {
 }
 
 /**
- * The catalogue as `/roles/permissions` groups it, cut down to the new group and its
- * neighbours — the backend lists the time tracking between the run and the users.
+ * The catalogue as `/roles/permissions` groups it, cut down to the groups the tests are about
+ * and their neighbours — the backend lists the tickets after the projects and the time tracking
+ * between the run and the users.
  */
 const CATALOGUE: PermissionCatalogue = {
   INVOICE: ['INVOICE_READ', 'INVOICE_WRITE'],
+  PROJECT: ['PROJECT_READ', 'PROJECT_WRITE'],
+  TICKET: ['TICKET_READ', 'TICKET_WRITE'],
   SUBSCRIPTION: ['SUBSCRIPTION_READ', 'SUBSCRIPTION_RUN'],
   TIMETRACKING: ['TIME_TRACK', 'TIME_READ', 'TIME_WRITE', 'TIME_BILL'],
   USER: ['USER_READ', 'USER_WRITE'],
@@ -194,9 +197,9 @@ describe('RolePage', () => {
     expect(lineOf(boxes.get('Abrechnen'))).toContain('nur zusammen mit «Rechnungen: Bearbeiten»')
   })
 
-  it('rolePageShowsTheTimeTrackingBetweenTheRunAndTheUsersTest', async () => {
-    // The matrix keeps the order the backend sends: the new group neither jumps to the top
-    // nor sinks below the users.
+  it('rolePageKeepsTheOrderOfTheBackendTest', async () => {
+    // The tickets right after the projects they belong to, the time tracking between the run and
+    // the users: no group jumps to the top or sinks to the end.
     await render()
     await click(button('Rolle'))
 
@@ -204,7 +207,30 @@ describe('RolePage', () => {
       (entry) => entry.textContent,
     )
 
-    expect(headings).toEqual(['Rechnungen', 'Abo-Lauf', 'Zeiterfassung', 'Benutzer'])
+    expect(headings).toEqual([
+      'Rechnungen',
+      'Projekte',
+      'Tickets',
+      'Abo-Lauf',
+      'Zeiterfassung',
+      'Benutzer',
+    ])
+  })
+
+  it('rolePageGrantsTheTicketRightsToARoleTest', async () => {
+    await render()
+    await click(button('Rolle'))
+    await type('Name', 'Mitarbeit')
+
+    const boxes = boxesOf('Tickets')
+    expect([...boxes.keys()]).toEqual(['Lesen', 'Bearbeiten'])
+    await click(boxes.get('Lesen'))
+    await click(boxes.get('Bearbeiten'))
+    await click(button('Speichern'))
+
+    const post = written.find((entry) => entry.method === 'POST')
+    expect(post?.body.name).toBe('Mitarbeit')
+    expect(post?.body.permissions).toEqual(['TICKET_READ', 'TICKET_WRITE'])
   })
 
   it('rolePageShowsNoLineUnderTheOtherRightsTest', async () => {

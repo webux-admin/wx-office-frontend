@@ -26,6 +26,7 @@ export type LicensedModuleCode =
   | 'BANKING'
   | 'ACCOUNTING'
   | 'PROJECT'
+  | 'TICKET'
   | 'CONTRACT'
   | 'SUBSCRIPTION'
   | 'TIMETRACKING'
@@ -47,6 +48,7 @@ export const MODULE_NAMES: Record<LicensedModuleCode, string> = {
   BANKING: 'Bankauszug',
   ACCOUNTING: 'Buchhaltung',
   PROJECT: 'Projekte',
+  TICKET: 'Tickets',
   CONTRACT: 'Verträge',
   SUBSCRIPTION: 'Abo-Lauf',
   TIMETRACKING: 'Zeiterfassung',

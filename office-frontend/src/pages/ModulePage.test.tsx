@@ -291,6 +291,40 @@ describe('ModulePage', () => {
     expect(container.textContent).not.toContain('nicht mehr per E-Mail versenden')
   })
 
+  it('modulePageListsTheTicketsTest', async () => {
+    // The sentence of the backend says that tickets need the projects; the screen shows it whole.
+    const description =
+      'Arbeit an Projekten als Tickets erfassen, zuweisen und verfolgen. Jedes Ticket gehört zu ' +
+      'einem Projekt; ohne das Modul «Projekte» gibt es keine neuen.'
+    modules = [outbox({ code: 'TICKET', label: 'Tickets', description })]
+    await render()
+
+    expect(box('Tickets verwenden')?.checked).toBe(false)
+    expect(container.textContent).toContain(description)
+  })
+
+  it('modulePageSwitchesTheTicketsOnTest', async () => {
+    modules = [outbox({ code: 'TICKET', label: 'Tickets' })]
+    await render()
+
+    await toggle('Tickets verwenden', true)
+    await click(button('Speichern'))
+
+    const put = written.find((entry) => entry.url.includes('/modules'))
+    expect(put?.body.modules).toEqual([{ code: 'TICKET', active: true }])
+  })
+
+  it('modulePageWarnsThatTicketsStayReadableTest', async () => {
+    modules = [outbox({ code: 'TICKET', label: 'Tickets', active: true, usage: '12 Tickets' })]
+    await render()
+
+    await toggle('Tickets verwenden', false)
+
+    expect(container.textContent).toContain('12 Tickets')
+    expect(container.textContent).toContain('Bestehende Tickets bleiben lesbar')
+    expect(container.textContent).not.toContain('Was im Modul liegt, bleibt erhalten')
+  })
+
   it('modulePageListsTheTimeTrackingTest', async () => {
     // Name and sentence come from the backend catalogue; the screen shows them as they are.
     modules = [

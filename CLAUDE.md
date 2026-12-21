@@ -148,6 +148,10 @@ Stand der Module (in dieser Reihenfolge gebaut):
   schickt beide leer, denn **`partnerId` leer heisst intern** (`isInternalProject`), ein weiteres
   Feld gibt es nicht. An einem Kundenprojekt, das nicht mehr offen ist, ist «Internes Projekt»
   gesperrt. Die Liste zeigt «Intern» in der Spalte Kunde und filtert mit «Art» (Backend ADR-0211)
+- **ticket** — Tickets hinter dem Modulschalter `TICKET`, im Bau: es stehen der Schalter unter
+  *Systemeinstellungen → Module*, die Gruppe «Tickets» in der Rechtematrix und `lib/ticket.ts` mit
+  Modulcode und den zwei Rechten. Pfad, Menüeintrag und Masken kommen mit der nächsten Stufe
+  (Backend ADR-0213)
 - **contract** — Vertragsliste und Vertragsmaske unter `/vertraege`, hinter dem Modulschalter
   `CONTRACT`. Der Kunde kommt aus dem Nachschlageweg des Vertragsmoduls, die Positionen werden
   in einem Dialog erfasst und mit dem Vertrag gespeichert. Ein Produkt aus dem Katalog ist nur

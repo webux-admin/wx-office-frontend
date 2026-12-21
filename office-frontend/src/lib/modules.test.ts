@@ -53,6 +53,10 @@ describe('MODULE_NAMES', () => {
     expect(MODULE_NAMES.PROJECT).toBe('Projekte')
   })
 
+  it('moduleNamesCoverTicketsTest', () => {
+    expect(MODULE_NAMES.TICKET).toBe('Tickets')
+  })
+
   /** Two modules, two switches, two names: the contract is not the run (backend ADR-0136). */
   it('moduleNamesCoverContractsAndSubscriptionTest', () => {
     expect(MODULE_NAMES.CONTRACT).toBe('Verträge')
