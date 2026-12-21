@@ -109,7 +109,7 @@ export function ChangeMark({
   const Arrow = ARROWS[direction]
   return (
     <p
-      className={`inline-flex flex-wrap items-center gap-x-1 font-medium text-text-primary ${className}`.trim()}
+      className={`relative inline-flex flex-wrap items-center gap-x-1 font-medium text-text-primary ${className}`.trim()}
     >
       <Arrow size={14} aria-hidden />
       <span className="sr-only">{DIRECTION_WORDS[direction]}: </span>

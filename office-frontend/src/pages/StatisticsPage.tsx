@@ -53,7 +53,7 @@ function Statistics({ tenantId, register }: { tenantId: number; register: Statis
     <>
       <RegisterNav registers={statisticsRegisters(search)} label="Statistik" />
       <PageHeader title="Statistik" subtitle={SUBTITLES[register]} />
-      <div className="grid gap-4 px-8 pb-12">
+      <div className="grid grid-cols-1 gap-4 px-8 pb-12">
         {register === 'invoices' ? (
           <InvoicesRegister tenantId={tenantId} />
         ) : register === 'customers' ? (

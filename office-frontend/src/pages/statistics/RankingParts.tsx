@@ -95,7 +95,7 @@ export function RankingFrame<Answer extends RankingAnswer>({
       ) : (
         <div
           aria-busy={answer.isPlaceholderData || undefined}
-          className={`grid gap-4 transition-opacity ${answer.isPlaceholderData ? 'opacity-60' : ''}`}
+          className={`grid grid-cols-1 gap-4 transition-opacity ${answer.isPlaceholderData ? 'opacity-60' : ''}`}
         >
           {(data.currencies.length > 1 || rankingTotalOf(data) === undefined) && (
             <SegmentedControl

@@ -141,7 +141,7 @@ export function InvoicesRegister({ tenantId }: { tenantId: number }) {
       ) : (
         <div
           aria-busy={summary.isPlaceholderData || undefined}
-          className={`grid gap-4 transition-opacity ${summary.isPlaceholderData ? 'opacity-60' : ''}`}
+          className={`grid grid-cols-1 gap-4 transition-opacity ${summary.isPlaceholderData ? 'opacity-60' : ''}`}
         >
           {data.currencies.length > 1 && (
             <SegmentedControl
@@ -222,7 +222,7 @@ function Figures({ block, range }: { block: InvoiceSummaryInCurrency; range: Sta
           stehen daneben.
         </p>
       )}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
         <ComparedTile
           title="Fakturiert"
           figure={block.gross}
@@ -357,7 +357,7 @@ function InvoiceTable({
   const page = invoices.data?.invoices
 
   return (
-    <div className="grid gap-4">
+    <div className="grid grid-cols-1 gap-4">
       <StatisticsExport url={invoiceExportUrl(tenantId, choice, list, currencyCode)} />
       <div>
         <Tabs

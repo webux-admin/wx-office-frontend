@@ -109,7 +109,7 @@ export function SalesOverviewRegister({
       ) : (
         <div
           aria-busy={overview.isPlaceholderData || undefined}
-          className={`grid gap-4 transition-opacity ${overview.isPlaceholderData ? 'opacity-60' : ''}`}
+          className={`grid grid-cols-1 gap-4 transition-opacity ${overview.isPlaceholderData ? 'opacity-60' : ''}`}
         >
           <StatisticsExport url={salesExportUrl(tenantId, choice, groupBy)} />
           {data.currencies.length > 1 && (
@@ -167,7 +167,7 @@ function Block({ block, overview }: { block: SalesInCurrency; overview: SalesOve
           {NOTHING_IN_PERIOD} Die Zahlen des Vergleichs stehen daneben.
         </p>
       )}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <ComparedTile
           title="Umsatz"
           figure={block.revenue}
