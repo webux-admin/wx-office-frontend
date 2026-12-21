@@ -17,6 +17,7 @@ describe('widgetSections', () => {
     expect(sections.map(({ title }) => title)).toEqual([
       'Statistiken',
       'Listen',
+      'Übersicht',
       'Verkauf',
       'Buchhaltung',
       'Lager',
@@ -29,7 +30,7 @@ describe('widgetSections', () => {
 
   /** Whether a screen has a number on its tile makes no difference to where it is looked for. */
   it('widgetSectionsFollowTheMenuTest', () => {
-    const [, , sale] = widgetSections(ALL)
+    const [, , , sale] = widgetSections(ALL)
 
     expect(sale.widgets.slice(0, 6).map(({ name }) => name)).toEqual([
       'Offerten',

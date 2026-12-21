@@ -13,6 +13,8 @@ import { ShortcutTile } from './ShortcutTile'
  * <p>A new menu entry needs a line here; `shortcuts.test.ts` asks for it.
  */
 export const SHORTCUT_KEYS: Readonly<Record<string, string>> = {
+  '/statistik': 'statistics',
+
   '/zahlungen': 'paymentReceipts',
   '/guthaben': 'customerCredits',
   // «openItems» is the statistic.
@@ -92,6 +94,8 @@ export const SHORTCUT_KEYS: Readonly<Record<string, string>> = {
 
 /** The colour of the squares, one for each group of the menu. */
 const TONES: Readonly<Record<string, string>> = {
+  // The statistics stand there, and they are the figures of the sale.
+  Übersicht: 'bg-module-zahlungen',
   Verkauf: 'bg-module-zahlungen',
   Buchhaltung: 'bg-module-buchhaltung',
   Lager: 'bg-module-lager',
