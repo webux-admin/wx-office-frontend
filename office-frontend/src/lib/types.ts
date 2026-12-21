@@ -7753,3 +7753,93 @@ export type InvoiceMailResult = {
   skipped: InvoiceMailLeft[]
   failed: InvoiceMailLeft[]
 }
+
+/** Where a ticket stands, as the backend `TicketStatus` spells it; the last two are closed. */
+export type TicketStatus = 'OPEN' | 'IN_PROGRESS' | 'IN_REVIEW' | 'DONE' | 'DISCARDED'
+
+/** What kind of work a ticket is, as the backend `TicketType` spells it. */
+export type TicketType = 'TASK' | 'BUG' | 'WISH'
+
+/** How urgent a ticket is, as the backend `TicketPriority` spells it. */
+export type TicketPriority = 'URGENT' | 'HIGH' | 'NORMAL' | 'LOW'
+
+/** One ticket as a list shows it (`TicketRowDto`). */
+export type TicketRow = {
+  id: number
+  ticketNumber: string
+  title: string
+  type: TicketType
+  status: TicketStatus
+  priority: TicketPriority
+  projectId: number
+  /** Absent once the project is gone. */
+  projectNumber?: string | null
+  projectName?: string | null
+  /** Who takes care of it; absent for nobody. */
+  assigneeUserId?: number | null
+  assigneeName?: string | null
+  /** `false` for a person who was deactivated and still has the ticket. */
+  assigneeActive: boolean
+  /** ISO date, `yyyy-mm-dd`. */
+  dueDate?: string | null
+  /** The backend's answer, by the day in Zurich; the browser never counts days itself. */
+  overdue: boolean
+  /** When it was done or discarded; absent while it is open. */
+  closedAt?: string | null
+  /** `false` on an archived project, whose tickets can only be read. */
+  editable: boolean
+  lockVersion: number
+}
+
+/** One ticket as its own mask shows it (`TicketDto`). */
+export type Ticket = TicketRow & {
+  /** Small Markdown, see `lib/markdownLite`. */
+  description?: string | null
+  reporterUserId: number
+  reporterName?: string | null
+  /** Why it can only be read, in a sentence; absent while it can be changed. */
+  readOnlyReason?: string | null
+  /** Only a ticket nobody started can be deleted. */
+  deletable: boolean
+  createdAt?: string | null
+  createdBy?: string | null
+  changedAt?: string | null
+  changedBy?: string | null
+}
+
+/** What the ticket form sends, for a `POST` as well as for a `PUT` (`TicketRequest`). */
+export type TicketRequest = {
+  projectId: number
+  title: string
+  description: string | null
+  type: TicketType
+  priority: TicketPriority
+  assigneeUserId: number | null
+  dueDate: string | null
+  /** The state the change was made to; `null` for a new ticket. */
+  lockVersion: number | null
+}
+
+/** Tickets given to one person, or to nobody (`TicketAssignmentRequest`). */
+export type TicketAssignmentRequest = {
+  ticketIds: number[]
+  assigneeUserId: number | null
+}
+
+/** A project a ticket can stand on (`ProjectChoice` of the ticket module). */
+export type TicketProjectChoice = {
+  projectId: number
+  projectNumber: string
+  name: string
+  /** `false` for a completed or archived project, which takes no new ticket. */
+  takesTickets: boolean
+}
+
+/** A person a ticket can be given to (`AssigneeChoice`). */
+export type TicketAssignee = {
+  userId: number
+  name: string
+  active: boolean
+  /** `false` for somebody who still has tickets and can be given no more. */
+  assignable: boolean
+}

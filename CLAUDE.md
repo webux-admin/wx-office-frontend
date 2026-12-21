@@ -148,10 +148,19 @@ Stand der Module (in dieser Reihenfolge gebaut):
   schickt beide leer, denn **`partnerId` leer heisst intern** (`isInternalProject`), ein weiteres
   Feld gibt es nicht. An einem Kundenprojekt, das nicht mehr offen ist, ist «Internes Projekt»
   gesperrt. Die Liste zeigt «Intern» in der Spalte Kunde und filtert mit «Art» (Backend ADR-0211)
-- **ticket** — Tickets hinter dem Modulschalter `TICKET`, im Bau: es stehen der Schalter unter
-  *Systemeinstellungen → Module*, die Gruppe «Tickets» in der Rechtematrix und `lib/ticket.ts` mit
-  Modulcode und den zwei Rechten. Pfad, Menüeintrag und Masken kommen mit der nächsten Stufe
-  (Backend ADR-0213)
+- **ticket** — Tickets hinter dem Modulschalter `TICKET`, im Bau: «Alle Tickets» (`/tickets`) im
+  Ordner «Tickets» nach «Projekte», die Maske `/tickets/:id` und das Register «Tickets» am Projekt,
+  das nur `TICKET_READ` braucht und nicht die Zeiterfassung (`?register=tickets` öffnet es). Liste und
+  Register sind **dieselbe** `TicketTable` mit `TicketFilters`; der Filter von «Alle Tickets» steht in
+  der Adresse, die Namen (`suche`, `status`, `person`, `prioritaet`, `art`, `projekt`,
+  `ueberfaellig`) sind ein Vertrag. Reihenfolge und **«überfällig» kommen vom Server** und werden hier
+  nie gerechnet; Priorität und Status stehen als Wort. «Neues Ticket» ist ein Dialog aus
+  `useNewTicket`, «Speichern und nächstes» behält Projekt und Person. Angekreuzte Zeilen gehen mit
+  «Zuweisen an …» an eine Person, alle oder keine. Auf der Maske speichert «Speichern» auch den
+  **Status**, als eigenen Schritt mit `from` und `to`; nur «Mir zuweisen» speichert sofort. Ein neuerer
+  Stand wird um das Getippte gelegt (`rebaseTicketForm`). Jede Abfrage beginnt mit
+  `ticketsKey(tenantId)`. Es fehlen Board, «Meine Tickets», Kommentare, Phasen, Zeit und Anhänge
+  (ADR-0125, Backend ADR-0213, ADR-0214)
 - **contract** — Vertragsliste und Vertragsmaske unter `/vertraege`, hinter dem Modulschalter
   `CONTRACT`. Der Kunde kommt aus dem Nachschlageweg des Vertragsmoduls, die Positionen werden
   in einem Dialog erfasst und mit dem Vertrag gespeichert. Ein Produkt aus dem Katalog ist nur
@@ -196,7 +205,7 @@ Stand der Module (in dieser Reihenfolge gebaut):
   React liegt in `src/printlayout/`, keine Zeichen- oder Drag-Bibliothek (ADR-0078, Backend
   ADR-0152)
 - **timetracking** — «Meine Zeiten» unter `/zeiten`, hinter dem Modulschalter `TIMETRACKING` und
-  `TIME_TRACK`, im Menü im Ordner «Zeiten» nach «Projekte». Eine Wochenleiste nach ISO-Woche mit Tages- und
+  `TIME_TRACK`, im Menü im Ordner «Zeiten» nach «Projekte» und «Tickets». Eine Wochenleiste nach ISO-Woche mit Tages- und
   Wochensumme, wie das Backend sie liefert; Tage nach heute sind nicht wählbar und sagen im Tooltip,
   warum — Samstag und Sonntag bis heute sind Tage wie alle anderen (#132). Ein Tag oder eine Woche
   ohne Zeit zeigt «–», nie «0:00», in Kachel, Wochensumme und Kopf der Tagesliste (`totalText`,

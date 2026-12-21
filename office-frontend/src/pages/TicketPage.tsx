@@ -1,0 +1,344 @@
+import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useLocation, useNavigate, useParams } from 'react-router'
+import { Button } from '../components/Button'
+import { ConfirmDialog } from '../components/ConfirmDialog'
+import { FormMask } from '../components/FormMask'
+import { FormattedText } from '../components/FormattedText'
+import { ErrorNotice, LoadingBlock } from '../components/Notice'
+import { Panel } from '../components/Panel'
+import { RichTextField } from '../components/RichTextField'
+import { SelectField } from '../components/SelectField'
+import { useFieldErrors } from '../components/useFieldErrors'
+import { useAuth } from '../auth/useAuth'
+import { RequireTenant } from '../layout/RequireTenant'
+import { ApiError, api } from '../lib/api'
+import { isToldByFields } from '../lib/fieldErrors'
+import { formatDateTime } from '../lib/format'
+import { originOf } from '../lib/origin'
+import {
+  TICKET_DESCRIPTION_MAX_LENGTH,
+  TICKET_FORM_FIELDS,
+  TICKET_MODULE,
+  TICKET_PATH,
+  TICKET_RIGHTS,
+  TICKET_STATUS_LABELS,
+  areTicketDetailsChanged,
+  isTicketFormChanged,
+  isTicketStatus,
+  rebaseTicketForm,
+  ticketAssignmentsUrl,
+  ticketComplaints,
+  ticketKey,
+  ticketProjectLabel,
+  ticketStatusUrl,
+  ticketUrl,
+  ticketsKey,
+  toTicketForm,
+  toTicketRequest,
+  type TicketForm,
+} from '../lib/ticket'
+import type { Ticket, TicketAssignmentRequest, TicketRow } from '../lib/types'
+import {
+  TicketAssigneeField,
+  TicketDueDateField,
+  TicketPriorityField,
+  TicketTitleField,
+  TicketTypeField,
+} from './ticket/TicketFields'
+import { TicketDueDate, TicketStatusBadge } from './ticket/TicketMarks'
+import { TicketProjectField } from './ticket/TicketProjectField'
+
+/**
+ * One ticket: what is to be done on the left, where it stands and who does it on the right.
+ *
+ * <p>«Speichern» sends what was changed and leads back to where the ticket was opened from. The
+ * status goes as a step of its own, naming where the ticket stood, so two people moving it at
+ * once are told instead of overwriting each other. «Mir zuweisen» is the one thing that saves at
+ * once, with a single press, and keeps the mask open with everything typed in it.
+ *
+ * <p>With `TICKET_READ` alone, and on an archived project, everything stands there to be read.
+ */
+export function TicketPage() {
+  return (
+    <RequireTenant permission={TICKET_RIGHTS.read} module={TICKET_MODULE}>
+      {(tenantId) => <TicketLoader tenantId={tenantId} />}
+    </RequireTenant>
+  )
+}
+
+function TicketLoader({ tenantId }: { tenantId: number }) {
+  const { id = '' } = useParams()
+  const ticket = useQuery({
+    queryKey: ticketKey(tenantId, id),
+    queryFn: () => api.get<Ticket>(ticketUrl(tenantId, id)),
+  })
+
+  if (ticket.isPending) return <LoadingBlock label="Ticket wird geladen" />
+  // A failed refetch keeps the mask with what was typed; only a ticket never read has none.
+  if (ticket.data === undefined) {
+    return (
+      <div className="p-8">
+        <ErrorNotice error={ticket.error} />
+      </div>
+    )
+  }
+  return <TicketMask key={ticket.data.id} tenantId={tenantId} ticket={ticket.data} />
+}
+
+function TicketMask({ tenantId, ticket }: { tenantId: number; ticket: Ticket }) {
+  const { can, user } = useAuth()
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const origin = originOf(useLocation().state, { from: TICKET_PATH, label: 'Alle Tickets' })
+  const [deleting, setDeleting] = useState(false)
+
+  // The form, and the ticket it was filled from. A newer state of the ticket — after «Mir
+  // zuweisen», or because somebody else changed it — is taken over around what was typed.
+  const [work, setWork] = useState({ form: toTicketForm(ticket), basis: ticket })
+  const [seen, setSeen] = useState(ticket)
+  if (seen !== ticket) {
+    setSeen(ticket)
+    setWork(rebaseTicketForm(work.form, work.basis, ticket))
+  }
+  const { form, basis } = work
+  const before = toTicketForm(basis)
+  const change = (part: Partial<TicketForm>) =>
+    setWork((current) => ({ ...current, form: { ...current.form, ...part } }))
+
+  const mayWrite = can(TICKET_RIGHTS.write)
+  const editable = mayWrite && ticket.editable
+  const refresh = () => void queryClient.invalidateQueries({ queryKey: ticketsKey(tenantId) })
+
+  const save = useMutation({
+    mutationFn: async () => {
+      if (areTicketDetailsChanged(form, before)) {
+        const changed = await api.put<Ticket>(
+          ticketUrl(tenantId, ticket.id),
+          toTicketRequest(form, basis.lockVersion),
+        )
+        // Stored from here on, also when the step below is refused.
+        queryClient.setQueryData(ticketKey(tenantId, ticket.id), changed)
+      }
+      if (form.status !== before.status) {
+        await api.post<Ticket>(ticketStatusUrl(tenantId, ticket.id), {
+          from: before.status,
+          to: form.status,
+        })
+      }
+    },
+    // Saving finishes the mask and gives way to the screen it came from. Replaced instead of
+    // pushed: a saved mask is not a place to return to with the back button.
+    onSuccess: () => {
+      refresh()
+      void navigate(origin.from, { replace: true })
+    },
+    // After a refusal because somebody was faster, the mask reads the ticket as it stands now.
+    onError: refresh,
+  })
+
+  const take = useMutation({
+    mutationFn: (userId: number) => {
+      const body: TicketAssignmentRequest = { ticketIds: [ticket.id], assigneeUserId: userId }
+      return api.post<TicketRow[]>(ticketAssignmentsUrl(tenantId), body)
+    },
+    onSuccess: (_, userId) => {
+      // Whoever was chosen and not saved gives way to the press that was.
+      change({ assigneeUserId: String(userId) })
+      refresh()
+    },
+  })
+
+  const remove = useMutation({
+    mutationFn: () => api.delete<void>(ticketUrl(tenantId, ticket.id)),
+    onSuccess: () => {
+      void navigate(origin.from, { replace: true })
+      refresh()
+    },
+  })
+
+  const { errors, check } = useFieldErrors(() => ticketComplaints(form), save.error)
+  const submit = () => {
+    if (save.isPending) return
+    save.reset()
+    take.reset()
+    if (!isTicketFormChanged(form, before)) {
+      void navigate(origin.from, { replace: true })
+      return
+    }
+    if (check()) save.mutate()
+  }
+
+  const failure =
+    save.error !== null && !isToldByFields(save.error, TICKET_FORM_FIELDS)
+      ? save.error
+      : take.error
+  const outdated = save.error instanceof ApiError && save.error.status === 409
+  const signedIn = user?.userId
+  const mayTake = editable && signedIn !== undefined && basis.assigneeUserId !== signedIn
+  const fields = { form, onChange: change, errors, disabled: !editable }
+
+  return (
+    <FormMask
+      title={ticket.title}
+      back={{ to: origin.from, label: origin.label }}
+      subtitle={
+        <span className="flex flex-wrap items-center gap-2">
+          <span className="font-mono text-small">{ticket.ticketNumber}</span>
+          <TicketStatusBadge status={ticket.status} />
+          {ticket.overdue && <TicketDueDate ticket={ticket} />}
+        </span>
+      }
+      actions={
+        editable && (
+          <>
+            {ticket.deletable && (
+              <Button variant="secondary" onClick={() => setDeleting(true)}>
+                Löschen
+              </Button>
+            )}
+            <Button onClick={submit} busy={save.isPending} shortcut>
+              Speichern
+            </Button>
+          </>
+        )
+      }
+      dirty={editable && isTicketFormChanged(form, before)}
+      onSubmit={editable && !save.isPending ? submit : undefined}
+    >
+      {failure !== null && (
+        <div className="mb-6">
+          <ErrorNotice error={failure}>
+            {outdated && (
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  save.reset()
+                  setWork({ form: toTicketForm(ticket), basis: ticket })
+                }}
+              >
+                Verwerfen und neu laden
+              </Button>
+            )}
+          </ErrorNotice>
+        </div>
+      )}
+      {ticket.readOnlyReason && (
+        <p className="mb-6 rounded-[var(--radius-md)] border border-line-subtle bg-surface px-4 py-3 text-body text-text-secondary">
+          {ticket.readOnlyReason}
+        </p>
+      )}
+
+      <div className="grid items-start gap-6 lg:grid-cols-3">
+        <Panel title="Was zu tun ist" className="lg:col-span-2">
+          <div className="grid gap-4">
+            <TicketTitleField {...fields} />
+            {editable ? (
+              <RichTextField
+                label="Beschreibung"
+                value={form.description}
+                onChange={(description) => change({ description })}
+                maxLength={TICKET_DESCRIPTION_MAX_LENGTH}
+                error={errors.description}
+                rows={8}
+              />
+            ) : (
+              <ReadDescription text={form.description} />
+            )}
+          </div>
+        </Panel>
+
+        <Panel title="Stand und Zuständigkeit">
+          <div className="grid gap-4">
+            <SelectField
+              label="Status"
+              value={form.status}
+              onChange={(event) => {
+                const status = event.target.value
+                if (isTicketStatus(status)) change({ status })
+              }}
+              disabled={!editable}
+            >
+              {Object.entries(TICKET_STATUS_LABELS).map(([code, label]) => (
+                <option key={code} value={code}>
+                  {label}
+                </option>
+              ))}
+            </SelectField>
+            <div className="grid justify-items-start gap-2">
+              <TicketAssigneeField
+                {...fields}
+                tenantId={tenantId}
+                keptUserId={basis.assigneeUserId ?? null}
+                className="w-full"
+              />
+              {mayTake && (
+                <Button
+                  variant="secondary"
+                  onClick={() => take.mutate(signedIn)}
+                  busy={take.isPending}
+                >
+                  Mir zuweisen
+                </Button>
+              )}
+            </div>
+            <TicketPriorityField {...fields} />
+            <TicketDueDateField {...fields} />
+            <TicketTypeField {...fields} />
+            <TicketProjectField
+              tenantId={tenantId}
+              projectId={form.projectId}
+              known={{
+                projectId: basis.projectId,
+                label: ticketProjectLabel({
+                  projectNumber: basis.projectNumber,
+                  name: basis.projectName,
+                }),
+              }}
+              takingNew
+              onChange={(projectId) => change({ projectId })}
+              error={errors.projectId}
+              disabled={!editable}
+              required
+            />
+          </div>
+        </Panel>
+      </div>
+
+      <p className="mt-6 text-small text-text-tertiary">
+        Erfasst {formatDateTime(ticket.createdAt)}
+        {ticket.reporterName ? ` von ${ticket.reporterName}` : ''}
+        {ticket.changedAt ? ` · geändert ${formatDateTime(ticket.changedAt)}` : ''}
+        {ticket.changedBy ? ` von ${ticket.changedBy}` : ''}
+        {ticket.closedAt ? ` · abgeschlossen ${formatDateTime(ticket.closedAt)}` : ''}
+      </p>
+
+      <ConfirmDialog
+        open={deleting}
+        title={`${ticket.ticketNumber} löschen?`}
+        confirmLabel="Löschen"
+        tone="danger"
+        onConfirm={() => remove.mutate()}
+        onCancel={() => setDeleting(false)}
+        busy={remove.isPending}
+        error={remove.error}
+      >
+        Das Ticket verschwindet ganz. Seine Nummer wird nicht wieder vergeben.
+      </ConfirmDialog>
+    </FormMask>
+  )
+}
+
+/** The description as it was set, for whoever may only read it. */
+function ReadDescription({ text }: { text: string }) {
+  return (
+    <div>
+      <h3 className="text-small font-medium text-text-secondary">Beschreibung</h3>
+      {text === '' ? (
+        <p className="mt-1.5 text-body text-text-tertiary">Keine Beschreibung erfasst.</p>
+      ) : (
+        <FormattedText text={text} className="mt-1.5 text-body break-words text-text-primary" />
+      )}
+    </div>
+  )
+}

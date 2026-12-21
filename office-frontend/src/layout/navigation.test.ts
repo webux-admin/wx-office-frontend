@@ -48,6 +48,7 @@ import { PAYMENT_RECEIPT_PATH } from '../lib/paymentReceipt'
 import { CONTRACT_PATH, CONTRACT_RIGHTS } from '../lib/contract'
 import { SUBSCRIPTION_PATH, SUBSCRIPTION_RIGHTS } from '../lib/subscription'
 import { PROJECT_PATH, PROJECT_RIGHTS } from '../lib/project'
+import { TICKET_PATH, TICKET_RIGHTS } from '../lib/ticket'
 import {
   TIMETRACKING_PATH,
   TIMETRACKING_RIGHTS,
@@ -240,15 +241,50 @@ describe('NAV_GROUPS', () => {
     expect(times[0].module).toBe('TIMETRACKING')
   })
 
+  /** A ticket always stands on a project, so the folder follows the projects at once (#189). */
+  it('navGroupsPutTheTicketsAfterTheProjectsTest', () => {
+    const sales = NAV_GROUPS.find((group) => group.title === 'Verkauf')
+    const entries = sales?.entries ?? []
+    const projects = entries.findIndex((entry) => !isFolder(entry) && entry.href === PROJECT_PATH)
+    const tickets = entries[projects + 1]
+    if (tickets === undefined || !isFolder(tickets)) throw new Error('folder «Tickets» missing')
+
+    expect(tickets.label).toBe('Tickets')
+    expect(tickets.module).toBe('TICKET')
+    expect(tickets.children).toMatchObject([
+      { label: 'Alle Tickets', href: TICKET_PATH, permission: TICKET_RIGHTS.read, module: 'TICKET' },
+    ])
+  })
+
+  it('visibleNavGroupsHidesTheTicketsWithoutTheModuleTest', () => {
+    const visible = visibleNavGroups(() => true, (module) => module !== 'TICKET')
+    const entries = visible.flatMap((group) => flattenNav(group.entries))
+
+    expect(entries.map((entry) => entry.href)).not.toContain(TICKET_PATH)
+    expect(entries.map((entry) => entry.href)).toContain(PROJECT_PATH)
+  })
+
+  /** Whoever works on tickets needs no right on the projects, and the other way round. */
+  it('visibleNavGroupsShowsTheTicketsWithTheirOwnRightTest', () => {
+    const shown = (right: string) =>
+      visibleNavGroups((permission) => permission === right, () => true)
+        .flatMap((group) => flattenNav(group.entries))
+        .map((entry) => entry.href)
+
+    expect(shown(TICKET_RIGHTS.read)).toContain(TICKET_PATH)
+    expect(shown(PROJECT_RIGHTS.read)).not.toContain(TICKET_PATH)
+  })
+
   /**
-   * Since #127 «Zeiten» is a folder right after the projects: «Meine Zeiten» first, which the
-   * folder head opens, then since #128 «Auswertung», then «Abrechnen».
+   * Since #127 «Zeiten» is a folder beside the projects, and since #189 behind their tickets:
+   * «Meine Zeiten» first, which the folder head opens, then since #128 «Auswertung», then
+   * «Abrechnen».
    */
   it('navGroupsPutTheTimesBesideTheProjectsTest', () => {
     const sales = NAV_GROUPS.find((group) => group.title === 'Verkauf')
     const entries = sales?.entries ?? []
     const projects = entries.findIndex((entry) => !isFolder(entry) && entry.href === PROJECT_PATH)
-    const times = entries[projects + 1]
+    const times = entries[projects + 2]
     if (times === undefined || !isFolder(times)) throw new Error('folder «Zeiten» missing')
 
     expect(times.label).toBe('Zeiten')

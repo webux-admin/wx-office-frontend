@@ -1,14 +1,34 @@
+import type { BadgeTone } from '../components/Badge'
+import type { Choice } from './choices'
+import type { FieldErrors } from './fieldErrors'
+import { formatCount } from './format'
+import { PAGE_SIZE, listQuery } from './paging'
+import type {
+  ProjectStatus,
+  Ticket,
+  TicketAssignee,
+  TicketPriority,
+  TicketRequest,
+  TicketRow,
+  TicketStatus,
+  TicketType,
+} from './types'
+
 /**
- * The ticket module: its name and its rights.
+ * The ticket module: its addresses, its rights, the filter in the address and the rules of its
+ * form (#189, backend ADR-0214, frontend ADR-0125).
  *
  * <p>Its own building block, like `project.ts`: the menu entry, the screens and the widget read
- * the same codes, and a right spelled out twice is a right that drifts in one of them. The path
- * and the rules of a ticket come with the first screen; what stands is the switch and the two
- * rights (backend ADR-0213).
+ * the same codes, and a right spelled out twice is a right that drifts in one of them. Whether a
+ * ticket is overdue and in which order a list stands is the backend's answer; nothing here counts
+ * days or sorts tickets.
  */
 
 /** Name of the backend `LicensedModule` value. */
 export const TICKET_MODULE = 'TICKET'
+
+/** Path of «Alle Tickets» within the application; a ticket stands under it by its id. */
+export const TICKET_PATH = '/tickets'
 
 /**
  * The two rights of the module.
@@ -21,3 +41,621 @@ export const TICKET_RIGHTS = {
   read: 'TICKET_READ',
   write: 'TICKET_WRITE',
 } as const
+
+/** What each status is called on screen, in the order the work runs through them. */
+export const TICKET_STATUS_LABELS: Record<TicketStatus, string> = {
+  OPEN: 'Offen',
+  IN_PROGRESS: 'In Arbeit',
+  IN_REVIEW: 'Zu prüfen',
+  DONE: 'Erledigt',
+  DISCARDED: 'Verworfen',
+}
+
+/** Work under way stands out, work put away steps back. The label always says it as well. */
+export const TICKET_STATUS_TONES: Record<TicketStatus, BadgeTone> = {
+  OPEN: 'neutral',
+  IN_PROGRESS: 'accent',
+  IN_REVIEW: 'accent',
+  DONE: 'success',
+  DISCARDED: 'muted',
+}
+
+/** What each kind of work is called, the usual one first. */
+export const TICKET_TYPE_LABELS: Record<TicketType, string> = {
+  TASK: 'Aufgabe',
+  BUG: 'Fehler',
+  WISH: 'Wunsch',
+}
+
+/** What each priority is called, the most urgent first, as the lists are sorted. */
+export const TICKET_PRIORITY_LABELS: Record<TicketPriority, string> = {
+  URGENT: 'Dringend',
+  HIGH: 'Hoch',
+  NORMAL: 'Normal',
+  LOW: 'Niedrig',
+}
+
+/**
+ * Whether a value from a select or the address is one of the five status codes.
+ *
+ * @param value what the select or the address holds
+ * @returns true for a status, false for anything else, the empty string included
+ */
+export function isTicketStatus(value: string): value is TicketStatus {
+  return Object.hasOwn(TICKET_STATUS_LABELS, value)
+}
+
+/**
+ * @param value what a select or the address holds
+ * @returns whether it is one of the three kinds of work
+ */
+export function isTicketType(value: string): value is TicketType {
+  return Object.hasOwn(TICKET_TYPE_LABELS, value)
+}
+
+/**
+ * @param value what a select or the address holds
+ * @returns whether it is one of the four priorities
+ */
+export function isTicketPriority(value: string): value is TicketPriority {
+  return Object.hasOwn(TICKET_PRIORITY_LABELS, value)
+}
+
+/** Longest title the backend takes. */
+export const TICKET_TITLE_MAX_LENGTH = 200
+
+/** Longest description the backend takes, its formatting included. */
+export const TICKET_DESCRIPTION_MAX_LENGTH = 10_000
+
+/** Longest search term that can match anything: as wide as the title. */
+export const TICKET_SEARCH_MAX_LENGTH = TICKET_TITLE_MAX_LENGTH
+
+/**
+ * @param status where a project stands
+ * @returns whether it takes a new ticket: a completed or archived one does not (backend ADR-0214)
+ */
+export function takesNewTickets(status: ProjectStatus): boolean {
+  return status === 'OPEN' || status === 'ACTIVE'
+}
+
+// --- addresses of the backend --------------------------------------------------------
+
+/**
+ * @param tenantId the tenant
+ * @returns address of the ticket list and of writing a ticket down
+ */
+export function ticketsUrl(tenantId: number): string {
+  return `/api/tenants/${tenantId}/tickets`
+}
+
+/**
+ * @param tenantId the tenant
+ * @param ticketId the ticket
+ * @returns address of one ticket
+ */
+export function ticketUrl(tenantId: number, ticketId: number | string): string {
+  return `${ticketsUrl(tenantId)}/${ticketId}`
+}
+
+/**
+ * @param tenantId the tenant
+ * @param ticketId the ticket
+ * @returns address that moves the ticket to another status
+ */
+export function ticketStatusUrl(tenantId: number, ticketId: number): string {
+  return `${ticketUrl(tenantId, ticketId)}/status`
+}
+
+/**
+ * @param tenantId the tenant
+ * @returns address that gives one or several tickets to a person, all of them or none
+ */
+export function ticketAssignmentsUrl(tenantId: number): string {
+  return `${ticketsUrl(tenantId)}/assignments`
+}
+
+/**
+ * The projects a ticket can stand on, narrowed by what was typed.
+ *
+ * <p>Asks the ticket module and not the project module: whoever works on tickets needs no
+ * `PROJECT_READ` to choose one (backend ADR-0213).
+ *
+ * @param tenantId the tenant
+ * @param search part of a number or a name, empty for the newest ones
+ * @param takingNew only projects that take a new ticket; all of them for a filter
+ * @returns address of the project lookup
+ */
+export function ticketProjectsUrl(tenantId: number, search: string, takingNew: boolean): string {
+  const query = listQuery({ search, takesTickets: takingNew ? true : undefined })
+  return `${ticketsUrl(tenantId)}/lookups/projects${query === '' ? '' : `?${query}`}`
+}
+
+/**
+ * @param tenantId the tenant
+ * @param projectId the project
+ * @returns address of one project, for showing the one already chosen
+ */
+export function ticketProjectUrl(tenantId: number, projectId: number): string {
+  return `${ticketsUrl(tenantId)}/lookups/projects/${projectId}`
+}
+
+/**
+ * @param tenantId the tenant
+ * @returns address of the people a ticket can be given to
+ */
+export function ticketAssigneesUrl(tenantId: number): string {
+  return `${ticketsUrl(tenantId)}/lookups/assignees`
+}
+
+/**
+ * @param tenantId the tenant
+ * @returns cache key every ticket query starts with, so one invalidation refreshes them all
+ */
+export function ticketsKey(tenantId: number): readonly unknown[] {
+  return ['tickets', tenantId]
+}
+
+/**
+ * @param tenantId the tenant
+ * @param ticketId the ticket, as the address or the record names it
+ * @returns cache key of one ticket
+ */
+export function ticketKey(tenantId: number, ticketId: number | string): readonly unknown[] {
+  return [...ticketsKey(tenantId), 'one', String(ticketId)]
+}
+
+/**
+ * @param tenantId the tenant
+ * @param projectId the project
+ * @returns cache key of one project of the lookup, by which a field shows the one it holds
+ */
+export function ticketProjectKey(tenantId: number, projectId: number | null): readonly unknown[] {
+  return [...ticketsKey(tenantId), 'project', projectId]
+}
+
+// --- the filter and the address --------------------------------------------------------
+
+/** What the filter «Status» holds: one status, all of them, or the default «nicht abgeschlossen». */
+export type TicketStatusFilter = TicketStatus | 'ALL' | ''
+
+/** Whose tickets: a person by id, nobody's (`'NONE'`), or everybody's (`null`). */
+export type TicketAssigneeFilter = number | 'NONE' | null
+
+/** What a ticket list is narrowed by. Its order is the backend's and no part of it. */
+export type TicketFilter = {
+  /** As typed; the request trims it. */
+  search: string
+  status: TicketStatusFilter
+  assignee: TicketAssigneeFilter
+  priority: TicketPriority | ''
+  type: TicketType | ''
+  projectId: number | null
+  /** Only tickets past their date, as the backend counts it. */
+  overdue: boolean
+}
+
+/** Everything that is not closed: what a list opens with. */
+export const NO_TICKET_FILTER: TicketFilter = {
+  search: '',
+  status: '',
+  assignee: null,
+  priority: '',
+  type: '',
+  projectId: null,
+  overdue: false,
+}
+
+/**
+ * The names of the parameters in the address.
+ *
+ * <p>German, like every other address of the application, and a promise once a link has been
+ * passed on: a renamed parameter turns every link that went out into the unfiltered list.
+ */
+const PARAM = {
+  search: 'suche',
+  status: 'status',
+  assignee: 'person',
+  priority: 'prioritaet',
+  type: 'art',
+  project: 'projekt',
+  overdue: 'ueberfaellig',
+} as const
+
+/** What stands in `status` for every status; none at all means «nicht abgeschlossen». */
+const ALL_STATUS_PARAM = 'alle'
+
+/** What stands in `person` for the tickets nobody takes care of. */
+const NOBODY_PARAM = 'niemand'
+
+/** What stands in `ueberfaellig` while the box is ticked. */
+const YES_PARAM = 'ja'
+
+/**
+ * Reads the filter out of the address.
+ *
+ * <p>Forgiving, because an address can be typed by hand or come from an older link: a value the
+ * filter does not know is left out rather than sent, so a mistyped status never ends in a 400.
+ *
+ * @param params the search part of the address
+ * @returns the filter
+ */
+export function ticketFilterOf(params: URLSearchParams): TicketFilter {
+  const priority = params.get(PARAM.priority) ?? ''
+  const type = params.get(PARAM.type) ?? ''
+  return {
+    search: (params.get(PARAM.search) ?? '').slice(0, TICKET_SEARCH_MAX_LENGTH),
+    status: ticketStatusFilterOf(params.get(PARAM.status) ?? ''),
+    assignee: ticketAssigneeFilterOf(params.get(PARAM.assignee) ?? ''),
+    priority: isTicketPriority(priority) ? priority : '',
+    type: isTicketType(type) ? type : '',
+    projectId: idOf(params.get(PARAM.project)),
+    overdue: params.get(PARAM.overdue) === YES_PARAM,
+  }
+}
+
+/**
+ * Writes the filter into the address; what does not narrow stays out.
+ *
+ * @param filter the filter
+ * @returns the search part, without `?`; empty for the list as it opens
+ */
+export function ticketSearchOf(filter: TicketFilter): string {
+  const params = new URLSearchParams()
+  if (filter.search !== '') params.set(PARAM.search, filter.search)
+  setUnlessEmpty(params, PARAM.status, ticketStatusFilterValue(filter.status))
+  setUnlessEmpty(params, PARAM.assignee, ticketAssigneeFilterValue(filter.assignee))
+  setUnlessEmpty(params, PARAM.priority, filter.priority)
+  setUnlessEmpty(params, PARAM.type, filter.type)
+  if (filter.projectId !== null) params.set(PARAM.project, String(filter.projectId))
+  if (filter.overdue) params.set(PARAM.overdue, YES_PARAM)
+  return params.toString()
+}
+
+/**
+ * @param filter the filter
+ * @returns the address of «Alle Tickets» asking exactly this, to link and to come back to
+ */
+export function ticketListPath(filter: TicketFilter): string {
+  const search = ticketSearchOf(filter)
+  return search === '' ? TICKET_PATH : `${TICKET_PATH}?${search}`
+}
+
+/**
+ * The value of the select «Status» for a filter; the way back of {@link ticketStatusFilterOf}.
+ *
+ * @param status the filter
+ * @returns the code, `'alle'` for every status, `''` for «nicht abgeschlossen»
+ */
+export function ticketStatusFilterValue(status: TicketStatusFilter): string {
+  return status === 'ALL' ? ALL_STATUS_PARAM : status
+}
+
+/**
+ * @param value what the select or the address holds
+ * @returns the filter; «nicht abgeschlossen» for a value it does not know
+ */
+export function ticketStatusFilterOf(value: string): TicketStatusFilter {
+  if (value === ALL_STATUS_PARAM) return 'ALL'
+  return isTicketStatus(value) ? value : ''
+}
+
+/**
+ * The value of the field «Zugewiesen» for a filter; the way back of
+ * {@link ticketAssigneeFilterOf}.
+ *
+ * @param assignee the filter
+ * @returns the id, `'niemand'` for tickets nobody has, `''` for all
+ */
+export function ticketAssigneeFilterValue(assignee: TicketAssigneeFilter): string {
+  if (assignee === null) return ''
+  return assignee === 'NONE' ? NOBODY_PARAM : String(assignee)
+}
+
+/**
+ * @param value what the field or the address holds
+ * @returns the filter; everybody for anything that is neither `niemand` nor an id
+ */
+export function ticketAssigneeFilterOf(value: string): TicketAssigneeFilter {
+  return value === NOBODY_PARAM ? 'NONE' : idOf(value)
+}
+
+/**
+ * @param filter the filter of a list
+ * @returns whether anything narrows it, so an empty list can say which emptiness it is
+ */
+export function isTicketFilterNarrowed(filter: TicketFilter): boolean {
+  return ticketSearchOf({ ...filter, search: filter.search.trim() }) !== ''
+}
+
+/**
+ * One page of the list as the backend reads it.
+ *
+ * <p>There is no order among the parameters: the most urgent first, then the earliest date, is
+ * the order of every ticket list (backend ADR-0214).
+ *
+ * @param filter the filter
+ * @param page zero based
+ * @returns the query string, without `?`
+ */
+export function ticketsQuery(filter: TicketFilter, page: number): string {
+  return listQuery({
+    projectId: filter.projectId,
+    // Without a status the backend leaves out what is closed, so «alle» has to name them all.
+    status: filter.status === 'ALL' ? Object.keys(TICKET_STATUS_LABELS) : [filter.status],
+    assigneeUserId: typeof filter.assignee === 'number' ? filter.assignee : undefined,
+    unassigned: filter.assignee === 'NONE' ? true : undefined,
+    type: filter.type,
+    priority: filter.priority,
+    overdue: filter.overdue ? true : undefined,
+    search: filter.search.trim(),
+    page,
+    size: PAGE_SIZE,
+  })
+}
+
+function setUnlessEmpty(params: URLSearchParams, name: string, value: string): void {
+  if (value !== '') params.set(name, value)
+}
+
+function idOf(value: string | null): number | null {
+  if (value === null || !/^\d{1,15}$/.test(value)) return null
+  const id = Number(value)
+  return id > 0 ? id : null
+}
+
+// --- wording ---------------------------------------------------------------------------
+
+/**
+ * @param project number and name; either is missing once the project is gone
+ * @returns «P-00012 Website», or a dash
+ */
+export function ticketProjectLabel(project: {
+  projectNumber?: string | null
+  name?: string | null
+}): string {
+  const label = [project.projectNumber, project.name].filter(Boolean).join(' ')
+  return label === '' ? '-' : label
+}
+
+/**
+ * @param count how many tickets
+ * @returns «1 Ticket» or «1’284 Tickets»
+ */
+export function ticketCountText(count: number): string {
+  return count === 1 ? '1 Ticket' : `${formatCount(count)} Tickets`
+}
+
+/**
+ * What a bulk assignment did, for the line above the list.
+ *
+ * @param count how many tickets it was
+ * @param name who has them now, `null` for nobody
+ * @returns «3 Tickets sind Beat Keller zugewiesen.»
+ */
+export function ticketsAssignedText(count: number, name: string | null): string {
+  return `${ticketCountText(count)} ${count === 1 ? 'ist' : 'sind'} ${name ?? 'niemandem'} zugewiesen.`
+}
+
+/** The choice «Niemand» of every field that names who takes care of a ticket. */
+const NOBODY: Choice = { value: '', label: 'Niemand', quiet: true }
+
+/**
+ * Who a ticket can be given to, «Niemand» first.
+ *
+ * <p>Whoever can be given no ticket is left out — except the person the ticket stands on: that
+ * one stays chosen until somebody picks another, and says so when the account was deactivated.
+ *
+ * @param people the people of the lookup
+ * @param keptUserId who has the ticket now, `null` for nobody and for a new ticket
+ * @returns the choices of the field
+ */
+export function ticketAssigneeChoices(
+  people: readonly TicketAssignee[],
+  keptUserId: number | null,
+): Choice[] {
+  return [
+    NOBODY,
+    ...people
+      .filter((person) => person.assignable || person.userId === keptUserId)
+      .map(personChoice),
+  ]
+}
+
+/**
+ * The choices of the filter «Zugewiesen»: everybody, nobody, and each person with a ticket or
+ * able to get one.
+ *
+ * @param people the people of the lookup
+ * @returns the choices, their values as {@link ticketAssigneeFilterOf} reads them
+ */
+export function ticketAssigneeFilterChoices(people: readonly TicketAssignee[]): Choice[] {
+  return [
+    { value: '', label: 'Alle', quiet: true },
+    { ...NOBODY, value: NOBODY_PARAM },
+    ...people.map(personChoice),
+  ]
+}
+
+function personChoice(person: TicketAssignee): Choice {
+  return {
+    value: String(person.userId),
+    label: person.active ? person.name : `${person.name} (deaktiviert)`,
+    quiet: !person.active,
+  }
+}
+
+// --- the form --------------------------------------------------------------------------
+
+/**
+ * The ticket form as it lives in the browser: every input a string.
+ *
+ * <p>`status` belongs to the mask of a stored ticket. A new one always starts on «Offen», so the
+ * dialog neither shows nor sends it.
+ */
+export type TicketForm = {
+  title: string
+  projectId: number | null
+  /** The person by id, `''` for nobody. */
+  assigneeUserId: string
+  priority: TicketPriority
+  /** ISO date, `''` for none. */
+  dueDate: string
+  type: TicketType
+  /** Small Markdown, see `lib/markdownLite`. */
+  description: string
+  status: TicketStatus
+}
+
+/**
+ * The fields of the form as the backend names them in a refusal. Its sentence then stands at the
+ * field and not above the form as well.
+ */
+export const TICKET_FORM_FIELDS: readonly string[] = [
+  'title',
+  'projectId',
+  'assigneeUserId',
+  'priority',
+  'dueDate',
+  'type',
+  'description',
+]
+
+/**
+ * The form of a new ticket.
+ *
+ * @param kept project and person of the ticket written down just before, which «Speichern und
+ *   nächstes» carries on; nothing for the first one
+ * @returns the form with everything else at its default
+ */
+export function newTicketForm(
+  kept: Partial<Pick<TicketForm, 'projectId' | 'assigneeUserId'>> = {},
+): TicketForm {
+  return {
+    title: '',
+    projectId: kept.projectId ?? null,
+    assigneeUserId: kept.assigneeUserId ?? '',
+    priority: 'NORMAL',
+    dueDate: '',
+    type: 'TASK',
+    description: '',
+    status: 'OPEN',
+  }
+}
+
+/**
+ * @param ticket the ticket as the backend sent it
+ * @returns the form filled in with it
+ */
+export function toTicketForm(ticket: Ticket): TicketForm {
+  return {
+    title: ticket.title,
+    projectId: ticket.projectId,
+    assigneeUserId: ticket.assigneeUserId == null ? '' : String(ticket.assigneeUserId),
+    priority: ticket.priority,
+    dueDate: ticket.dueDate ?? '',
+    type: ticket.type,
+    description: ticket.description ?? '',
+    status: ticket.status,
+  }
+}
+
+/**
+ * What is wrong with the form, by field, in the words the user reads.
+ *
+ * <p>The rules a browser can keep; the backend keeps them all anyway, and answers what only it
+ * can know, such as a project completed meanwhile, at the same fields.
+ *
+ * @param form the form as filled in
+ * @returns the complaints, empty when it can be sent
+ */
+export function ticketComplaints(form: TicketForm): FieldErrors {
+  return {
+    ...(form.title.trim() === '' ? { title: 'Ein Ticket braucht einen Titel.' } : {}),
+    ...(form.projectId === null ? { projectId: 'Ein Ticket braucht ein Projekt.' } : {}),
+  }
+}
+
+/**
+ * What the form sends.
+ *
+ * @param form the form as filled in, already free of complaints
+ * @param lockVersion the state the change was made to, `null` for a new ticket
+ * @returns the request body, empty fields as `null`
+ */
+export function toTicketRequest(form: TicketForm, lockVersion: number | null): TicketRequest {
+  const description = form.description.trim()
+  return {
+    projectId: Number(form.projectId),
+    title: form.title.trim(),
+    description: description === '' ? null : description,
+    type: form.type,
+    priority: form.priority,
+    assigneeUserId: form.assigneeUserId === '' ? null : Number(form.assigneeUserId),
+    dueDate: form.dueDate === '' ? null : form.dueDate,
+    lockVersion,
+  }
+}
+
+/**
+ * @param form the form as it stands
+ * @param before the form it started from
+ * @returns whether anything was changed, status included
+ */
+export function isTicketFormChanged(form: TicketForm, before: TicketForm): boolean {
+  return changedFields(form, before).length > 0
+}
+
+/**
+ * Whether a change goes out with the `PUT`. The status does not: it is a step of its own, which
+ * says where the ticket stood and is refused when somebody was faster.
+ *
+ * @param form the form as it stands
+ * @param before the form it started from
+ * @returns whether anything but the status was changed
+ */
+export function areTicketDetailsChanged(form: TicketForm, before: TicketForm): boolean {
+  return changedFields(form, before).some(([field]) => field !== 'status')
+}
+
+/** The entries of the form that differ from the one it started from. */
+function changedFields(form: TicketForm, before: TicketForm) {
+  const old = new Map<string, unknown>(Object.entries(before))
+  return Object.entries(form).filter(([field, value]) => value !== old.get(field))
+}
+
+/**
+ * Moves a form that is being filled in onto a newer state of its ticket.
+ *
+ * <p>«Mir zuweisen» saves at once while a title is half typed, and somebody else may have changed
+ * the ticket in between. What nobody typed here follows the new state; what was typed stays. Only
+ * when the same field was changed on both sides does the form stay on its old state: saving then
+ * answers 409 instead of overwriting the other change without a word.
+ *
+ * @param form the form as it stands
+ * @param basis the ticket it was filled from
+ * @param next the ticket as it stands now
+ * @returns the form to go on with, and the ticket its changes are made to
+ */
+export function rebaseTicketForm(
+  form: TicketForm,
+  basis: Ticket,
+  next: Ticket,
+): { form: TicketForm; basis: Ticket } {
+  const before = toTicketForm(basis)
+  const after = toTicketForm(next)
+  const typed = changedFields(form, before)
+  const elsewhere = new Map<string, unknown>(changedFields(after, before))
+  const clash = typed.some(([field, value]) => elsewhere.has(field) && elsewhere.get(field) !== value)
+  if (clash) return { form, basis }
+  return { form: { ...after, ...Object.fromEntries(typed) }, basis: next }
+}
+
+/**
+ * A ticket by number and title, for the line that says it was written down.
+ *
+ * @param ticket number and title
+ * @returns «T-00012 «Logo ersetzen»»
+ */
+export function ticketName(ticket: Pick<TicketRow, 'ticketNumber' | 'title'>): string {
+  return `${ticket.ticketNumber} «${ticket.title}»`
+}

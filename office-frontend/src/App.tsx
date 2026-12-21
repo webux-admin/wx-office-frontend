@@ -33,6 +33,7 @@ import { MODULE_PATH } from './lib/modules'
 import { OPEN_ITEM_PATH, WRITE_OFF_RUN_PATH } from './lib/openItem'
 import { SUBSCRIPTION_PATH } from './lib/subscription'
 import { MONTHLY_INVOICES_PATH } from './lib/monthlyInvoices'
+import { TICKET_PATH } from './lib/ticket'
 import { TIMETRACKING_PATH, TIMETRACKING_SETTINGS_PATH } from './lib/timetracking'
 import {
   TIME_BILLING_CUSTOMER_ROUTE,
@@ -102,6 +103,8 @@ const PartnerListPage = lazy(() => import('./pages/PartnerListPage').then((modul
 const PartnerPage = lazy(() => import('./pages/PartnerPage').then((module) => ({ default: module.PartnerPage })))
 const ProjectListPage = lazy(() => import('./pages/ProjectListPage').then((module) => ({ default: module.ProjectListPage })))
 const ProjectPage = lazy(() => import('./pages/ProjectPage').then((module) => ({ default: module.ProjectPage })))
+const TicketListPage = lazy(() => import('./pages/TicketListPage').then((module) => ({ default: module.TicketListPage })))
+const TicketPage = lazy(() => import('./pages/TicketPage').then((module) => ({ default: module.TicketPage })))
 const ContractListPage = lazy(() => import('./pages/ContractListPage').then((module) => ({ default: module.ContractListPage })))
 const ContractPage = lazy(() => import('./pages/ContractPage').then((module) => ({ default: module.ContractPage })))
 const SubscriptionRunPage = lazy(() => import('./pages/SubscriptionRunPage').then((module) => ({ default: module.SubscriptionRunPage })))
@@ -198,6 +201,7 @@ export default function App() {
                 <Route path="/lieferanten/:id" element={<PartnerPage role="supplier" />} />
                 <Route path="/projekte" element={<ProjectListPage />} />
                 <Route path="/projekte/:id" element={<ProjectPage />} />
+                <Route path={`${TICKET_PATH}/:id`} element={<TicketPage />} />
                 {/* The billing mask of one project or customer: a detail address, so it gets
                     no register strip, like a mask opened from a list. */}
                 <Route
@@ -359,6 +363,7 @@ export default function App() {
                   {/* «Meine Zeiten» and «Abrechnen» sit in the folder «Zeiten» since #127, and
                       «Auswertung» between them since #128, so the folder is their register
                       strip. */}
+                  <Route path={TICKET_PATH} element={<TicketListPage />} />
                   <Route path={TIMETRACKING_PATH} element={<TimeEntryPage />} />
                   <Route path={TIME_EVALUATION_PATH} element={<TimeEvaluationPage />} />
                   <Route path={TIME_BILLING_PATH} element={<TimeBillingWorklistPage />} />

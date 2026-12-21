@@ -16,6 +16,23 @@ export const PROJECT_MODULE = 'PROJECT'
 /** Path of the project list within the application. */
 export const PROJECT_PATH = '/projekte'
 
+/** Parameter of the project mask that names the register to open on arrival. */
+export const PROJECT_REGISTER_PARAM = 'register'
+
+/** The registers of a stored project, as {@link PROJECT_REGISTER_PARAM} names them. */
+export type ProjectRegister = 'stammdaten' | 'zeiten' | 'tickets'
+
+/**
+ * The way back into a register, for a record opened from it.
+ *
+ * @param projectId the project
+ * @param register the register to open on arrival
+ * @returns path of the project mask
+ */
+export function projectRegisterPath(projectId: number, register: ProjectRegister): string {
+  return `${PROJECT_PATH}/${projectId}?${PROJECT_REGISTER_PARAM}=${register}`
+}
+
 /**
  * The two rights of the module.
  *

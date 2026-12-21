@@ -54,6 +54,7 @@ import {
   SlidersHorizontal,
   TableProperties,
   Tags,
+  Ticket,
   TriangleAlert,
   Truck,
   UserCog,
@@ -132,6 +133,7 @@ import {
 } from '../lib/monthlyInvoices'
 import { STATISTICS_ACCESS, STATISTICS_PATH } from '../lib/statistics'
 import { TIME_EVALUATION_PATH } from '../lib/timeEvaluation'
+import { TICKET_MODULE, TICKET_PATH, TICKET_RIGHTS } from '../lib/ticket'
 import { salesDocumentFor } from '../lib/salesDocument'
 import type { DocumentCategory } from '../lib/types'
 
@@ -468,6 +470,24 @@ export const NAV_GROUPS: NavGroup[] = [
         href: PROJECT_PATH,
         permission: PROJECT_RIGHTS.read,
         module: PROJECT_MODULE,
+      },
+      // Right after the projects a ticket always stands on (#189, backend ADR-0214). Under its own
+      // switch and right: whoever works on tickets needs no `PROJECT_READ`. A folder with one
+      // screen for now, because «Meine Tickets» goes in front of it and a menu that is rebuilt
+      // under people's hands is one they have to learn twice.
+      {
+        label: 'Tickets',
+        icon: Ticket,
+        module: TICKET_MODULE,
+        children: [
+          {
+            label: 'Alle Tickets',
+            icon: Ticket,
+            href: TICKET_PATH,
+            permission: TICKET_RIGHTS.read,
+            module: TICKET_MODULE,
+          },
+        ],
       },
       // Beside the projects, because time is what the work on a project — or for a customer
       // without one — is recorded as, and billed from. Under its own switch and not under the

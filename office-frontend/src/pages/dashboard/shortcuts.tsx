@@ -29,6 +29,7 @@ export const SHORTCUT_KEYS: Readonly<Record<string, string>> = {
   '/mahnvorschlag': 'dunningWorklist',
   '/mahnstopps': 'dunningBlocks',
   '/projekte': 'projects',
+  '/tickets': 'allTickets',
   '/zeiten': 'ownTimes',
   '/zeiten-auswertung': 'timeEvaluation',
   '/zeiten-abrechnen': 'timeBilling',

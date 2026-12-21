@@ -161,6 +161,7 @@ function stubFetch() {
     if (/\/time-tracking\/projects\/\d+\/summary$/.test(url)) return json(SUMMARY)
     if (/\/time-tracking\/projects\/\d+\/terms$/.test(url)) return json(TERMS)
     if (url.startsWith('/api/tenants/1/time-entries?')) return json(NO_ENTRIES)
+    if (url.startsWith('/api/tenants/1/tickets?')) return json(NO_ENTRIES)
     return json([])
   })
 }
@@ -553,6 +554,58 @@ describe('ProjectPage', () => {
     await render('/projekte/neu', WITH_TIMES, TIME_MODULES)
 
     expect(registers()).toEqual([])
+  })
+
+  /** The tickets have their own switch and right and need nothing of the time tracking. */
+  it('projectPageShowsTheTicketsAloneTest', async () => {
+    await render('/projekte/5', ['PROJECT_READ', 'TICKET_READ'], ['PROJECT', 'TICKET'])
+
+    expect(registers()).toEqual(['Stammdaten', 'Tickets'])
+    await openRegister('Tickets')
+    expect(text()).toContain('Was auf diesem Projekt zu tun ist.')
+    expect(text()).toContain('Nichts zu tun')
+  })
+
+  it('projectPageShowsTicketsAndTimesTest', async () => {
+    await render('/projekte/5', [...WITH_TIMES, 'TICKET_READ'], [...TIME_MODULES, 'TICKET'])
+
+    expect(registers()).toEqual(['Stammdaten', 'Tickets', 'Zeiten'])
+  })
+
+  it('projectPageWithoutTheTicketsTest', async () => {
+    await render('/projekte/5', ['PROJECT_READ', 'TICKET_READ'], ['PROJECT'])
+    expect(registers()).toEqual([])
+  })
+
+  it('projectPageWithoutTheRightToReadTicketsTest', async () => {
+    await render('/projekte/5', ['PROJECT_READ'], ['PROJECT', 'TICKET'])
+    expect(registers()).toEqual([])
+  })
+
+  /** A ticket opened from the register leads back to it. */
+  it('projectPageOpensTheRegisterOfTheAddressTest', async () => {
+    await render('/projekte/5?register=tickets', ['PROJECT_READ', 'TICKET_READ'], ['PROJECT', 'TICKET'])
+
+    expect(text()).toContain('Was auf diesem Projekt zu tun ist.')
+    await openRegister('Stammdaten')
+    expect((control('Name') as HTMLInputElement).value).toBe('Umbau Showroom')
+  })
+
+  /** An address names a register the session does not get: the base data stand there. */
+  it('projectPageWithTheAddressOfAHiddenRegisterTest', async () => {
+    await render('/projekte/5?register=tickets')
+
+    expect((control('Name') as HTMLInputElement).value).toBe('Umbau Showroom')
+  })
+
+  /** Open tickets keep a project from the archive; the sentence of the backend says how many. */
+  it('projectPageSaysThatOpenTicketsKeepItFromTheArchiveTest', async () => {
+    await render('/projekte/8')
+    refusal = { status: 409, body: { detail: '3 Tickets sind noch offen. Erst erledigen oder verwerfen, dann archivieren.' } }
+
+    await press('Archivieren')
+
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('3 Tickets sind noch offen.')
   })
 
   /** A project with times is not deleted: the dialog says why, in the backend's sentence. */

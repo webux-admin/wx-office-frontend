@@ -23,6 +23,7 @@ import {
   projectResponsiblesUrl,
   projectStepUrl,
   projectStepsFrom,
+  projectRegisterPath,
   projectUrl,
   projectsKey,
   projectsUrl,
@@ -72,6 +73,7 @@ describe('addresses', () => {
   it('projectsUrlTest', () => {
     expect(projectsUrl(4)).toBe('/api/tenants/4/projects')
     expect(projectUrl(4, 5)).toBe('/api/tenants/4/projects/5')
+    expect(projectRegisterPath(5, 'tickets')).toBe('/projekte/5?register=tickets')
   })
 
   it('projectCustomersUrlTest', () => {

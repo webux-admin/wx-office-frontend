@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useLocation, useNavigate, useParams } from 'react-router'
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { Badge } from '../components/Badge'
 import { Button } from '../components/Button'
 import { ChoiceField } from '../components/ChoiceField'
@@ -9,6 +9,7 @@ import { ErrorNotice, LoadingBlock } from '../components/Notice'
 import { FormMask } from '../components/FormMask'
 import { Panel } from '../components/Panel'
 import { SegmentedControl } from '../components/SegmentedControl'
+import type { TabItem } from '../components/Tabs'
 import { TextAreaField } from '../components/TextAreaField'
 import { TextField } from '../components/TextField'
 import { useAuth } from '../auth/useAuth'
@@ -23,6 +24,7 @@ import {
   PROJECT_MODULE,
   PROJECT_NAME_MAX_LENGTH,
   PROJECT_PATH,
+  PROJECT_REGISTER_PARAM,
   PROJECT_RIGHTS,
   PROJECT_STATUS_LABELS,
   PROJECT_STATUS_TONES,
@@ -42,16 +44,16 @@ import {
   toProjectForm,
   toProjectRequest,
   type ProjectForm,
+  type ProjectRegister,
   type ProjectStep,
 } from '../lib/project'
+import { TICKET_MODULE, TICKET_RIGHTS, ticketsKey } from '../lib/ticket'
 import { TIMETRACKING_MODULE, TIMETRACKING_RIGHTS } from '../lib/timetracking'
 import type { Project, ProjectContact, ProjectCustomer, ProjectResponsible } from '../lib/types'
 import { PartnerQuickSearch } from './document/PartnerQuickSearch'
 import { partnerLabel, type CustomerHit, type CustomerSource } from './document/partnerSearch'
+import { ProjectTickets } from './project/ProjectTickets'
 import { ProjectTimes } from './project/ProjectTimes'
-
-/** The registers of a stored project. */
-type Register = 'stammdaten' | 'zeiten'
 
 /** The choice «Kundenprojekt / Internes Projekt» (backend ADR-0211). */
 type ProjectKind = 'customer' | 'internal'
@@ -64,8 +66,9 @@ const PROJECT_KINDS: readonly { value: ProjectKind; label: string }[] = [
 /**
  * One project, new or stored: its customer, the people on it, its period.
  *
- * <p>A stored project gets the registers «Stammdaten» and «Zeiten» when the tenant runs the time
- * tracking and the session holds `TIME_READ`; otherwise it has no register strip at all (#126).
+ * <p>A stored project gets the register «Zeiten» when the tenant runs the time tracking and the
+ * session holds `TIME_READ` (#126), and the register «Tickets» with the ticket module and
+ * `TICKET_READ` (#189) — each on its own. With neither it has no register strip at all.
  *
  * <p>«Kundenprojekt / Internes Projekt» decides whether customer and contact person are asked
  * for. An internal project may get a customer at any time; a customer project turns internal
@@ -109,18 +112,35 @@ function ProjectMask({ tenantId, project }: { tenantId: number; project: Project
   const runs = useRunsModule()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const origin = originOf(useLocation().state, { from: PROJECT_PATH, label: 'Projekte' })
+  const { state: arrival } = useLocation()
+  const origin = originOf(arrival, { from: PROJECT_PATH, label: 'Projekte' })
 
   const stored = project ? toProjectForm(project) : emptyProjectForm()
   const [form, setForm] = useState<ProjectForm>(stored)
   const [complaint, setComplaint] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
-  const [register, setRegister] = useState<Register>('stammdaten')
+  // A ticket opened from the register «Tickets» leads back to it. Read once on arrival: the
+  // registers do not live in the address.
+  const [params, setParams] = useSearchParams()
+  const [chosen, setChosen] = useState(() => params.get(PROJECT_REGISTER_PARAM))
+  const openRegister = (next: ProjectRegister) => {
+    setChosen(next)
+    if (!params.has(PROJECT_REGISTER_PARAM)) return
+    const updated = new URLSearchParams(params)
+    updated.delete(PROJECT_REGISTER_PARAM)
+    setParams(updated, { replace: true, state: arrival })
+  }
   const mayWrite = can(PROJECT_RIGHTS.write)
   // The times belong to the time tracking: without its switch there is nothing to read, and
   // without TIME_READ the times of everybody are not the session's to see (OR Art. 328b).
   const showsTimes =
     project !== null && runs(TIMETRACKING_MODULE) && can(TIMETRACKING_RIGHTS.read)
+  const showsTickets = project !== null && runs(TICKET_MODULE) && can(TICKET_RIGHTS.read)
+  const registers: TabItem<ProjectRegister>[] = [{ id: 'stammdaten', label: 'Stammdaten' }]
+  if (showsTickets) registers.push({ id: 'tickets', label: 'Tickets' })
+  if (showsTimes) registers.push({ id: 'zeiten', label: 'Zeiten' })
+  // An address can name a register this session does not get, or none that exists.
+  const register = registers.find((entry) => entry.id === chosen)?.id ?? 'stammdaten'
   // An archived project is read only, also for whoever may write: it is taken out of the
   // archive first, and the backend refuses a change before that with 409.
   const editable = mayWrite && (project === null || isProjectEditable(project.status))
@@ -140,6 +160,8 @@ function ProjectMask({ tenantId, project }: { tenantId: number; project: Project
     // pushed: a saved mask is not a place to return to with the back button.
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: projectsKey(tenantId) })
+      // Every row of a ticket names its project.
+      void queryClient.invalidateQueries({ queryKey: ticketsKey(tenantId) })
       void navigate(origin.from, { replace: true })
     },
   })
@@ -151,6 +173,8 @@ function ProjectMask({ tenantId, project }: { tenantId: number; project: Project
       api.post<Project>(projectStepUrl(tenantId, project?.id ?? 0, next), {}),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: projectsKey(tenantId) })
+      // Tickets of an archived project can only be read, and the server says so per ticket.
+      void queryClient.invalidateQueries({ queryKey: ticketsKey(tenantId) })
     },
   })
 
@@ -170,7 +194,7 @@ function ProjectMask({ tenantId, project }: { tenantId: number; project: Project
       return
     }
     // The complaint is about a field of the project; that register has to be open to fix it.
-    setRegister('stammdaten')
+    openRegister('stammdaten')
   }
 
   const dirty = JSON.stringify(form) !== JSON.stringify(stored)
@@ -225,15 +249,8 @@ function ProjectMask({ tenantId, project }: { tenantId: number; project: Project
       dirty={dirty}
       onSubmit={editable && !save.isPending ? submit : undefined}
       tabs={
-        showsTimes
-          ? {
-              items: [
-                { id: 'stammdaten', label: 'Stammdaten' },
-                { id: 'zeiten', label: 'Zeiten' },
-              ],
-              active: register,
-              onChange: setRegister,
-            }
+        registers.length > 1
+          ? { items: registers, active: register, onChange: openRegister }
           : undefined
       }
     >
@@ -251,7 +268,9 @@ function ProjectMask({ tenantId, project }: { tenantId: number; project: Project
           </p>
         )}
 
-        {register === 'zeiten' && showsTimes ? (
+        {project !== null && register === 'tickets' ? (
+          <ProjectTickets tenantId={tenantId} project={project} />
+        ) : project !== null && register === 'zeiten' ? (
           <ProjectTimes tenantId={tenantId} project={project} />
         ) : (
           <>

@@ -1,6 +1,87 @@
 import { describe, expect, it } from 'vitest'
 import { MODULE_NAMES } from './modules'
-import { TICKET_MODULE, TICKET_RIGHTS } from './ticket'
+import {
+  NO_TICKET_FILTER,
+  TICKET_MODULE,
+  TICKET_RIGHTS,
+  areTicketDetailsChanged,
+  isTicketFilterNarrowed,
+  isTicketFormChanged,
+  isTicketPriority,
+  isTicketStatus,
+  isTicketType,
+  newTicketForm,
+  rebaseTicketForm,
+  takesNewTickets,
+  ticketAssigneeChoices,
+  ticketAssigneeFilterChoices,
+  ticketAssigneeFilterOf,
+  ticketAssigneeFilterValue,
+  ticketAssigneesUrl,
+  ticketAssignmentsUrl,
+  ticketComplaints,
+  ticketCountText,
+  ticketFilterOf,
+  ticketKey,
+  ticketListPath,
+  ticketName,
+  ticketProjectKey,
+  ticketProjectLabel,
+  ticketProjectUrl,
+  ticketProjectsUrl,
+  ticketSearchOf,
+  ticketStatusFilterOf,
+  ticketStatusFilterValue,
+  ticketStatusUrl,
+  ticketUrl,
+  ticketsAssignedText,
+  ticketsKey,
+  ticketsQuery,
+  ticketsUrl,
+  toTicketForm,
+  toTicketRequest,
+  type TicketFilter,
+} from './ticket'
+import type { Ticket, TicketAssignee } from './types'
+
+const LOGO: Ticket = {
+  id: 7,
+  ticketNumber: 'T-00007',
+  title: 'Logo ersetzen',
+  description: 'Das **neue** Logo',
+  type: 'TASK',
+  status: 'OPEN',
+  priority: 'HIGH',
+  projectId: 12,
+  projectNumber: 'P-00012',
+  projectName: 'Website',
+  assigneeUserId: 31,
+  assigneeName: 'Anna Meier',
+  assigneeActive: true,
+  reporterUserId: 1,
+  reporterName: 'Muster',
+  dueDate: '2026-12-31',
+  overdue: false,
+  editable: true,
+  deletable: true,
+  lockVersion: 3,
+}
+
+const ANNA: TicketAssignee = { userId: 31, name: 'Anna Meier', active: true, assignable: true }
+/** Deactivated, and still on a ticket. */
+const BEAT: TicketAssignee = { userId: 32, name: 'Beat Keller', active: false, assignable: false }
+/** Lost the right and still has a ticket. */
+const CLEA: TicketAssignee = { userId: 33, name: 'Clea Roth', active: true, assignable: false }
+
+const NARROWED: TicketFilter = {
+  search: 'logo',
+  status: 'IN_REVIEW',
+  assignee: 31,
+  priority: 'URGENT',
+  type: 'BUG',
+  projectId: 12,
+  overdue: true,
+}
 
 describe('constants', () => {
   it('ticketModuleTest', () => {
@@ -11,5 +92,334 @@ describe('constants', () => {
 
   it('ticketRightsTest', () => {
     expect(TICKET_RIGHTS).toEqual({ read: 'TICKET_READ', write: 'TICKET_WRITE' })
+  })
+})
+
+describe('codes', () => {
+  it('isTicketStatusTest', () => {
+    expect(isTicketStatus('IN_REVIEW')).toBe(true)
+    expect(isTicketStatus('')).toBe(false)
+    expect(isTicketStatus('open')).toBe(false)
+    // Not a key of the labels, only something every object has.
+    expect(isTicketStatus('toString')).toBe(false)
+  })
+
+  it('isTicketTypeTest', () => {
+    expect(isTicketType('BUG')).toBe(true)
+    expect(isTicketType('STORY')).toBe(false)
+  })
+
+  it('isTicketPriorityTest', () => {
+    expect(isTicketPriority('LOW')).toBe(true)
+    expect(isTicketPriority('')).toBe(false)
+  })
+
+  it('takesNewTicketsTest', () => {
+    expect(takesNewTickets('OPEN')).toBe(true)
+    expect(takesNewTickets('ACTIVE')).toBe(true)
+    expect(takesNewTickets('COMPLETED')).toBe(false)
+    expect(takesNewTickets('ARCHIVED')).toBe(false)
+  })
+})
+
+describe('addresses', () => {
+  it('ticketUrlsTest', () => {
+    expect(ticketsUrl(1)).toBe('/api/tenants/1/tickets')
+    expect(ticketUrl(1, 7)).toBe('/api/tenants/1/tickets/7')
+    expect(ticketStatusUrl(1, 7)).toBe('/api/tenants/1/tickets/7/status')
+    expect(ticketAssignmentsUrl(1)).toBe('/api/tenants/1/tickets/assignments')
+    expect(ticketProjectUrl(1, 12)).toBe('/api/tenants/1/tickets/lookups/projects/12')
+    expect(ticketAssigneesUrl(1)).toBe('/api/tenants/1/tickets/lookups/assignees')
+  })
+
+  it('ticketProjectsUrlTest', () => {
+    expect(ticketProjectsUrl(1, 'web & co', true)).toBe(
+      '/api/tenants/1/tickets/lookups/projects?search=web+%26+co&takesTickets=true',
+    )
+    // The filter finds tickets of completed projects as well.
+    expect(ticketProjectsUrl(1, '', false)).toBe('/api/tenants/1/tickets/lookups/projects')
+  })
+
+  it('ticketKeysTest', () => {
+    // One invalidation of the first reaches the two others.
+    expect(ticketKey(1, 7).slice(0, 2)).toEqual(ticketsKey(1))
+    expect(ticketProjectKey(1, 12).slice(0, 2)).toEqual(ticketsKey(1))
+    // The address names the ticket as text, the record as a number.
+    expect(ticketKey(1, '7')).toEqual(ticketKey(1, 7))
+  })
+})
+
+describe('the filter in the address', () => {
+  it('ticketFilterRoundTripTest', () => {
+    const search = ticketSearchOf(NARROWED)
+
+    expect(search).toBe(
+      'suche=logo&status=IN_REVIEW&person=31&prioritaet=URGENT&art=BUG&projekt=12&ueberfaellig=ja',
+    )
+    expect(ticketFilterOf(new URLSearchParams(search))).toEqual(NARROWED)
+  })
+
+  it('ticketFilterWithoutParametersTest', () => {
+    expect(ticketSearchOf(NO_TICKET_FILTER)).toBe('')
+    expect(ticketFilterOf(new URLSearchParams())).toEqual(NO_TICKET_FILTER)
+  })
+
+  it('ticketFilterForEveryStatusAndNobodyTest', () => {
+    const filter: TicketFilter = { ...NO_TICKET_FILTER, status: 'ALL', assignee: 'NONE' }
+
+    expect(ticketSearchOf(filter)).toBe('status=alle&person=niemand')
+    expect(ticketFilterOf(new URLSearchParams('status=alle&person=niemand'))).toEqual(filter)
+  })
+
+  /** An address can be typed by hand; what nobody knows must not reach the backend. */
+  it('ticketFilterOfAForeignAddressTest', () => {
+    expect(
+      ticketFilterOf(
+        new URLSearchParams(
+          'status=FERTIG&person=anna&prioritaet=1&art=STORY&projekt=-4&ueberfaellig=nein',
+        ),
+      ),
+    ).toEqual(NO_TICKET_FILTER)
+  })
+
+  it('ticketFilterCutsAnEndlessSearchTest', () => {
+    expect(ticketFilterOf(new URLSearchParams({ suche: 'x'.repeat(500) })).search).toHaveLength(200)
+  })
+
+  it('ticketListPathTest', () => {
+    expect(ticketListPath(NO_TICKET_FILTER)).toBe('/tickets')
+    expect(ticketListPath({ ...NO_TICKET_FILTER, overdue: true })).toBe('/tickets?ueberfaellig=ja')
+  })
+
+  it('ticketStatusFilterTest', () => {
+    expect(ticketStatusFilterValue('ALL')).toBe('alle')
+    expect(ticketStatusFilterOf('alle')).toBe('ALL')
+    expect(ticketStatusFilterOf('DONE')).toBe('DONE')
+    expect(ticketStatusFilterOf('ALL')).toBe('')
+  })
+
+  it('ticketAssigneeFilterTest', () => {
+    expect(ticketAssigneeFilterValue(null)).toBe('')
+    expect(ticketAssigneeFilterValue(31)).toBe('31')
+    expect(ticketAssigneeFilterOf('niemand')).toBe('NONE')
+    expect(ticketAssigneeFilterOf('0')).toBeNull()
+  })
+
+  it('isTicketFilterNarrowedTest', () => {
+    expect(isTicketFilterNarrowed(NO_TICKET_FILTER)).toBe(false)
+    expect(isTicketFilterNarrowed({ ...NO_TICKET_FILTER, search: '   ' })).toBe(false)
+    expect(isTicketFilterNarrowed({ ...NO_TICKET_FILTER, status: 'ALL' })).toBe(true)
+  })
+})
+
+describe('ticketsQuery', () => {
+  it('ticketsQueryTest', () => {
+    expect(ticketsQuery({ ...NARROWED, search: ' logo ' }, 2)).toBe(
+      'projectId=12&status=IN_REVIEW&assigneeUserId=31&type=BUG&priority=URGENT&overdue=true&search=logo&page=2&size=50',
+    )
+  })
+
+  /** Nothing narrows: the backend leaves out what is closed by itself. */
+  it('ticketsQueryWithoutAFilterTest', () => {
+    expect(ticketsQuery(NO_TICKET_FILTER, 0)).toBe('page=0&size=50')
+  })
+
+  it('ticketsQueryForEveryStatusTest', () => {
+    const params = new URLSearchParams(ticketsQuery({ ...NO_TICKET_FILTER, status: 'ALL' }, 0))
+
+    expect(params.getAll('status')).toEqual([
+      'OPEN',
+      'IN_PROGRESS',
+      'IN_REVIEW',
+      'DONE',
+      'DISCARDED',
+    ])
+  })
+
+  /** A person and nobody at once is refused by the backend. */
+  it('ticketsQueryForNobodyTest', () => {
+    expect(ticketsQuery({ ...NO_TICKET_FILTER, assignee: 'NONE' }, 0)).toBe(
+      'unassigned=true&page=0&size=50',
+    )
+  })
+})
+
+describe('wording', () => {
+  it('ticketProjectLabelTest', () => {
+    expect(ticketProjectLabel({ projectNumber: 'P-00012', name: 'Website' })).toBe('P-00012 Website')
+    expect(ticketProjectLabel({ projectNumber: null, name: null })).toBe('-')
+  })
+
+  it('ticketCountTextTest', () => {
+    expect(ticketCountText(0)).toBe('0 Tickets')
+    expect(ticketCountText(1)).toBe('1 Ticket')
+    expect(ticketCountText(1284)).toMatch(/^1.284 Tickets$/)
+  })
+
+  it('ticketsAssignedTextTest', () => {
+    expect(ticketsAssignedText(3, 'Anna Meier')).toBe('3 Tickets sind Anna Meier zugewiesen.')
+    expect(ticketsAssignedText(1, null)).toBe('1 Ticket ist niemandem zugewiesen.')
+  })
+
+  it('ticketNameTest', () => {
+    expect(ticketName(LOGO)).toBe('T-00007 «Logo ersetzen»')
+  })
+})
+
+describe('the people', () => {
+  it('ticketAssigneeChoicesTest', () => {
+    expect(ticketAssigneeChoices([ANNA, BEAT, CLEA], null).map(({ label }) => label)).toEqual([
+      'Niemand',
+      'Anna Meier',
+    ])
+  })
+
+  /** Whoever has the ticket stays on it, although nobody could give it to them any more. */
+  it('ticketAssigneeChoicesKeepsWhoHasItTest', () => {
+    expect(ticketAssigneeChoices([ANNA, BEAT, CLEA], 32).map(({ label }) => label)).toEqual([
+      'Niemand',
+      'Anna Meier',
+      'Beat Keller (deaktiviert)',
+    ])
+  })
+
+  it('ticketAssigneeFilterChoicesTest', () => {
+    expect(ticketAssigneeFilterChoices([ANNA, BEAT, CLEA])).toEqual([
+      { value: '', label: 'Alle', quiet: true },
+      { value: 'niemand', label: 'Niemand', quiet: true },
+      { value: '31', label: 'Anna Meier', quiet: false },
+      { value: '32', label: 'Beat Keller (deaktiviert)', quiet: true },
+      { value: '33', label: 'Clea Roth', quiet: false },
+    ])
+  })
+})
+
+describe('the form', () => {
+  it('newTicketFormTest', () => {
+    expect(newTicketForm()).toEqual({
+      title: '',
+      projectId: null,
+      assigneeUserId: '',
+      priority: 'NORMAL',
+      dueDate: '',
+      type: 'TASK',
+      description: '',
+      status: 'OPEN',
+    })
+  })
+
+  /** «Speichern und nächstes»: project and person go on, everything else starts over. */
+  it('newTicketFormKeepsProjectAndPersonTest', () => {
+    const next = newTicketForm(toTicketForm({ ...LOGO, priority: 'URGENT', type: 'BUG' }))
+
+    expect(next).toEqual({ ...newTicketForm(), projectId: 12, assigneeUserId: '31' })
+  })
+
+  it('toTicketFormTest', () => {
+    expect(toTicketForm(LOGO)).toEqual({
+      title: 'Logo ersetzen',
+      projectId: 12,
+      assigneeUserId: '31',
+      priority: 'HIGH',
+      dueDate: '2026-12-31',
+      type: 'TASK',
+      description: 'Das **neue** Logo',
+      status: 'OPEN',
+    })
+  })
+
+  it('toTicketFormWithoutWhatIsOptionalTest', () => {
+    const form = toTicketForm({ ...LOGO, assigneeUserId: null, dueDate: null, description: null })
+
+    expect(form).toMatchObject({ assigneeUserId: '', dueDate: '', description: '' })
+  })
+
+  it('ticketComplaintsTest', () => {
+    expect(ticketComplaints(toTicketForm(LOGO))).toEqual({})
+  })
+
+  it('ticketComplaintsWithoutTitleAndProjectTest', () => {
+    expect(ticketComplaints({ ...newTicketForm(), title: '   ' })).toEqual({
+      title: 'Ein Ticket braucht einen Titel.',
+      projectId: 'Ein Ticket braucht ein Projekt.',
+    })
+  })
+
+  it('toTicketRequestTest', () => {
+    expect(toTicketRequest({ ...toTicketForm(LOGO), title: ' Logo ersetzen ' }, 3)).toEqual({
+      projectId: 12,
+      title: 'Logo ersetzen',
+      description: 'Das **neue** Logo',
+      type: 'TASK',
+      priority: 'HIGH',
+      assigneeUserId: 31,
+      dueDate: '2026-12-31',
+      lockVersion: 3,
+    })
+  })
+
+  it('toTicketRequestOfANewTicketTest', () => {
+    const form = { ...newTicketForm({ projectId: 12 }), title: 'Logo' }
+
+    expect(toTicketRequest(form, null)).toMatchObject({
+      description: null,
+      assigneeUserId: null,
+      dueDate: null,
+      lockVersion: null,
+    })
+  })
+
+  it('isTicketFormChangedTest', () => {
+    const before = toTicketForm(LOGO)
+
+    expect(isTicketFormChanged({ ...before }, before)).toBe(false)
+    expect(isTicketFormChanged({ ...before, status: 'DONE' }, before)).toBe(true)
+  })
+
+  /** The status is a step of its own and no reason for a PUT. */
+  it('areTicketDetailsChangedTest', () => {
+    const before = toTicketForm(LOGO)
+
+    expect(areTicketDetailsChanged({ ...before, status: 'DONE' }, before)).toBe(false)
+    expect(areTicketDetailsChanged({ ...before, dueDate: '' }, before)).toBe(true)
+  })
+})
+
+describe('rebaseTicketForm', () => {
+  /** «Mir zuweisen» while the title is half typed: the title stays, the person follows. */
+  it('rebaseTicketFormTest', () => {
+    const next = { ...LOGO, assigneeUserId: 1, lockVersion: 4 }
+
+    const moved = rebaseTicketForm({ ...toTicketForm(LOGO), title: 'Logo tauschen' }, LOGO, next)
+
+    expect(moved.form).toEqual({ ...toTicketForm(LOGO), title: 'Logo tauschen', assigneeUserId: '1' })
+    expect(moved.basis).toBe(next)
+  })
+
+  it('rebaseTicketFormWithNothingTypedTest', () => {
+    const next: Ticket = { ...LOGO, title: 'Neu', status: 'DONE', lockVersion: 4 }
+
+    expect(rebaseTicketForm(toTicketForm(LOGO), LOGO, next)).toEqual({
+      form: toTicketForm(next),
+      basis: next,
+    })
+  })
+
+  /** Both changed the title: the old state stays, so saving is refused and nothing is lost. */
+  it('rebaseTicketFormWithAClashTest', () => {
+    const form = { ...toTicketForm(LOGO), title: 'Logo tauschen' }
+    const next = { ...LOGO, title: 'Logo entfernen', lockVersion: 4 }
+
+    expect(rebaseTicketForm(form, LOGO, next)).toEqual({ form, basis: LOGO })
+  })
+
+  /** Both chose the same: nothing to argue about. */
+  it('rebaseTicketFormWithTheSameChangeTest', () => {
+    const next: Ticket = { ...LOGO, priority: 'LOW', lockVersion: 4 }
+
+    expect(rebaseTicketForm({ ...toTicketForm(LOGO), priority: 'LOW' }, LOGO, next)).toEqual({
+      form: toTicketForm(next),
+      basis: next,
+    })
   })
 })

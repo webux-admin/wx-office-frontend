@@ -1,0 +1,355 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, type ReactNode } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { MemoryRouter } from 'react-router'
+import { afterEach, beforeEach, vi } from 'vitest'
+import { AuthContext, type AuthState } from '../../auth/authContext'
+import { chooseOption, typeIntoField } from '../../components/choiceTesting'
+import { fillRichText } from '../../components/richTextTesting'
+import type { Page, Ticket, TicketAssignee, TicketProjectChoice, TicketRow } from '../../lib/types'
+import { TestAddress } from './TestAddress'
+
+/** For tests: the records, the session and a small server the ticket screens are rendered with. */
+
+const TICKET_TENANT = 1
+
+/** The signed-in user of {@link ticketSession}. */
+export const ME: TicketAssignee = { userId: 1, name: 'Mara Muster', active: true, assignable: true }
+export const ANNA: TicketAssignee = { userId: 31, name: 'Anna Meier', active: true, assignable: true }
+/** Deactivated, and still on a ticket. */
+export const BEAT: TicketAssignee = {
+  userId: 32,
+  name: 'Beat Keller',
+  active: false,
+  assignable: false,
+}
+
+export const WEBSITE: TicketProjectChoice = {
+  projectId: 12,
+  projectNumber: 'P-00012',
+  name: 'Website',
+  takesTickets: true,
+}
+
+/** Urgent, overdue and nobody's. */
+export const LOGO: TicketRow = {
+  id: 7,
+  ticketNumber: 'T-00007',
+  title: 'Logo ersetzen',
+  type: 'BUG',
+  status: 'OPEN',
+  priority: 'URGENT',
+  projectId: 12,
+  projectNumber: 'P-00012',
+  projectName: 'Website',
+  assigneeUserId: null,
+  assigneeName: null,
+  assigneeActive: false,
+  dueDate: '2026-12-01',
+  overdue: true,
+  closedAt: null,
+  editable: true,
+  lockVersion: 3,
+}
+
+/** On somebody who was deactivated since, with a date to come. */
+export const TEXTS: TicketRow = {
+  ...LOGO,
+  id: 8,
+  ticketNumber: 'T-00008',
+  title: 'Texte prüfen',
+  type: 'TASK',
+  status: 'IN_REVIEW',
+  priority: 'NORMAL',
+  assigneeUserId: 32,
+  assigneeName: 'Beat Keller',
+  dueDate: '2027-02-15',
+  overdue: false,
+}
+
+/** On an archived project: to be read only. */
+export const OLD: TicketRow = {
+  ...LOGO,
+  id: 9,
+  ticketNumber: 'T-00009',
+  title: 'Alte Seite sichern',
+  status: 'DONE',
+  priority: 'LOW',
+  projectId: 3,
+  projectNumber: 'P-00003',
+  projectName: 'Altlast',
+  dueDate: null,
+  overdue: false,
+  editable: false,
+}
+
+/** The ticket behind a row, as its own mask reads it. */
+export function ticketOf(row: TicketRow, more: Partial<Ticket> = {}): Ticket {
+  return {
+    ...row,
+    description: null,
+    reporterUserId: 1,
+    reporterName: 'Mara Muster',
+    readOnlyReason: null,
+    deletable: row.status === 'OPEN' && row.editable,
+    createdAt: '2026-11-20T09:00:00Z',
+    createdBy: 'muster',
+    ...more,
+  }
+}
+
+/** One page holding these rows, out of as many as `totalElements` says. */
+function ticketPage(content: TicketRow[], totalElements = content.length): Page<TicketRow> {
+  return {
+    content,
+    page: 0,
+    size: 50,
+    totalElements,
+    totalPages: Math.ceil(totalElements / 50),
+    sort: '',
+  }
+}
+
+/** A session of Mara Muster with these rights, on a tenant running these modules. */
+function ticketSession(permissions: string[], modules = ['TICKET', 'PROJECT']): AuthState {
+  return {
+    user: {
+      userId: ME.userId,
+      username: 'muster',
+      activeTenantId: TICKET_TENANT,
+      superuser: false,
+      tenants: [{ id: TICKET_TENANT, code: 'WX', name: 'Webux', isDefault: true, modules }],
+      permissions,
+    },
+    loading: false,
+    signIn: () => Promise.reject(new Error('nicht gebraucht')),
+    completeSecondFactor: () => Promise.reject(new Error('nicht gebraucht')),
+    sendSecondFactorCode: () => Promise.resolve(),
+    adoptSession: () => {},
+    signOut: () => Promise.resolve(),
+    switchTenant: () => Promise.resolve(),
+    refresh: () => Promise.resolve(),
+    can: (permission: string) => permissions.includes(permission),
+  }
+}
+
+/** Only looking. */
+export const READ = ['TICKET_READ']
+/** Working on them. */
+export const WRITE = ['TICKET_READ', 'TICKET_WRITE']
+
+/** One request a screen sent. */
+type SentRequest = { method: string; url: string; body: unknown }
+
+/**
+ * For tests: a ticket screen on a page of its own, with a server that keeps the tickets it is
+ * given. Called once at the top of a test file, it sets itself up and clears away around each
+ * test.
+ *
+ * @returns the stage: what the server holds and was asked, and the ways a user works the page
+ */
+export function ticketStage() {
+  let container: HTMLDivElement
+  let root: Root
+  let requests: SentRequest[] = []
+  let tickets: Ticket[] = []
+  let total: number | undefined
+  let refusal: { status: number; body: unknown; after: number } | null = null
+
+  function answer(body: unknown, status = 200) {
+    return Promise.resolve(
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+  }
+
+  function store(id: number, change: Partial<Ticket>): Ticket {
+    const at = tickets.findIndex((ticket) => ticket.id === id)
+    const changed = { ...tickets[at], ...change, lockVersion: tickets[at].lockVersion + 1 }
+    tickets = tickets.with(at, changed)
+    return changed
+  }
+
+  function handle(method: string, path: string, body: Record<string, unknown>) {
+    if (method !== 'GET' && refusal !== null) {
+      const { status, body: refused, after } = refusal
+      refusal = after === 0 ? null : { ...refusal, after: after - 1 }
+      if (after === 0) return answer(refused, status)
+    }
+    if (path === '/lookups/assignees') return answer([ANNA, BEAT, ME])
+    if (path === '/lookups/projects/12') return answer(WEBSITE)
+    if (path.startsWith('/lookups/projects/')) return answer({ detail: 'Nicht gefunden.' }, 404)
+    if (path.startsWith('/lookups/projects')) return answer([WEBSITE])
+    if (path === '/assignments') {
+      const ids = body.ticketIds as number[]
+      const assigneeUserId = body.assigneeUserId as number | null
+      const person = [ANNA, BEAT, ME].find((candidate) => candidate.userId === assigneeUserId)
+      return answer(
+        ids.map((id) =>
+          store(id, {
+            assigneeUserId,
+            assigneeName: person?.name ?? null,
+            assigneeActive: person?.active ?? false,
+          }),
+        ),
+      )
+    }
+    if (path === '' || path.startsWith('?')) {
+      if (method === 'GET') return answer(ticketPage(tickets, total))
+      const id = 20 + requests.filter((request) => request.method === 'POST').length
+      const created = ticketOf(
+        { ...LOGO, ...body, id, ticketNumber: `T-000${id}`, status: 'OPEN', overdue: false },
+      )
+      tickets = [...tickets, created]
+      return answer(created, 201)
+    }
+    const id = Number(path.split('/')[1])
+    const stored = tickets.find((ticket) => ticket.id === id)
+    if (stored === undefined) return Promise.resolve(new Response(null, { status: 404 }))
+    if (method === 'GET') return answer(stored)
+    if (method === 'PUT') return answer(store(id, body))
+    if (method === 'DELETE') {
+      tickets = tickets.filter((ticket) => ticket.id !== id)
+      return Promise.resolve(new Response(null, { status: 204 }))
+    }
+    return answer(store(id, { status: body.to as Ticket['status'] }))
+  }
+
+  beforeEach(() => {
+    requests = []
+    tickets = []
+    total = undefined
+    refusal = null
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET'
+      const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined
+      requests.push({ method, url, body })
+      return handle(
+        method,
+        url.replace(`/api/tenants/${TICKET_TENANT}/tickets`, ''),
+        (body ?? {}) as Record<string, unknown>,
+      )
+    })
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+  })
+
+  afterEach(() => {
+    act(() => root.unmount())
+    container.remove()
+    vi.unstubAllGlobals()
+  })
+
+  /** Lets answers arrive and a search settle. */
+  async function settle(ms = 0) {
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, ms))))
+    for (let round = 0; round < 3; round += 1) {
+      await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))))
+    }
+  }
+
+  /** The control a label points at, in the dialog on top or on the page. */
+  function field(label: string): HTMLElement {
+    const scope = [...document.querySelectorAll('[role="dialog"]')].at(-1) ?? document
+    const caption = [...scope.querySelectorAll('label')].find(
+      (entry) => entry.textContent?.replace('*', '').trim() === label,
+    )
+    const found = caption ? document.getElementById(caption.htmlFor) : null
+    if (found === null) throw new Error(`no field «${label}»`)
+    return found
+  }
+
+  return {
+    /** Every request so far, in its order. */
+    requests: () => requests,
+    /** What was written, without the reading. */
+    written: () => requests.filter(({ method }) => method !== 'GET'),
+    /** The last page of the list that was asked for. */
+    listAsked: () =>
+      requests.filter(({ url }) => /\/tickets\?/.test(url)).at(-1)?.url.split('?')[1] ?? '',
+    /** What the server holds. */
+    tickets: () => tickets,
+    holds: (rows: TicketRow[], all?: number) => {
+      tickets = rows.map((row) => ('createdAt' in row ? (row as Ticket) : ticketOf(row)))
+      total = all
+    },
+    /** Changes a ticket behind the back of the screen, as somebody else would. */
+    changeElsewhere: (id: number, change: Partial<Ticket>) => void store(id, change),
+    /** Refuses one write: the next, or the one after as many that go through. */
+    refuse: (status: number, body: unknown, after = 0) => {
+      refusal = { status, body, after }
+    },
+
+    async render(screen: ReactNode, path: string, permissions = WRITE, modules?: string[]) {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      await act(async () => {
+        root.render(
+          <MemoryRouter initialEntries={[path]}>
+            <AuthContext.Provider value={ticketSession(permissions, modules)}>
+              <QueryClientProvider client={client}>
+                {screen}
+                <TestAddress />
+              </QueryClientProvider>
+            </AuthContext.Provider>
+          </MemoryRouter>,
+        )
+      })
+      await settle()
+    },
+    settle,
+    field,
+
+    text: () => document.body.textContent ?? '',
+    address: () => container.querySelector('[data-address]')?.textContent ?? '',
+    dialog: () => [...document.querySelectorAll('[role="dialog"]')].at(-1),
+    /** The cells of the list, row by row. */
+    cells: () =>
+      [...container.querySelectorAll('tbody tr')].map((row) =>
+        [...row.querySelectorAll('td')].map((cell) => cell.textContent?.trim() ?? ''),
+      ),
+    /** What the buttons say, in the dialog on top or on the page. */
+    buttons: () => {
+      const scope = [...document.querySelectorAll('[role="dialog"]')].at(-1) ?? document
+      return [...scope.querySelectorAll('button')].map((button) => button.textContent?.trim() ?? '')
+    },
+
+    /** Presses the last button that says exactly this, so a dialog wins over the page. */
+    async press(label: string) {
+      const button = [...document.querySelectorAll('button')]
+        .filter((entry) => entry.textContent?.trim() === label && !entry.disabled)
+        .at(-1)
+      if (button === undefined) throw new Error(`no button «${label}» to press`)
+      await act(async () => button.click())
+      await settle()
+    },
+    async tick(label: string) {
+      await act(async () => field(label).click())
+      await settle()
+    },
+    async type(label: string, value: string) {
+      const input = field(label)
+      await act(async () => {
+        input.focus()
+        if (input instanceof HTMLInputElement) typeIntoField(input, value)
+        else fillRichText(input, value)
+      })
+      await settle()
+    },
+    /** Takes an option of a select by its value, and of a search field by what it reads. */
+    async choose(label: string, option: string) {
+      const control = field(label)
+      if (control instanceof HTMLSelectElement) {
+        await act(async () => {
+          control.value = option
+          control.dispatchEvent(new Event('change', { bubbles: true }))
+        })
+      } else {
+        await chooseOption(control, option)
+      }
+      await settle()
+    },
+  }
+}
