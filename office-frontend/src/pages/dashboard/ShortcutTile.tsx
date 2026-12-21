@@ -1,6 +1,6 @@
 import type { Size } from '../../dashboard/grid'
 import type { NavCounterKey } from '../../layout/navigation'
-import { useNavCounters } from '../../layout/useNavCounters'
+import { navCountText, useNavCounters } from '../../layout/useNavCounters'
 import { formatCount } from '../../lib/format'
 import { ModuleTile, type TileLook } from './ModuleTile'
 
@@ -26,13 +26,14 @@ export function ShortcutTile({
 }) {
   const counts = useNavCounters(tenantId, counter)
   const waiting = counter === undefined ? 0 : (counts[counter] ?? 0)
+  const says = counter !== undefined && waiting > 0
 
   return (
     <ModuleTile
       look={look}
       size={size}
-      number={waiting > 0 ? formatCount(waiting) : undefined}
-      detail={waiting > 0 ? `${formatCount(waiting)} offen` : place}
+      number={says ? formatCount(waiting) : undefined}
+      detail={says ? navCountText(counter, waiting) : place}
     />
   )
 }

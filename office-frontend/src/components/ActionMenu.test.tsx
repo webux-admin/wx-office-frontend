@@ -131,6 +131,33 @@ describe('ActionMenu', () => {
     expect(menu()).toBeNull()
   })
 
+  /** In a list the button can show what the entries change, such as the status of a ticket. */
+  it('actionMenuAroundABadgeTest', () => {
+    const groups = [{ heading: 'Status ändern auf', items: [{ label: 'Erledigt', onSelect: onDone }] }]
+    const onRow = vi.fn()
+    act(() =>
+      root.render(
+        <div onClick={onRow}>
+          <ActionMenu label="Status von T-00012: Offen" groups={groups}>
+            <span>Offen</span>
+          </ActionMenu>
+        </div>,
+      ),
+    )
+    expect(button().textContent).toBe('Offen')
+    expect(button().getAttribute('aria-label')).toBe('Status von T-00012: Offen')
+
+    open()
+    onRow.mockClear()
+    // For React the menu lies inside of the row; for whoever clicks in it, it does not.
+    act(() => menu()?.querySelector('p')?.click())
+    expect(menu()).not.toBeNull()
+    act(() => items()[0].click())
+
+    expect(onDone).toHaveBeenCalledTimes(1)
+    expect(onRow).not.toHaveBeenCalled()
+  })
+
   it('actionMenuButtonClosesItAgainTest', () => {
     open()
     open()

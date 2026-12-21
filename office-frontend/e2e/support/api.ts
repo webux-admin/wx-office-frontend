@@ -21,7 +21,12 @@ export class Api {
    * @throws Error if the backend refuses the credentials or asks for a second factor
    */
   static async signIn(baseURL: string, username: string, password: string): Promise<Api> {
-    const context = await request.newContext({ baseURL })
+    // Without cookies on purpose: within a test Playwright passes on those of its page, and signing
+    // in on top of them would end the session the page is using.
+    const context = await request.newContext({
+      baseURL,
+      storageState: { cookies: [], origins: [] },
+    })
     const api = new Api(context)
     const user = await api.post<{ username: string; secondFactorRequired?: boolean }>(
       '/api/auth/login',

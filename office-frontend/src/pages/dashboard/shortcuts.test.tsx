@@ -70,6 +70,7 @@ describe('shortcutWidgets', () => {
         'Postausgang (Mandant)',
         'Postausgang (Belege)',
         'Offene Posten (Verkauf)',
+        'Meine Tickets (Tickets)',
       ]),
     )
   })

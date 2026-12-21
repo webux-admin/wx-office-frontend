@@ -16,18 +16,18 @@ import {
   Star,
   Sun,
 } from 'lucide-react'
-import { Badge } from '../components/Badge'
 import { BrandMark } from '../components/BrandMark'
 import { useAuth } from '../auth/useAuth'
 import { api } from '../lib/api'
 import { initialsOf } from '../lib/format'
 import { runsModule } from '../lib/modules'
 import { TimerButton } from '../timetracking/TimerButton'
-import { useNavCounters } from './useNavCounters'
+import { navCountText, useNavCounters } from './useNavCounters'
 import {
   flattenNav,
   isFolder,
   visibleNavGroups,
+  type NavCounterKey,
   type NavEntry,
   type NavFolder,
   type NavModule,
@@ -390,6 +390,9 @@ function SidebarButton({
  * that reads like a heading but does nothing when clicked is the row everybody clicks first.
  * The address is never stored on the folder: it is whichever child this session may see
  * (ADR-0031).
+ *
+ * <p>Folded shut it shows the numbers of the screens inside, or whatever waits there would only be
+ * seen by whoever is there already (ADR-0127).
  */
 function NavFolderItem({ folder }: { folder: NavFolder }) {
   const { pathname } = useLocation()
@@ -418,6 +421,10 @@ function NavFolderItem({ folder }: { folder: NavFolder }) {
         >
           <folder.icon size={16} aria-hidden className="shrink-0" />
           <span className="truncate text-left">{folder.label}</span>
+          {!open &&
+            folder.children.map(({ href, counter }) => (
+              <NavCount key={href} counter={counter} />
+            ))}
         </Link>
         <button
           type="button"
@@ -457,14 +464,39 @@ function NavFolderItem({ folder }: { folder: NavFolder }) {
   )
 }
 
-function NavItem({ entry, collapsed }: { entry: NavEntry; collapsed: boolean }) {
+/**
+ * How much waits behind an entry; nothing at all while nothing does.
+ *
+ * <p>Asked only where the entry is visible at all: right and module switch are already decided by
+ * the caller, so a user without the right never triggers the request.
+ *
+ * @param rail in the narrow sidebar the number has no room, so a dot marks the spot and the count
+ *   stays in the accessible name. A badge nobody can read is decoration.
+ */
+function NavCount({ counter, rail = false }: { counter?: NavCounterKey; rail?: boolean }) {
   const { user } = useAuth()
-  // Asked only where the entry is visible at all: right and module switch are already
-  // decided by the caller, so a user without the right never triggers the request.
-  const counts = useNavCounters(user?.activeTenantId, entry.counter)
-  const number = entry.counter === undefined ? undefined : counts[entry.counter]
-  const shows = number !== undefined && number > 0
+  const counts = useNavCounters(user?.activeTenantId, counter)
+  const number = counter === undefined ? 0 : (counts[counter] ?? 0)
+  if (counter === undefined || number <= 0) return null
 
+  if (rail) {
+    return (
+      <>
+        <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-text-inverse" />
+        <span className="sr-only">{navCountText(counter, number)}</span>
+      </>
+    )
+  }
+  // Not a `Badge`: its green is meant for a light page and cannot be read on the sidebar, which is
+  // dark in both appearances.
+  return (
+    <span className="ml-auto shrink-0 rounded-[var(--radius-full)] bg-accent px-2 py-0.5 text-caption font-medium text-on-accent">
+      {number}
+    </span>
+  )
+}
+
+function NavItem({ entry, collapsed }: { entry: NavEntry; collapsed: boolean }) {
   return (
     <li>
       <NavLink
@@ -486,19 +518,7 @@ function NavItem({ entry, collapsed }: { entry: NavEntry; collapsed: boolean }) 
         <entry.icon size={16} aria-hidden className="shrink-0" />
         {!collapsed && <span className="truncate">{entry.label}</span>}
         {collapsed && <span className="sr-only">{entry.label}</span>}
-        {/* Collapsed the number has no room, so a dot marks the spot and the count stays
-            in the accessible name. A badge nobody can read is decoration. */}
-        {shows && !collapsed && (
-          <span className="ml-auto">
-            <Badge tone="accent">{number}</Badge>
-          </span>
-        )}
-        {shows && collapsed && (
-          <>
-            <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-accent" />
-            <span className="sr-only">{`${number} offen`}</span>
-          </>
-        )}
+        <NavCount counter={entry.counter} rail={collapsed} />
       </NavLink>
     </li>
   )

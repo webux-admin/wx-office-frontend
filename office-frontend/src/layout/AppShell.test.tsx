@@ -144,6 +144,56 @@ function stopwatchButtons(): HTMLButtonElement[] {
   )
 }
 
+/** A session that reads tickets, on a tenant that runs them. */
+const TICKETS: AuthState = {
+  ...SESSION,
+  user: SESSION.user && {
+    ...SESSION.user,
+    tenants: [{ id: TENANT, code: 'WX', name: 'Webux', isDefault: true, modules: ['TICKET'] }],
+    permissions: ['TICKET_READ'],
+  },
+  can: (permission: string) => permission === 'TICKET_READ',
+}
+
+/**
+ * @param unseen how many tickets are new to the signed-in user
+ * @returns every address that is asked for from here on
+ */
+function stubNewTickets(unseen: number): string[] {
+  const asked: string[] = []
+  vi.stubGlobal('fetch', (url: string) => {
+    asked.push(url)
+    return Promise.resolve(
+      new Response(JSON.stringify({ open: 8, overdue: 2, unseen }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+  })
+  return asked
+}
+
+/** An entry of the menu, or the head of a folder, by its name. */
+const menuLink = (label: string) =>
+  [...container.querySelectorAll('nav a')].find((link) => {
+    const name = link.querySelector('span:not(:has(*))')?.textContent
+    return name === label
+  })
+
+/** Renders the frame and waits for the number. */
+async function renderWithTickets() {
+  await render(TICKETS)
+  for (let round = 0; round < 3; round += 1) {
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))))
+  }
+}
+
+async function unfoldTickets() {
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('[aria-label="Tickets aufklappen"]')?.click(),
+  )
+}
+
 async function render(session: AuthState = SESSION, page: ReactNode = <p>Inhalt</p>) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   await act(async () => {
@@ -324,6 +374,56 @@ describe('AppShell', () => {
   })
 
   /** Without the right or the module there is no stopwatch, and nothing is asked. */
+  /** On every other screen the folder is shut, and what waits inside would not be seen. */
+  it('appShellShowsTheNumberOnAShutFolderTest', async () => {
+    stubViewport(true)
+    stubNewTickets(3)
+    await renderWithTickets()
+
+    expect(menuLink('Tickets')?.textContent).toBe('Tickets3')
+
+    await unfoldTickets()
+    expect(menuLink('Tickets')?.textContent).toBe('Tickets')
+    expect(menuLink('Meine Tickets')?.textContent).toBe('Meine Tickets3')
+    expect(menuLink('Alle Tickets')?.textContent).toBe('Alle Tickets')
+  })
+
+  /** A nought is no news. */
+  it('appShellWithoutNewTicketsTest', async () => {
+    stubViewport(true)
+    stubNewTickets(0)
+    await renderWithTickets()
+
+    expect(menuLink('Tickets')?.textContent).toBe('Tickets')
+    await unfoldTickets()
+    expect(menuLink('Meine Tickets')?.textContent).toBe('Meine Tickets')
+  })
+
+  /** The narrow sidebar has room for a dot only, and says the number. */
+  it('appShellShowsTheNumberInTheRailTest', async () => {
+    stubViewport(true)
+    stubNewTickets(3)
+    await renderWithTickets()
+
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label="Navigation einklappen"]')?.click(),
+    )
+
+    expect(menuLink('Meine Tickets')?.textContent).toBe('Meine Tickets3 neu')
+    // The browser remembers the rail; the next test starts wide again.
+    localStorage.clear()
+  })
+
+  it('appShellAsksForNoTicketsWithoutTheRightOrTheModuleTest', async () => {
+    stubViewport(true)
+    const asked = stubNewTickets(3)
+    await render({ ...TICKETS, can: () => false })
+    await render({ ...TICKETS, user: SESSION.user })
+
+    expect(menuLink('Tickets')).toBeUndefined()
+    expect(asked.filter((url) => url.includes('/tickets'))).toEqual([])
+  })
+
   it('appShellWithoutTheStopwatchTest', async () => {
     stubViewport(true)
     const requests: string[] = []

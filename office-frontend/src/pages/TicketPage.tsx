@@ -48,6 +48,7 @@ import {
 } from './ticket/TicketFields'
 import { TicketDueDate, TicketStatusBadge } from './ticket/TicketMarks'
 import { TicketProjectField } from './ticket/TicketProjectField'
+import { useTicketSeen } from './ticket/useTicketSeen'
 
 /**
  * One ticket: what is to be done on the left, where it stands and who does it on the right.
@@ -92,6 +93,7 @@ function TicketMask({ tenantId, ticket }: { tenantId: number; ticket: Ticket }) 
   const queryClient = useQueryClient()
   const origin = originOf(useLocation().state, { from: TICKET_PATH, label: 'Alle Tickets' })
   const [deleting, setDeleting] = useState(false)
+  useTicketSeen(tenantId, ticket.id)
 
   // The form, and the ticket it was filled from. A newer state of the ticket — after «Mir
   // zuweisen», or because somebody else changed it — is taken over around what was typed.

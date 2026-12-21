@@ -9,6 +9,7 @@ import { at } from '../../dashboard/fixtures'
 import { MAX_WIDGETS, type Placement } from '../../dashboard/grid'
 import type { DashboardLayout } from '../../lib/types'
 import { DashboardPage } from '../DashboardPage'
+import { LOGO, mineOf } from '../ticket/ticketTesting'
 
 // React refuses to run act() without this flag; jsdom has no bundler that would set it.
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -126,6 +127,12 @@ function stubFetch() {
       )
     }
     const size = Number(new URL(url, 'http://localhost').searchParams.get('size'))
+    if (url.includes('/tickets/mine')) {
+      const content = Array.from({ length: Math.min(records, size) }, (_, index) =>
+        mineOf({ ...LOGO, id: index }),
+      )
+      return json({ content, page: 0, size, totalElements: records, totalPages: 1, sort: '' })
+    }
     const content = Array.from({ length: Math.min(records, size) }, (_, index) => ({
       id: index,
       name: `Partner ${index}`,
@@ -318,6 +325,39 @@ describe('Dashboard without an arrangement', () => {
     await render()
 
     expect(keys()).toEqual(ALL_TILES)
+  })
+
+  /** Whoever works on tickets finds their own before the other lists, without adding anything. */
+  it('dashboardShowsOnesOwnTicketsTest', async () => {
+    await render(session(['TICKET_READ', 'PARTNER_READ'], ['TICKET']))
+
+    expect(keys()).toEqual(['customers', 'suppliers', 'myTickets', 'recentPartners'])
+    expect(cells('myTickets')).toBe('1 / span 6 | 3 / span 4')
+    expect(frame('myTickets').querySelectorAll('li')).toHaveLength(2)
+    // The standard and the list ask the same question, so its answer serves both.
+    const asked = sent.map(({ url }) => url).filter((url) => url.includes('/tickets/'))
+    expect([...new Set(asked)]).toEqual([`/api/tenants/${TENANT}/tickets/mine?page=0&size=6`])
+  })
+
+  it('dashboardWithoutATicketLeavesThemOutTest', async () => {
+    records = 0
+    await render(session(['TICKET_READ', 'PARTNER_READ'], ['TICKET']))
+    expect(keys()).toEqual(['customers', 'suppliers'])
+
+    // Adjusting begins with everything, or the first ticket would never show up.
+    await click('Anpassen')
+    expect(keys()).toEqual(['customers', 'suppliers', 'myTickets', 'recentPartners'])
+  })
+
+  it('dashboardWithoutTheRightOrTheModuleAsksForNoTicketsTest', async () => {
+    await render(session(['PARTNER_READ'], ['TICKET']))
+    expect(keys()).not.toContain('myTickets')
+
+    act(() => root.unmount())
+    root = createRoot(container)
+    await render(session(['TICKET_READ', 'PARTNER_READ'], []))
+    expect(keys()).not.toContain('myTickets')
+    expect(requested('/tickets/')).toBe(false)
   })
 
   /** Every due reminder is shown, as before: the list is as high as it has to be. */

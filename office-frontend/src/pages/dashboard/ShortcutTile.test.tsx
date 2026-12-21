@@ -33,6 +33,18 @@ describe('ShortcutTile', () => {
     expect(stage.text()).toBe('Klärung29 offen')
   })
 
+  /** The number in the menu counts what is new, and the tile says so. */
+  it('shortcutTileWithNewTicketsTest', async () => {
+    stage.answerWith({ open: 8, overdue: 2, unseen: 3 })
+    const look = { ...LOOK, label: 'Meine Tickets', href: '/meine-tickets' }
+
+    await stage.render(
+      <ShortcutTile look={look} place="Tickets" counter="MY_TICKETS" tenantId={1} size={SQUARE} />,
+    )
+
+    expect(stage.text()).toBe('Meine Tickets3 neu')
+  })
+
   it('shortcutTileWithNothingWaitingTest', async () => {
     stage.answerWith({ open: 0 })
 

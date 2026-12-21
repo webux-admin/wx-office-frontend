@@ -9,6 +9,7 @@ import { fillRichText } from '../../components/richTextTesting'
 import { TICKET_STATUS_LABELS } from '../../lib/ticket'
 import { compareTickets } from '../../lib/ticketBoard'
 import type {
+  MyTicket,
   Page,
   Ticket,
   TicketAssignee,
@@ -90,6 +91,12 @@ export const OLD: TicketRow = {
   dueDate: null,
   overdue: false,
   editable: false,
+}
+
+/** A ticket of the signed-in user, as «Meine Tickets» gets it; new and due today unless said. */
+export function mineOf(row: TicketRow, more: Partial<Omit<MyTicket, 'ticket'>> = {}): MyTicket {
+  const ticket = { ...row, assigneeUserId: ME.userId, assigneeName: ME.name, assigneeActive: true }
+  return { ticket, group: 'TODAY', isNew: true, ...more }
 }
 
 /** The ticket behind a row, as its own mask reads it. */
@@ -174,6 +181,8 @@ export function ticketStage() {
   let requests: SentRequest[] = []
   let tickets: Ticket[] = []
   let total: number | undefined
+  /** What the server says of a ticket to whoever it is assigned to, and to nobody else. */
+  let own = new Map<number, Pick<MyTicket, 'group' | 'isNew'>>()
   let refusal: { status: number; body: unknown; after: number } | null = null
   /** What every write waits for, while a test holds the answers back. */
   let gate: Promise<void> | null = null
@@ -194,7 +203,38 @@ export function ticketStage() {
     return changed
   }
 
+  /** The tickets of the signed-in user that are not closed, in the order they were given. */
+  function mine(): MyTicket[] {
+    return tickets
+      .filter(({ status, assigneeUserId }) =>
+        assigneeUserId === ME.userId && status !== 'DONE' && status !== 'DISCARDED')
+      .map((ticket) => ({ ticket, group: 'NO_DATE', isNew: false, ...own.get(ticket.id) }))
+  }
+
+  function noteSeen(id: number) {
+    const entry = own.get(id)
+    if (entry !== undefined) own.set(id, { ...entry, isNew: false })
+  }
+
   function handle(method: string, path: string, body: Record<string, unknown>) {
+    if (path === '/mine/count') {
+      const all = mine()
+      const overdue = all.filter(({ ticket }) => ticket.overdue).length
+      return answer({ open: all.length, overdue, unseen: all.filter(({ isNew }) => isNew).length })
+    }
+    if (path.startsWith('/mine?')) {
+      const query = new URLSearchParams(path.split('?')[1])
+      const [page, size] = [Number(query.get('page')), Number(query.get('size'))]
+      const all = mine()
+      const content = all.slice(page * size, (page + 1) * size)
+      const totalPages = Math.ceil(all.length / size)
+      return answer({ content, page, size, totalElements: all.length, totalPages, sort: '' })
+    }
+    // Opening a ticket is reading it: it goes through while a write is refused.
+    if (path.endsWith('/seen')) {
+      noteSeen(Number(path.split('/')[1]))
+      return Promise.resolve(new Response(null, { status: 204 }))
+    }
     if (method !== 'GET' && refusal !== null) {
       const { status, body: refused, after } = refusal
       refusal = after === 0 ? null : { ...refusal, after: after - 1 }
@@ -241,6 +281,7 @@ export function ticketStage() {
       const label = TICKET_STATUS_LABELS[stored.status]
       return answer({ detail: `Das Ticket ${stored.ticketNumber} steht inzwischen auf «${label}».` }, 409)
     }
+    noteSeen(id)
     return answer(store(id, { status: body.to as Ticket['status'] }))
   }
 
@@ -248,6 +289,7 @@ export function ticketStage() {
     requests = []
     tickets = []
     total = undefined
+    own = new Map()
     refusal = null
     gate = null
     vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
@@ -260,7 +302,8 @@ export function ticketStage() {
           url.replace(`/api/tenants/${TICKET_TENANT}/tickets`, ''),
           (body ?? {}) as Record<string, unknown>,
         )
-      return method === 'GET' || gate === null ? answered() : gate.then(answered)
+      const waits = method !== 'GET' && !url.endsWith('/seen')
+      return waits && gate !== null ? gate.then(answered) : answered()
     })
     container = document.createElement('div')
     document.body.appendChild(container)
@@ -297,8 +340,13 @@ export function ticketStage() {
   return {
     /** Every request so far, in its order. */
     requests: () => requests,
-    /** What was written, without the reading. */
-    written: () => requests.filter(({ method }) => method !== 'GET'),
+    /** What was written, without the reading; that a ticket was opened is no writing. */
+    written: () => requests.filter(({ method, url }) => method !== 'GET' && !url.endsWith('/seen')),
+    /** The tickets the server was told were opened, in their order. */
+    opened: () =>
+      requests
+        .filter(({ url }) => url.endsWith('/seen'))
+        .map(({ url }) => Number(url.split('/').at(-2))),
     /** The last board that was asked for, by its query string; undefined without one. */
     boardAsked: () => {
       const url = requests.filter((request) => request.url.includes('/tickets/board')).at(-1)?.url
@@ -312,6 +360,11 @@ export function ticketStage() {
     holds: (rows: TicketRow[], all?: number) => {
       tickets = rows.map((row) => ('createdAt' in row ? (row as Ticket) : ticketOf(row)))
       total = all
+    },
+    /** Holds tickets of the signed-in user, in the order the server gives them. */
+    holdsMine: (entries: MyTicket[]) => {
+      tickets = entries.map(({ ticket }) => ticketOf(ticket))
+      own = new Map(entries.map(({ ticket, group, isNew }) => [ticket.id, { group, isNew }]))
     },
     /** Changes a ticket behind the back of the screen, as somebody else would. */
     changeElsewhere: (id: number, change: Partial<Ticket>) => void store(id, change),

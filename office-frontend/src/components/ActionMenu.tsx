@@ -1,5 +1,13 @@
-import { Ellipsis } from 'lucide-react'
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { ChevronDown, Ellipsis } from 'lucide-react'
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react'
 import { createPortal } from 'react-dom'
 import { dropdownPlacement, remInPixels } from '../lib/dropdownPlacement'
 import { nextIndex } from '../lib/keyboardList'
@@ -13,6 +21,14 @@ type ActionMenuItem = { label: string; onSelect: () => void }
 /** Entries that belong together, under a heading where the entries alone do not say enough. */
 export type ActionMenuGroup = { heading?: string; items: readonly ActionMenuItem[] }
 
+/** The button with three dots. */
+const DOTS =
+  'grid size-icon-button place-items-center rounded-[var(--radius-sm)] text-text-tertiary transition-colors hover:bg-sunken hover:text-text-primary aria-expanded:bg-sunken aria-expanded:text-text-primary'
+
+/** The button around a badge: the pill of the badge, drawn a little further. */
+const PILL =
+  'inline-flex min-h-6 items-center gap-0.5 rounded-[var(--radius-full)] pr-1.5 text-text-tertiary transition-colors hover:bg-sunken hover:text-text-primary aria-expanded:bg-sunken aria-expanded:text-text-primary'
+
 /**
  * The rarer ways to act on one thing in a list, behind three dots.
  *
@@ -23,13 +39,17 @@ export type ActionMenuGroup = { heading?: string; items: readonly ActionMenuItem
  *
  * @param label what the menu is about, for example «Aktionen zu T-00012»
  * @param groups the entries, in their groups
+ * @param children a badge that shows what the entries change, in place of the three dots; the label
+ *   has to say what the badge does
  */
 export function ActionMenu({
   label,
   groups,
+  children,
 }: {
   label: string
   groups: readonly ActionMenuGroup[]
+  children?: ReactNode
 }) {
   const id = useId()
   const [open, setOpen] = useState(false)
@@ -122,9 +142,16 @@ export function ActionMenu({
           setActive(0)
           setOpen(!open)
         }}
-        className="grid size-icon-button place-items-center rounded-[var(--radius-sm)] text-text-tertiary transition-colors hover:bg-sunken hover:text-text-primary aria-expanded:bg-sunken aria-expanded:text-text-primary"
+        className={children === undefined ? DOTS : PILL}
       >
-        <Ellipsis size={15} aria-hidden />
+        {children === undefined ? (
+          <Ellipsis size={15} aria-hidden />
+        ) : (
+          <>
+            {children}
+            <ChevronDown size={13} aria-hidden className="shrink-0" />
+          </>
+        )}
       </button>
 
       {open &&
@@ -135,6 +162,9 @@ export function ActionMenu({
             aria-label={label}
             tabIndex={-1}
             onKeyDown={onKeyDown}
+            // For React the menu still lies in the row it belongs to, and a click on its heading
+            // would open that row.
+            onClick={(event) => event.stopPropagation()}
             className="fixed z-30 w-56 overflow-y-auto rounded-[var(--radius-md)] border border-line bg-surface py-1 shadow-card"
           >
             {groups.map((group, groupIndex) => (

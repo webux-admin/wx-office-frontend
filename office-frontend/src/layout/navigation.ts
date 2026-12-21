@@ -55,6 +55,7 @@ import {
   TableProperties,
   Tags,
   Ticket,
+  TicketCheck,
   TriangleAlert,
   Truck,
   UserCog,
@@ -133,6 +134,7 @@ import {
 } from '../lib/monthlyInvoices'
 import { STATISTICS_ACCESS, STATISTICS_PATH } from '../lib/statistics'
 import { TIME_EVALUATION_PATH } from '../lib/timeEvaluation'
+import { MY_TICKETS_PATH } from '../lib/myTickets'
 import { TICKET_MODULE, TICKET_PATH, TICKET_RIGHTS } from '../lib/ticket'
 import { salesDocumentFor } from '../lib/salesDocument'
 import type { DocumentCategory } from '../lib/types'
@@ -159,7 +161,11 @@ export type NavModule = LicensedModuleCode
  * <p>A closed list, so an entry cannot name a source that does not exist. The test in
  * `navigation.test.ts` holds it against the sources the shell knows (ADR-0043).
  */
-export type NavCounterKey = 'CLEARING' | 'ACCOUNTING_DRAFTS' | 'SUBSCRIPTION_NOTICES'
+export type NavCounterKey =
+  | 'CLEARING'
+  | 'ACCOUNTING_DRAFTS'
+  | 'SUBSCRIPTION_NOTICES'
+  | 'MY_TICKETS'
 
 /** One navigation entry: a screen the sidebar links to. */
 export type NavEntry = {
@@ -472,14 +478,22 @@ export const NAV_GROUPS: NavGroup[] = [
         module: PROJECT_MODULE,
       },
       // Right after the projects a ticket always stands on (#189, backend ADR-0214). Under its own
-      // switch and right: whoever works on tickets needs no `PROJECT_READ`. A folder with one
-      // screen for now, because «Meine Tickets» goes in front of it and a menu that is rebuilt
-      // under people's hands is one they have to learn twice.
+      // switch and right: whoever works on tickets needs no `PROJECT_READ`. One's own come first,
+      // because that is what a day starts with and what the folder head opens, and they carry the
+      // number of what is new (#191, frontend ADR-0127).
       {
         label: 'Tickets',
         icon: Ticket,
         module: TICKET_MODULE,
         children: [
+          {
+            label: 'Meine Tickets',
+            icon: TicketCheck,
+            href: MY_TICKETS_PATH,
+            permission: TICKET_RIGHTS.read,
+            module: TICKET_MODULE,
+            counter: 'MY_TICKETS',
+          },
           {
             label: 'Alle Tickets',
             icon: Ticket,

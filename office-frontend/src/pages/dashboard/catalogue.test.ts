@@ -25,6 +25,7 @@ describe('WIDGETS', () => {
         'products',
         'priceGroups',
         'inventory',
+        'myTickets',
         'dueReminders',
         'recentPartners',
         'recentOrders',

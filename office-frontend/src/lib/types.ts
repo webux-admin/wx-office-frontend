@@ -7819,6 +7819,26 @@ export type TicketColumn = {
 /** The ticket board (`TicketBoardDto`): always its four columns, an empty one included. */
 export type TicketBoard = { columns: TicketColumn[] }
 
+/** Which block of «Meine Tickets» a ticket stands in, by its date (`DueGroup`). */
+export type MyTicketGroup = 'OVERDUE' | 'TODAY' | 'NEXT_DAYS' | 'LATER' | 'NO_DATE'
+
+/** One ticket of the signed-in user, never a closed one (`MyTicketDto`). */
+export type MyTicket = {
+  ticket: TicketRow
+  /** The backend's answer, by the day in Zurich, like `overdue`. */
+  group: MyTicketGroup
+  /** Somebody else assigned it, and this user has not opened it since. */
+  isNew: boolean
+}
+
+/** How much is on the signed-in user's hands (`MyTicketCount`); nothing closed counts. */
+export type MyTicketCount = {
+  open: number
+  overdue: number
+  /** Those that are new to them, which is what the menu shows. */
+  unseen: number
+}
+
 /** Moves a ticket to another status (`TicketStatusRequest`). */
 export type TicketStatusRequest = {
   /** Where the screen showed it; when it stands elsewhere by now, the backend answers 409. */

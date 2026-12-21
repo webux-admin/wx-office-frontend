@@ -48,6 +48,7 @@ import { PAYMENT_RECEIPT_PATH } from '../lib/paymentReceipt'
 import { CONTRACT_PATH, CONTRACT_RIGHTS } from '../lib/contract'
 import { SUBSCRIPTION_PATH, SUBSCRIPTION_RIGHTS } from '../lib/subscription'
 import { PROJECT_PATH, PROJECT_RIGHTS } from '../lib/project'
+import { MY_TICKETS_PATH } from '../lib/myTickets'
 import { TICKET_PATH, TICKET_RIGHTS } from '../lib/ticket'
 import {
   TIMETRACKING_PATH,
@@ -252,6 +253,13 @@ describe('NAV_GROUPS', () => {
     expect(tickets.label).toBe('Tickets')
     expect(tickets.module).toBe('TICKET')
     expect(tickets.children).toMatchObject([
+      {
+        label: 'Meine Tickets',
+        href: MY_TICKETS_PATH,
+        permission: TICKET_RIGHTS.read,
+        module: 'TICKET',
+        counter: 'MY_TICKETS',
+      },
       { label: 'Alle Tickets', href: TICKET_PATH, permission: TICKET_RIGHTS.read, module: 'TICKET' },
     ])
   })
@@ -261,6 +269,7 @@ describe('NAV_GROUPS', () => {
     const entries = visible.flatMap((group) => flattenNav(group.entries))
 
     expect(entries.map((entry) => entry.href)).not.toContain(TICKET_PATH)
+    expect(entries.map((entry) => entry.href)).not.toContain(MY_TICKETS_PATH)
     expect(entries.map((entry) => entry.href)).toContain(PROJECT_PATH)
   })
 
@@ -1390,7 +1399,12 @@ describe('the accounting group', () => {
    * as an entry that silently never gets a number.
    */
   it('everyNavCounterKeyIsKnownTest', () => {
-    const known: NavCounterKey[] = ['CLEARING', 'ACCOUNTING_DRAFTS', 'SUBSCRIPTION_NOTICES']
+    const known: NavCounterKey[] = [
+      'CLEARING',
+      'ACCOUNTING_DRAFTS',
+      'SUBSCRIPTION_NOTICES',
+      'MY_TICKETS',
+    ]
     const entries = NAV_GROUPS.flatMap((candidate) => flattenNav(candidate.entries))
 
     const used = entries

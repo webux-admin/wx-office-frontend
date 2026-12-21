@@ -1,7 +1,8 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { FRONTEND_URL } from './support/environment.mjs'
-import { field, unique } from './support/ui'
-import { sessionFile } from './support/world'
+import { Api } from './support/api'
+import { BACKEND_URL, FRONTEND_URL } from './support/environment.mjs'
+import { choose, field, unique } from './support/ui'
+import { sessionFile, world } from './support/world'
 
 /**
  * I. Tickets — docs/e2e-testszenarien.md. Dragging needs what jsdom has not: columns that lie
@@ -108,6 +109,107 @@ test('I1 Ein Ticket entsteht auf dem Board und wandert durch die Spalten bis «E
     await context.close()
   })
 })
+
+test('I2 Ein zugewiesenes Ticket ist für die Kollegin neu, bis sie es öffnet, und sonst merkt es niemand', async ({
+  page,
+  browser,
+}) => {
+  const { tenant, users } = world()
+  const title = unique('Offerte nachrechnen')
+  const api = await Api.signIn(BACKEND_URL, users.admin.username, users.admin.password)
+  const ticket = await writeTicket(api, title)
+  const colleague = await (
+    await browser.newContext({
+      baseURL: FRONTEND_URL,
+      storageState: sessionFile('colleague'),
+      locale: 'de-CH',
+      timezoneId: 'Europe/Zurich',
+    })
+  ).newPage()
+  const menu = colleague.getByRole('navigation')
+  const widget = colleague.locator('[data-widget="myTickets"]')
+
+  await test.step('Ohne Ticket steht nichts davon auf der Übersicht und keine Zahl im Menü', async () => {
+    await colleague.goto('/')
+    await expect(colleague.getByRole('heading', { level: 2, name: 'Kunden' })).toBeVisible()
+    await expect(widget).toHaveCount(0)
+    await expect(menu.getByRole('link', { name: 'Tickets' })).toHaveText('Tickets')
+  })
+
+  await test.step('Die Administratorin weist es ihr zu', async () => {
+    await page.goto(`/tickets/${ticket}`)
+    await choose(page, 'Zugewiesen', users.colleague.displayName)
+    await page.getByRole('button', { name: 'Speichern' }).click()
+    await expect(page).toHaveURL(/\/tickets$/)
+  })
+
+  await page.goto(`/tickets/${ticket}`)
+  const history = page.getByText(/^Erfasst /)
+  const before = {
+    screen: await history.textContent(),
+    answer: await api.get(`/api/tenants/${tenant.id}/tickets/${ticket}`),
+  }
+
+  await test.step('Sie sieht eine 1 im Menü und das Ticket als neu auf der Übersicht', async () => {
+    await colleague.reload()
+    await expect(menu.getByRole('link', { name: 'Tickets' })).toHaveText('Tickets1')
+    await expect(widget.getByRole('listitem')).toHaveCount(1)
+    await expect(widget.getByRole('link', { name: `Neu: ${title}` })).toBeVisible()
+  })
+
+  await test.step('Geöffnet ist die Zahl weg, ohne neu zu laden', async () => {
+    await widget.getByRole('link', { name: title }).click()
+    await expect(colleague.getByRole('heading', { level: 1, name: title })).toBeVisible()
+    await expect(menu.getByRole('link', { name: 'Meine Tickets' })).toHaveText('Meine Tickets')
+
+    await colleague.getByRole('link', { name: 'Übersicht' }).last().click()
+    await expect(widget.getByRole('link', { name: title })).toBeVisible()
+    await expect(widget).not.toContainText('Neu: ')
+  })
+
+  await test.step('Die Administratorin sieht keinen Unterschied', async () => {
+    await page.reload()
+    await expect(history).toHaveText(before.screen ?? '')
+    expect(await api.get(`/api/tenants/${tenant.id}/tickets/${ticket}`)).toEqual(before.answer)
+  })
+
+  await test.step('In der Zeile erledigt, verlässt es «Meine Tickets»', async () => {
+    await widget.getByRole('link', { name: 'Meine Tickets' }).click()
+    await expect(colleague.getByRole('row', { name: title })).toContainText('Offen')
+    await colleague.getByRole('button', { name: /^Status von T-\d+: Offen$/ }).click()
+    await colleague.getByRole('menuitem', { name: 'Erledigt' }).click()
+
+    await expect(colleague.getByRole('heading', { name: 'Nichts zu tun' })).toBeVisible()
+    await expect(colleague.getByRole('status').filter({ hasText: 'steht jetzt auf «Erledigt»' })).toHaveCount(1)
+    await expect(colleague.locator('section').getByRole('link', { name: 'Alle Tickets' })).toBeFocused()
+  })
+  await colleague.context().close()
+  await api.dispose()
+})
+
+/**
+ * Switches projects and tickets on, where they are not, and writes a ticket nobody has.
+ *
+ * @returns its id
+ */
+async function writeTicket(api: Api, title: string): Promise<number> {
+  const home = `/api/tenants/${world().tenant.id}`
+  const modules = await api.get<{ code: string; active: boolean }[]>(`${home}/modules`)
+  await api.put(`${home}/modules`, {
+    modules: modules.map(({ code, active }) => ({
+      code,
+      active: active || code === 'PROJECT' || code === 'TICKET',
+    })),
+  })
+  const project = await api.post<{ id: number }>(`${home}/projects`, { name: unique('Büro'), partnerId: null })
+  const ticket = await api.post<{ id: number }>(`${home}/tickets`, {
+    projectId: project.id,
+    title,
+    type: 'TASK',
+    priority: 'HIGH',
+  })
+  return ticket.id
+}
 
 /** A column of the board by its name. */
 function column(page: Page, name: string): Locator {

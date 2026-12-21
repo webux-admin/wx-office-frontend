@@ -1,9 +1,19 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import { Route, Routes } from 'react-router'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { useNavCounters } from '../layout/useNavCounters'
 import { TicketPage } from './TicketPage'
-import { LOGO, OLD, READ, TEXTS, WRITE, ticketOf, ticketStage } from './ticket/ticketTesting'
+import {
+  LOGO,
+  OLD,
+  READ,
+  TEXTS,
+  WRITE,
+  mineOf,
+  ticketOf,
+  ticketStage,
+} from './ticket/ticketTesting'
 
 // React refuses to run act() without this flag; jsdom has no bundler that would set it.
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -22,6 +32,63 @@ const render = (path = '/tickets/7', permissions = WRITE) =>
 
 const value = (label: string) => (stage.field(label) as HTMLInputElement).value
 const alertText = () => document.querySelector('[role="alert"]')?.textContent ?? ''
+
+/** The number the menu shows, as it stands beside every page. */
+function Menu() {
+  return <output>{useNavCounters(1, 'MY_TICKETS').MY_TICKETS}</output>
+}
+
+describe('opening a ticket', () => {
+  /** It is not new any more, and the number in the menu goes without a reload. */
+  it('ticketPageTakesTheNumberAwayTest', async () => {
+    stage.holdsMine([mineOf(LOGO), mineOf(TEXTS)])
+    await stage.render(
+      <>
+        <Menu />
+        <Routes>
+          <Route path="/tickets/:id" element={<TicketPage />} />
+        </Routes>
+      </>,
+      '/tickets/7',
+      READ,
+    )
+
+    expect(stage.opened()).toEqual([7])
+    expect(document.querySelector('output')?.textContent).toBe('1')
+    // Opening it changed nothing about the ticket, and asked for nothing but the number again.
+    expect(stage.written()).toEqual([])
+    expect(stage.tickets()[0].lockVersion).toBe(LOGO.lockVersion)
+    expect(stage.requests().filter(({ url }) => url.endsWith('/tickets/7'))).toHaveLength(1)
+  })
+
+  /** Sent whoever it belongs to: only the backend knows whose it is by now. */
+  it('ticketPageOfSomebodyElseTest', async () => {
+    stage.holds([TEXTS])
+    await render('/tickets/8')
+
+    expect(stage.opened()).toEqual([8])
+  })
+
+  it('ticketPageThatIsNotThereTest', async () => {
+    await render()
+
+    expect(stage.opened()).toEqual([])
+    expect(alertText()).toContain('Nicht gefunden')
+  })
+
+  /** Nobody has to know: the ticket stays new until it is opened again. */
+  it('ticketPageWhenOpeningIsNotNotedTest', async () => {
+    const { fetch } = globalThis
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) =>
+      url.endsWith('/seen') ? Promise.reject(new Error('Netz weg')) : fetch(url, init),
+    )
+    stage.holds([LOGO])
+    await render()
+
+    expect(value('Titel')).toBe('Logo ersetzen')
+    expect(alertText()).toBe('')
+  })
+})
 
 describe('TicketPage', () => {
   it('ticketPageTest', async () => {

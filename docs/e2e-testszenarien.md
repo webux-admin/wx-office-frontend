@@ -27,7 +27,7 @@ Das Setup-Projekt `seed.setup.ts` legt vor allen Szenarien über die REST-API an
 | Zweiter Mandant | «E2E Kleinbetrieb GmbH ‹runId›», **ohne** MWST-Pflicht, mit eigenem Kunden, Produkt und Administrator «Karin Klein» — nur dort gibt es eine Vorauszahlung ohne Rechnung (D9) |
 | Dritter Mandant | «E2E Statistik GmbH ‹runId›», MWST-pflichtig wie der erste, mit eigenem Kunden und Produkt. Nur H1 stellt dort Rechnungen aus — die Zahlen der Statistik sind darum genau die des Szenarios. Drei Benutzer: Administrator «Stefan Statistik», «Nur lesen» «Lina Leser» (sieht die Statistik, hat aber kein `DATA_EXPORT`) und «Olga Ohne» mit der eigenen Rolle «Ohne Statistik» (kein `REPORT_VIEW`) |
 | Nummernkreise | OF, AU, LS, RE, GS des laufenden Jahres, vierstellig; im dritten Mandanten dazu RE für das Jahr des Vormonats, wenn es ein anderes ist |
-| Benutzer | Administrator «Erika Tester», «Nur lesen» «Lea Leser», ein Administrator nur für die Anmeldetests, «Zoe Zweifach» als Administrator in beiden Mandanten (A5) |
+| Benutzer | Administrator «Erika Tester», «Nur lesen» «Lea Leser», «Nora Nachbar» als Administrator, der nur I2 ein Ticket zuweist, ein Administrator nur für die Anmeldetests, «Zoe Zweifach» als Administrator in beiden Mandanten (A5) |
 | Kunde | «Meier Haustechnik AG ‹runId›», Industriestrasse 7, 5600 Lenzburg |
 | Produkt | «Wärmepumpe WP-450 ‹runId›», Ware, Stück, Normalsatz, Grundpreis 1'250.00 CHF |
 
@@ -311,6 +311,22 @@ arbeitet auf einem eigenen, internen Projekt.
 Ziehen prüft kein Unit-Test wirklich: jsdom kennt weder, wo eine Spalte liegt, noch den Klick, den der
 Browser nach dem Loslassen schickt. Der Fall, dass zwei Leute dasselbe Ticket bewegen, steht in den
 Tests von Backend und Board.
+
+### I2 Ein zugewiesenes Ticket ist für die Kollegin neu, bis sie es öffnet, und sonst merkt es niemand
+
+Erika Tester weist zu, Nora Nachbar bekommt es, jede in ihrem eigenen Browser. Module, Projekt und Ticket
+legt das Szenario über die REST-API an.
+
+1. **Vorher** — auf Noras Übersicht steht kein Widget «Meine Tickets» und am Ordner «Tickets» keine Zahl.
+2. **Zuweisen** — Erika wählt in der Maske Nora und speichert. Was sie danach vom Ticket sieht, wird
+   festgehalten: die Zeile «Erfasst …» und die ganze Antwort des Servers.
+3. **Neu** — Nora lädt die Übersicht: «1» am Ordner «Tickets», im Widget das Ticket mit «Neu: ».
+4. **Öffnen** — sie klickt es im Widget an: die Zahl am Eintrag «Meine Tickets» ist weg, ohne neu zu
+   laden. Zurück auf der Übersicht steht das Ticket noch da, ohne «Neu: ».
+5. **Kein Unterschied** — Erika lädt neu: dieselbe Zeile, dieselbe Antwort, Feld für Feld.
+6. **Erledigen** — Nora öffnet über den Titel des Widgets «Meine Tickets», ändert den Status in der Zeile
+   auf «Erledigt»: die Seite sagt «Nichts zu tun», der Schritt ist einmal angesagt, und der Fokus steht
+   auf «Alle Tickets».
 
 ## Noch nicht abgedeckt
 

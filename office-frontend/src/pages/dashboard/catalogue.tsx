@@ -11,6 +11,7 @@ import {
   PackageCheck,
   ReceiptText,
   Tags,
+  TicketCheck,
   Timer,
   Truck,
   UserRoundPlus,
@@ -25,6 +26,7 @@ import type { StandardWidget } from '../../dashboard/arrangement'
 import { formatCount } from '../../lib/format'
 import { INVENTORY_RIGHTS } from '../../lib/inventory'
 import type { LicensedModuleCode } from '../../lib/modules'
+import { myTicketsQuery } from '../../lib/myTickets'
 import { OPEN_ITEM_RIGHTS } from '../../lib/openItem'
 import { listQuery } from '../../lib/paging'
 import {
@@ -34,11 +36,13 @@ import {
   ORDER_KIND,
   type SalesDocumentKind,
 } from '../../lib/salesDocument'
+import { TICKET_MODULE, TICKET_RIGHTS } from '../../lib/ticket'
 import { TIMETRACKING_MODULE, TIMETRACKING_RIGHTS } from '../../lib/timetracking'
 import { CountTile, type CountTileContent } from './CountTile'
 import { CustomerRanking } from './CustomerRanking'
 import { DueReminders } from './DueReminders'
 import { InvoicedRevenue } from './InvoicedRevenue'
+import { MyTickets } from './MyTickets'
 import { Offers } from './Offers'
 import { OpenItems } from './OpenItems'
 import {
@@ -245,6 +249,18 @@ export const WIDGETS: readonly CatalogueWidget[] = [
       module: 'INVENTORY',
     },
   ),
+  {
+    // Before the other lists: what is on one's own hands is what a day starts with.
+    ...LIST,
+    key: 'myTickets',
+    name: 'Meine Tickets',
+    description: 'Was Ihnen zugewiesen ist, Überfälliges zuerst',
+    icon: TicketCheck,
+    permission: TICKET_RIGHTS.read,
+    module: TICKET_MODULE,
+    records: (tenantId) => myTicketsQuery(tenantId, listRowsThatFit(LIST.size.height)),
+    draw: ({ tenantId, size }) => <MyTickets tenantId={tenantId} height={size.height} />,
+  },
   {
     ...LIST,
     key: 'dueReminders',

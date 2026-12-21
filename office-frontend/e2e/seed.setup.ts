@@ -68,6 +68,10 @@ setup('Mandant, Benutzer und Stammdaten anlegen', async () => {
       username: `e2e-leser-${runId}`.toLowerCase(),
       displayName: 'Lea Leser',
     }),
+    colleague: await createUser(superuser, tenant.id, roleId('Administrator'), {
+      username: `e2e-kollegin-${runId}`.toLowerCase(),
+      displayName: 'Nora Nachbar',
+    }),
     signIn: await createUser(superuser, tenant.id, roleId('Administrator'), {
       username: `e2e-login-${runId}`.toLowerCase(),
       displayName: 'Anna Anmeldung',
@@ -106,6 +110,7 @@ setup('Mandant, Benutzer und Stammdaten anlegen', async () => {
   const signedIn = [
     'admin',
     'reader',
+    'colleague',
     'untaxed',
     'statistics',
     'statisticsReader',

@@ -4,7 +4,7 @@ import { createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { useNavCounters } from './useNavCounters'
+import { navCountText, useNavCounters } from './useNavCounters'
 import type { NavCounterKey } from './navigation'
 
 // React refuses to run act() without this flag; jsdom has no bundler that would set it.
@@ -70,6 +70,14 @@ async function paint(counter: NavCounterKey | undefined, tenantId: number | null
   }
 }
 
+describe('navCountText', () => {
+  it('navCountTextTest', () => {
+    expect(navCountText('CLEARING', 29)).toBe('29 offen')
+    expect(navCountText('MY_TICKETS', 1)).toBe('1 neu')
+    expect(navCountText('ACCOUNTING_DRAFTS', 0)).toBe('0 offen')
+  })
+})
+
 describe('useNavCounters', () => {
   /** The everyday case of the counter this delivery adds: a period is about to be locked. */
   it('useNavCountersTest', async () => {
@@ -120,6 +128,24 @@ describe('useNavCounters', () => {
     await paint('CLEARING')
 
     expect(seen.CLEARING).toBe(7)
+  })
+
+  /** Only what is new counts, not all there is to do (ADR-0127). */
+  it('useNavCountersForOnesOwnTicketsTest', async () => {
+    stubFetch({ open: 8, overdue: 2, unseen: 3 })
+
+    await paint('MY_TICKETS')
+
+    expect(asked).toEqual(['/api/tenants/1/tickets/mine/count'])
+    expect(seen).toEqual({ MY_TICKETS: 3 })
+  })
+
+  it('useNavCountersWithEveryTicketSeenTest', async () => {
+    stubFetch({ open: 8, overdue: 2, unseen: 0 })
+
+    await paint('MY_TICKETS')
+
+    expect(seen).toEqual({ MY_TICKETS: 0 })
   })
 
   /** An entry without a counter asks nothing at all — most entries have none. */

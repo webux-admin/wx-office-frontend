@@ -22,19 +22,59 @@ const PRIORITY_SIGNS: Record<TicketPriority, { icon: LucideIcon; className: stri
   LOW: { icon: ChevronDown, className: 'text-text-tertiary' },
 }
 
-/** How urgent a ticket is. */
-export function TicketPriorityMark({ priority }: { priority: TicketPriority }) {
+/**
+ * How urgent a ticket is.
+ *
+ * @param signOnly where there is no room for the word: it is read out and shows under the mouse
+ */
+export function TicketPriorityMark({
+  priority,
+  signOnly = false,
+}: {
+  priority: TicketPriority
+  signOnly?: boolean
+}) {
   const { icon: Sign, className } = PRIORITY_SIGNS[priority]
+  const label = TICKET_PRIORITY_LABELS[priority]
   return (
-    <span className={`inline-flex items-center gap-1 whitespace-nowrap ${className}`}>
+    <span
+      title={signOnly ? label : undefined}
+      className={`inline-flex items-center gap-1 whitespace-nowrap ${className}`}
+    >
       <Sign size={14} aria-hidden className="shrink-0" />
-      {TICKET_PRIORITY_LABELS[priority]}
+      {signOnly ? <span className="sr-only">{label}</span> : label}
     </span>
   )
 }
 
-/** The date of a ticket, with the word «überfällig» where the backend says it is. */
-export function TicketDueDate({ ticket }: { ticket: Pick<TicketRow, 'dueDate' | 'overdue'> }) {
+/**
+ * That a ticket is new to whoever looks at it, as a dot in the space before its title, so the
+ * titles stay in one line. It is read out as «Neu». The element around both is `relative`.
+ */
+export function TicketNewMark() {
+  return (
+    <>
+      <span
+        aria-hidden
+        className="absolute -left-3 top-1.5 size-1.5 rounded-[var(--radius-full)] bg-accent"
+      />
+      <span className="sr-only">Neu: </span>
+    </>
+  )
+}
+
+/**
+ * The date of a ticket, with the word «überfällig» where the backend says it is.
+ *
+ * @param signOnly where there is no room for the word: the sign stands for it, and it is read out
+ */
+export function TicketDueDate({
+  ticket,
+  signOnly = false,
+}: {
+  ticket: Pick<TicketRow, 'dueDate' | 'overdue'>
+  signOnly?: boolean
+}) {
   if (!ticket.dueDate) return <span className="text-text-tertiary">-</span>
   if (!ticket.overdue) {
     return <span className="whitespace-nowrap tabular-nums text-text-secondary">{formatDate(ticket.dueDate)}</span>
@@ -44,7 +84,7 @@ export function TicketDueDate({ ticket }: { ticket: Pick<TicketRow, 'dueDate' | 
       <span className="whitespace-nowrap tabular-nums">{formatDate(ticket.dueDate)}</span>
       <span className="inline-flex items-center gap-1 text-small">
         <TriangleAlert size={12} aria-hidden className="shrink-0" />
-        überfällig
+        <span className={signOnly ? 'sr-only' : undefined}>überfällig</span>
       </span>
     </span>
   )

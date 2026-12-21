@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link, type LinkProps } from 'react-router'
+import { ChevronRight } from 'lucide-react'
 import { Button } from '../../components/Button'
 import { Spinner } from '../../components/Spinner'
 
@@ -15,12 +16,15 @@ export type ListState = { isPending: boolean; isError: boolean; refetch: () => u
  */
 export function WidgetList({
   title,
+  to,
   note,
   state,
   empty,
   children,
 }: {
   title: string
+  /** The screen that shows all of them, where there is one; the heading leads there. */
+  to?: string
   /** Beside the heading, for a list that has more to show than fits. */
   note?: string
   state: ListState
@@ -32,7 +36,16 @@ export function WidgetList({
   return (
     <section aria-busy={state.isPending} className="@container h-full pt-4">
       <div className="flex items-baseline justify-between gap-3 border-t border-line-subtle pt-6">
-        <h2 className="truncate text-overline text-text-tertiary">{title}</h2>
+        <h2 className="truncate text-overline text-text-tertiary">
+          {to === undefined ? (
+            title
+          ) : (
+            <Link to={to} className="transition-colors hover:text-accent-text">
+              {title}
+              <ChevronRight size={11} aria-hidden className="ml-0.5 inline-block align-[-0.0625rem]" />
+            </Link>
+          )}
+        </h2>
         {note !== undefined && (
           <span className="shrink-0 text-caption leading-3.5 text-text-tertiary">{note}</span>
         )}

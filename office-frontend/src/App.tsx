@@ -33,6 +33,7 @@ import { MODULE_PATH } from './lib/modules'
 import { OPEN_ITEM_PATH, WRITE_OFF_RUN_PATH } from './lib/openItem'
 import { SUBSCRIPTION_PATH } from './lib/subscription'
 import { MONTHLY_INVOICES_PATH } from './lib/monthlyInvoices'
+import { MY_TICKETS_PATH } from './lib/myTickets'
 import { TICKET_PATH } from './lib/ticket'
 import { TIMETRACKING_PATH, TIMETRACKING_SETTINGS_PATH } from './lib/timetracking'
 import {
@@ -103,6 +104,7 @@ const PartnerListPage = lazy(() => import('./pages/PartnerListPage').then((modul
 const PartnerPage = lazy(() => import('./pages/PartnerPage').then((module) => ({ default: module.PartnerPage })))
 const ProjectListPage = lazy(() => import('./pages/ProjectListPage').then((module) => ({ default: module.ProjectListPage })))
 const ProjectPage = lazy(() => import('./pages/ProjectPage').then((module) => ({ default: module.ProjectPage })))
+const MyTicketsPage = lazy(() => import('./pages/MyTicketsPage').then((module) => ({ default: module.MyTicketsPage })))
 const TicketListPage = lazy(() => import('./pages/TicketListPage').then((module) => ({ default: module.TicketListPage })))
 const TicketPage = lazy(() => import('./pages/TicketPage').then((module) => ({ default: module.TicketPage })))
 const ContractListPage = lazy(() => import('./pages/ContractListPage').then((module) => ({ default: module.ContractListPage })))
@@ -363,6 +365,7 @@ export default function App() {
                   {/* «Meine Zeiten» and «Abrechnen» sit in the folder «Zeiten» since #127, and
                       «Auswertung» between them since #128, so the folder is their register
                       strip. */}
+                  <Route path={MY_TICKETS_PATH} element={<MyTicketsPage />} />
                   <Route path={TICKET_PATH} element={<TicketListPage />} />
                   <Route path={TIMETRACKING_PATH} element={<TimeEntryPage />} />
                   <Route path={TIME_EVALUATION_PATH} element={<TimeEvaluationPage />} />

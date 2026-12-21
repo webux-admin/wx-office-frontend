@@ -5,7 +5,26 @@ import {
   billedChangeNoticeCountKey,
   fetchOpenBilledChangeNoticeCount,
 } from '../lib/subscription'
+import { formatCount } from '../lib/format'
+import { myTicketCountQuery } from '../lib/myTickets'
 import type { NavCounterKey } from './navigation'
+
+/** What each number counts, for whoever hears it and on the tile of the overview. */
+const COUNTED: Record<NavCounterKey, string> = {
+  CLEARING: 'offen',
+  ACCOUNTING_DRAFTS: 'offen',
+  SUBSCRIPTION_NOTICES: 'offen',
+  MY_TICKETS: 'neu',
+}
+
+/**
+ * @param counter the counter
+ * @param count its number
+ * @returns «29 offen», or «3 neu» for the tickets
+ */
+export function navCountText(counter: NavCounterKey, count: number): string {
+  return `${formatCount(count)} ${COUNTED[counter]}`
+}
 
 /**
  * The numbers the sidebar shows beside its entries, and the tile on the overview that leads to the
@@ -16,7 +35,7 @@ import type { NavCounterKey } from './navigation'
  * screen — which is why a second counter could not use it. What travels now is a map keyed by
  * the counter, so every entry reads its own number and none of them knows about the others.
  *
- * <p><b>Both queries are declared unconditionally and each is switched on by its key.</b> Hooks
+ * <p><b>The queries are declared unconditionally and each is switched on by its key.</b> Hooks
  * may not be called in a condition, and a hook per counter would multiply with the list. React
  * Query folds the calls of the individual `NavItem`s together over the query key, so it stays
  * at one request per counter however many entries ask.
@@ -64,6 +83,14 @@ export function useNavCounters(
     retry: false,
   })
 
+  const myTickets = useQuery({
+    ...myTicketCountQuery(tenant),
+    enabled: known && counter === 'MY_TICKETS',
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+    retry: false,
+  })
+
   const counts: Partial<Record<NavCounterKey, number>> = {}
   if (clearing.data !== undefined) {
     // A batch credit waiting for its camt.054 holds payments nobody can assign yet. It counts
@@ -73,6 +100,11 @@ export function useNavCounters(
   }
   if (notices.data !== undefined) {
     counts.SUBSCRIPTION_NOTICES = notices.data.open
+  }
+  // Only what is new, not all there is to do: tickets are the normal state of a working day, and a
+  // number that never goes away is one nobody reads (frontend ADR-0127).
+  if (myTickets.data !== undefined) {
+    counts.MY_TICKETS = myTickets.data.unseen
   }
   // Only where a period is actually about to be locked. In hand bookkeeping a draft is the
   // normal state of an entry somebody is in the middle of, and a permanent badge for the

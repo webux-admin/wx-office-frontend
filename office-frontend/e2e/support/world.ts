@@ -32,6 +32,12 @@ export type World = Trade & {
     /** Role «Nur lesen», for the scenarios about rights. */
     reader: SeededUser
     /**
+     * Role «Administrator», who is given a ticket by the first one.
+     *
+     * <p>Only that scenario gives them any, so the number in their menu is the one it made.
+     */
+    colleague: SeededUser
+    /**
      * Role «Administrator», signed in and out by the login scenarios only.
      *
      * <p>A user of its own because a wrong password counts towards the lock after five

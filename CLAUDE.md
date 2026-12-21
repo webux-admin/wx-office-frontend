@@ -18,7 +18,7 @@ Stand der Module (in dieser Reihenfolge gebaut):
   Mandantenwechsel ändert ihn nicht (Backend ADR-0205). ✅ umgesetzt
 - **shell** — Seitenleiste, Kopfzeile, Navigation. ✅ umgesetzt
 - **dashboard** — die Übersicht, von jedem Benutzer selbst angeordnet: Widgets auf einem Raster von
-  zwölf Spalten, heute neun Kacheln mit Zahl, drei Listen, fünf Statistiken und **für jeden übrigen
+  zwölf Spalten, heute neun Kacheln mit Zahl, vier Listen, fünf Statistiken und **für jeden übrigen
   Bildschirm des Menüs eine Kachel, die dorthin führt** (`shortcut`). Diese kommen aus
   `visibleNavGroups` wie die Seitenleiste — eine Regel für Recht, Modulschalter und Superuser —,
   nur der Schlüssel steht in `SHORTCUT_KEYS`: **ein neuer Menüeintrag braucht dort eine Zeile**.
@@ -167,8 +167,16 @@ Stand der Module (in dieser Reihenfolge gebaut):
   zurück, und die Meldung sagt, wo das Ticket steht. Finger und Stift ziehen nur am Griff, damit die
   Seite rollt; das Menü der Karte (`ActionMenu`) kann alles, was die Maus kann, und unter 1024 px, wo
   eine Spalte steht, ist es der einzige Weg. Keine Bibliothek: `followPointer` liegt dafür in `src/lib`
-  und dient Übersicht und Board. Es fehlen «Meine Tickets», Kommentare, Phasen, Zeit und Anhänge
-  (ADR-0125, ADR-0126, Backend ADR-0213, ADR-0214)
+  und dient Übersicht und Board. Dazu **«Meine Tickets»** (`/meine-tickets`, erster Eintrag im Ordner):
+  was dem Benutzer zugewiesen und nicht abgeschlossen ist, in fünf Gruppen nach Termin, die der Server
+  nennt; der Status ist in der Zeile ein Knopf (`TicketStatusMenu`), und ein abgeschlossenes Ticket
+  verlässt die Liste nach der Antwort, der Fokus geht auf die Zeile, die nachrückt. Board und Seite
+  ändern den Status über dieselbe Schicht (`useTicketMoves`). Der Zähler `MY_TICKETS` zählt **nur
+  Neues** — von jemand anderem zugewiesen, noch nicht geöffnet — und verschwindet beim Öffnen
+  (`useTicketSeen`, für jeden geschickt, nie eine Meldung); **ein zugeklappter Ordner zeigt die Zahlen
+  seiner Einträge**, in jedem Modul. Auf der Übersicht steht dieselbe Liste als Widget `myTickets`, im
+  Standard, sobald es etwas zu zeigen gibt. Es fehlen Kommentare, Phasen, Zeit und Anhänge
+  (ADR-0125 bis ADR-0127, Backend ADR-0213 bis ADR-0215)
 - **contract** — Vertragsliste und Vertragsmaske unter `/vertraege`, hinter dem Modulschalter
   `CONTRACT`. Der Kunde kommt aus dem Nachschlageweg des Vertragsmoduls, die Positionen werden
   in einem Dialog erfasst und mit dem Vertrag gespeichert. Ein Produkt aus dem Katalog ist nur
