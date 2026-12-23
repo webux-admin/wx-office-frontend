@@ -347,6 +347,29 @@ Als Administrator des Laufs. Module, Projekt und Ticket legt das Szenario über 
 Dass niemand einen fremden Kommentar ändert und dass ein Haken das Speichern einer Kollegin nicht stört,
 steht in den Tests des Backends.
 
+### I4 Ein Projekt bekommt drei Phasen, ein Ticket kommt in eine, und nach «Konzept» steht «Umsetzung» in der Liste
+
+Als Administrator des Laufs. Module und ein internes Projekt ohne Phasen legt das Szenario über die
+REST-API an.
+
+1. **Ohne Phasen** — die Maske des Projekts zeigt keine Leiste, nur «Phasen einteilen». Ein Klick öffnet
+   die Liste, und «Neue Phase» hat den Fokus.
+2. **Drei Phasen** — «Konzept», «Umsetzung» und «Einführung», jede mit Enter: `201`, das Feld ist wieder
+   leer. «Fertig»: die Leiste nennt die drei in dieser Reihenfolge, «Konzept» ist die aktuelle
+   (`aria-current`), und der Kopf sagt «Aktuell: Konzept · 0 von 3 abgeschlossen».
+3. **Ticket in eine Phase** — im Register «Tickets» «Neues Ticket»: «Phase» steht auf «Konzept
+   (aktuell)». Titel tippen, «Umsetzung» wählen, speichern.
+4. **«Konzept» abschliessen** — zurück in «Stammdaten» nennt «Umsetzung» «0 von 1 erledigt». «Bearbeiten»,
+   «Abschliessen» bei «Konzept»: `200`. «Fertig»: «Konzept» ist abgeschlossen, «Umsetzung» die aktuelle.
+5. **Projektliste** — die Zeile des Projekts nennt «Umsetzung» und «1/3».
+6. **Zum Board** — «Umsetzung» in der Leiste führt auf «Alle Tickets» als Board, eingeschränkt auf Projekt
+   und Phase (`projekt=…&phase=…&ansicht=board`): das Feld «Phase» steht darauf, und «Offen» hält genau
+   das neue Ticket.
+
+Was zwei Leute gleichzeitig an den Phasen tun und was das Löschen einer Phase mit Tickets sagt, steht in
+den Tests des Backends; die Leiste mit null, einer und acht Phasen, ohne Ticketmodul und für jemanden,
+der nur liest, in den Tests des Frontends.
+
 ## Noch nicht abgedeckt
 
 Bewusst offen, als Kandidaten für die nächsten Szenarien:

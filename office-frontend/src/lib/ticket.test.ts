@@ -26,6 +26,7 @@ import {
   ticketBoardQuery,
   ticketBoardUrl,
   ticketBoardsKey,
+  currentTicketPhase,
   ticketComplaints,
   ticketCountText,
   ticketFilterOf,
@@ -35,6 +36,17 @@ import {
   ticketChangerName,
   ticketName,
   ticketPersonName,
+  ticketPhaseBoardPath,
+  ticketPhaseChoices,
+  ticketPhaseFilterChoices,
+  ticketPhaseFilterOf,
+  ticketPhaseFilterValue,
+  ticketPhaseLabel,
+  ticketPhaseMoveUrl,
+  ticketPhaseTotalsUrl,
+  ticketPhasesKey,
+  ticketPhasesUrl,
+  ticketsMovedText,
   ticketProjectKey,
   ticketProjectLabel,
   ticketProjectUrl,
@@ -54,7 +66,7 @@ import {
   withTicketView,
   type TicketFilter,
 } from './ticket'
-import type { Ticket, TicketAssignee } from './types'
+import type { Ticket, TicketAssignee, TicketPhaseChoice } from './types'
 
 const LOGO: Ticket = {
   id: 7,
@@ -96,8 +108,13 @@ const NARROWED: TicketFilter = {
   priority: 'URGENT',
   type: 'BUG',
   projectId: 12,
+  phase: null,
   overdue: true,
 }
+
+const CONCEPT: TicketPhaseChoice = { phaseId: 41, name: 'Konzept', completed: true, current: false }
+const BUILD: TicketPhaseChoice = { phaseId: 42, name: 'Umsetzung', completed: false, current: true }
+const LAUNCH: TicketPhaseChoice = { phaseId: 43, name: 'Einführung', completed: false, current: false }
 
 describe('constants', () => {
   it('ticketModuleTest', () => {
@@ -203,6 +220,37 @@ describe('the filter in the address', () => {
     ).toEqual(NO_TICKET_FILTER)
   })
 
+  it('ticketFilterWithAPhaseTest', () => {
+    const filter: TicketFilter = { ...NO_TICKET_FILTER, projectId: 12, phase: 42 }
+
+    expect(ticketSearchOf(filter)).toBe('projekt=12&phase=42')
+    expect(ticketFilterOf(new URLSearchParams('projekt=12&phase=42'))).toEqual(filter)
+    expect(ticketSearchOf({ ...filter, phase: 'NONE' })).toBe('projekt=12&phase=ohne')
+    expect(ticketFilterOf(new URLSearchParams('projekt=12&phase=ohne')).phase).toBe('NONE')
+  })
+
+  /** A phase belongs to one project; without it the backend would refuse the address. */
+  it('ticketFilterWithAPhaseAndNoProjectTest', () => {
+    expect(ticketFilterOf(new URLSearchParams('phase=42'))).toEqual(NO_TICKET_FILTER)
+    expect(ticketSearchOf({ ...NO_TICKET_FILTER, phase: 42 })).toBe('')
+    expect(ticketFilterOf(new URLSearchParams('projekt=12&phase=alle')).phase).toBeNull()
+  })
+
+  it('ticketPhaseFilterTest', () => {
+    expect(ticketPhaseFilterValue(null)).toBe('')
+    expect(ticketPhaseFilterValue(42)).toBe('42')
+    expect(ticketPhaseFilterValue('NONE')).toBe('ohne')
+    expect(ticketPhaseFilterOf('ohne')).toBe('NONE')
+    expect(ticketPhaseFilterOf('42')).toBe(42)
+    expect(ticketPhaseFilterOf('')).toBeNull()
+    expect(ticketPhaseFilterOf('-1')).toBeNull()
+  })
+
+  it('ticketPhaseBoardPathTest', () => {
+    expect(ticketPhaseBoardPath(12, 42)).toBe('/tickets?projekt=12&phase=42&ansicht=board')
+    expect(ticketPhaseBoardPath(12, 'NONE')).toBe('/tickets?projekt=12&phase=ohne&ansicht=board')
+  })
+
   it('ticketFilterCutsAnEndlessSearchTest', () => {
     expect(ticketFilterOf(new URLSearchParams({ suche: 'x'.repeat(500) })).search).toHaveLength(200)
   })
@@ -230,6 +278,7 @@ describe('the filter in the address', () => {
     expect(isTicketFilterNarrowed(NO_TICKET_FILTER)).toBe(false)
     expect(isTicketFilterNarrowed({ ...NO_TICKET_FILTER, search: '   ' })).toBe(false)
     expect(isTicketFilterNarrowed({ ...NO_TICKET_FILTER, status: 'ALL' })).toBe(true)
+    expect(isTicketFilterNarrowed({ ...NO_TICKET_FILTER, phase: 'NONE' })).toBe(true)
   })
 })
 
@@ -255,6 +304,22 @@ describe('ticketsQuery', () => {
       'DONE',
       'DISCARDED',
     ])
+  })
+
+  it('ticketsQueryOfAPhaseTest', () => {
+    const phased: TicketFilter = { ...NO_TICKET_FILTER, projectId: 12, phase: 42 }
+
+    expect(ticketsQuery(phased, 0)).toBe('projectId=12&phaseId=42&page=0&size=50')
+    expect(ticketsQuery({ ...phased, phase: 'NONE' }, 0)).toBe(
+      'projectId=12&withoutPhase=true&page=0&size=50',
+    )
+    expect(ticketBoardQuery(phased)).toBe('projectId=12&phaseId=42')
+  })
+
+  /** The register of a project holds a phase before the project is named in the filter. */
+  it('ticketsQueryOfAPhaseWithoutAProjectTest', () => {
+    expect(ticketsQuery({ ...NO_TICKET_FILTER, phase: 42 }, 0)).toBe('page=0&size=50')
+    expect(ticketBoardQuery({ ...NO_TICKET_FILTER, phase: 'NONE' })).toBe('')
   })
 
   /** A person and nobody at once is refused by the backend. */
@@ -412,11 +477,69 @@ describe('the people', () => {
   })
 })
 
+describe('the phases of a ticket', () => {
+  it('ticketPhaseUrlsTest', () => {
+    expect(ticketPhasesUrl(4, 12)).toBe('/api/tenants/4/tickets/lookups/phases?projectId=12')
+    expect(ticketPhaseTotalsUrl(4, 12)).toBe('/api/tenants/4/tickets/totals/by/phase?projectId=12')
+    expect(ticketPhaseMoveUrl(4)).toBe('/api/tenants/4/tickets/phase')
+  })
+
+  it('ticketPhasesKeyTest', () => {
+    expect(ticketPhasesKey(4, 12)).toEqual([...ticketsKey(4), 'phases', 12])
+    expect(ticketPhasesKey(4, null).at(-1)).toBeNull()
+  })
+
+  it('ticketPhaseLabelTest', () => {
+    expect(ticketPhaseLabel(BUILD)).toBe('Umsetzung (aktuell)')
+    expect(ticketPhaseLabel(CONCEPT)).toBe('Konzept (abgeschlossen)')
+    expect(ticketPhaseLabel(LAUNCH)).toBe('Einführung')
+  })
+
+  /** A completed phase takes no new ticket; the one a ticket stands in stays chosen. */
+  it('ticketPhaseChoicesTest', () => {
+    expect(ticketPhaseChoices([CONCEPT, BUILD, LAUNCH], null)).toEqual([
+      { value: '', label: 'Ohne Phase', quiet: true },
+      { value: '42', label: 'Umsetzung (aktuell)', quiet: false },
+      { value: '43', label: 'Einführung', quiet: false },
+    ])
+    expect(ticketPhaseChoices([CONCEPT, BUILD], 41).map(({ value }) => value)).toEqual([
+      '',
+      '41',
+      '42',
+    ])
+  })
+
+  it('ticketPhaseChoicesWithoutPhasesTest', () => {
+    expect(ticketPhaseChoices([], null)).toEqual([{ value: '', label: 'Ohne Phase', quiet: true }])
+  })
+
+  it('ticketPhaseFilterChoicesTest', () => {
+    expect(ticketPhaseFilterChoices([CONCEPT, BUILD])).toEqual([
+      { value: '', label: 'Alle', quiet: true },
+      { value: '41', label: 'Konzept (abgeschlossen)', quiet: true },
+      { value: '42', label: 'Umsetzung (aktuell)', quiet: false },
+      { value: 'ohne', label: 'Ohne Phase', quiet: true },
+    ])
+  })
+
+  it('currentTicketPhaseTest', () => {
+    expect(currentTicketPhase([CONCEPT, BUILD, LAUNCH])).toBe(42)
+    expect(currentTicketPhase([CONCEPT])).toBeNull()
+    expect(currentTicketPhase([])).toBeNull()
+  })
+
+  it('ticketsMovedTextTest', () => {
+    expect(ticketsMovedText(3, 'Umsetzung')).toBe('3 Tickets sind in der Phase «Umsetzung».')
+    expect(ticketsMovedText(1, null)).toBe('1 Ticket ist ohne Phase.')
+  })
+})
+
 describe('the form', () => {
   it('newTicketFormTest', () => {
     expect(newTicketForm()).toEqual({
       title: '',
       projectId: null,
+      phaseId: null,
       assigneeUserId: '',
       priority: 'NORMAL',
       dueDate: '',
@@ -426,17 +549,20 @@ describe('the form', () => {
     })
   })
 
-  /** «Speichern und nächstes»: project and person go on, everything else starts over. */
+  /** «Speichern und nächstes»: project, phase and person go on, everything else starts over. */
   it('newTicketFormKeepsProjectAndPersonTest', () => {
-    const next = newTicketForm(toTicketForm({ ...LOGO, priority: 'URGENT', type: 'BUG' }))
+    const next = newTicketForm(
+      toTicketForm({ ...LOGO, phaseId: 42, priority: 'URGENT', type: 'BUG' }),
+    )
 
-    expect(next).toEqual({ ...newTicketForm(), projectId: 12, assigneeUserId: '31' })
+    expect(next).toEqual({ ...newTicketForm(), projectId: 12, phaseId: 42, assigneeUserId: '31' })
   })
 
   it('toTicketFormTest', () => {
     expect(toTicketForm(LOGO)).toEqual({
       title: 'Logo ersetzen',
       projectId: 12,
+      phaseId: null,
       assigneeUserId: '31',
       priority: 'HIGH',
       dueDate: '2026-12-31',
@@ -466,6 +592,7 @@ describe('the form', () => {
   it('toTicketRequestTest', () => {
     expect(toTicketRequest({ ...toTicketForm(LOGO), title: ' Logo ersetzen ' }, 3)).toEqual({
       projectId: 12,
+      phaseId: null,
       title: 'Logo ersetzen',
       description: 'Das **neue** Logo',
       type: 'TASK',
@@ -500,6 +627,7 @@ describe('the form', () => {
 
     expect(areTicketDetailsChanged({ ...before, status: 'DONE' }, before)).toBe(false)
     expect(areTicketDetailsChanged({ ...before, dueDate: '' }, before)).toBe(true)
+    expect(areTicketDetailsChanged({ ...before, phaseId: 42 }, before)).toBe(true)
   })
 })
 
@@ -548,6 +676,15 @@ describe('rebaseTicketForm', () => {
     const next = { ...LOGO, title: 'Logo entfernen', lockVersion: 4 }
 
     expect(rebaseTicketForm(form, LOGO, next)).toEqual({ form, basis: LOGO })
+  })
+
+  /** Somebody put the ticket into a phase while the title was typed: both stay. */
+  it('rebaseTicketFormWithAPhaseFromElsewhereTest', () => {
+    const next: Ticket = { ...LOGO, phaseId: 42, lockVersion: 4 }
+
+    const moved = rebaseTicketForm({ ...toTicketForm(LOGO), title: 'Logo tauschen' }, LOGO, next)
+
+    expect(moved.form).toMatchObject({ title: 'Logo tauschen', phaseId: 42 })
   })
 
   /** Both chose the same: nothing to argue about. */

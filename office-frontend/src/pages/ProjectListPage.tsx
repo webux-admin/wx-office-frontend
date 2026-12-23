@@ -34,6 +34,7 @@ import {
   projectsUrl,
   type ProjectKindFilter,
 } from '../lib/project'
+import { projectPhaseText } from '../lib/projectPhase'
 import type { Page, Project, ProjectStatus } from '../lib/types'
 
 /** Where the mask returns to, and what its back link says. */
@@ -50,6 +51,10 @@ const ORIGIN = originState(PROJECT_PATH, 'Projekte')
  *
  * <p>An internal project says «Intern» where the customer stands, and the filter «Art» asks the
  * backend for customer projects or internal ones only (backend ADR-0211).
+ *
+ * <p>The column «Phase» stands where a project of the page has phases, and names the current one,
+ * as the backend works it out from one query for the page (backend ADR-0217). A page of projects
+ * without phases looks as it did before.
  */
 export function ProjectListPage() {
   return (
@@ -84,6 +89,7 @@ function ProjectList({ tenantId }: { tenantId: number }) {
 
   const result = projects.data ?? emptyPage<Project>()
   const filtered = search.term !== '' || status !== '' || kind !== ''
+  const phased = result.content.some((project) => project.phases != null)
 
   const columns: Column<Project>[] = [
     {
@@ -138,6 +144,7 @@ function ProjectList({ tenantId }: { tenantId: number }) {
         </span>
       ),
     },
+    ...(phased ? [phaseColumn] : []),
     {
       key: 'status',
       header: 'Status',
@@ -244,4 +251,26 @@ function ProjectList({ tenantId }: { tenantId: number }) {
       </div>
     </>
   )
+}
+
+/**
+ * The current phase of a project, or that all are completed; empty for a project without phases.
+ * How many are completed stands beside it, quieter.
+ */
+const phaseColumn: Column<Project> = {
+  key: 'phase',
+  header: 'Phase',
+  hideBelow: 'sm',
+  render: (project) =>
+    project.phases == null ? null : (
+      <span className="inline-flex flex-wrap items-baseline gap-x-2">
+        <span className={project.phases.currentName == null ? 'text-text-tertiary' : 'text-text-primary'}>
+          {projectPhaseText(project.phases)}
+        </span>
+        <span className="text-small text-text-tertiary tabular-nums">
+          {project.phases.completed}/{project.phases.total}
+          <span className="sr-only"> abgeschlossen</span>
+        </span>
+      </span>
+    ),
 }

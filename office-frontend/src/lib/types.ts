@@ -6183,7 +6183,48 @@ export type Project = {
   changedAt?: string | null
   changedBy?: string | null
   version?: number | null
+  /** How far it is through its phases; absent for a project without any (backend ADR-0217). */
+  phases?: ProjectPhaseProgress | null
 }
+
+/** How far a project is through its phases (`ProjectDto.Phases`). */
+export type ProjectPhaseProgress = {
+  /** The first phase that is not completed; absent when every one is. */
+  currentName?: string | null
+  completed: number
+  total: number
+}
+
+/** One phase of a project (`ProjectPhaseDto`), in the order of the project. */
+export type ProjectPhase = {
+  id: number
+  name: string
+  /** ISO date, `yyyy-mm-dd`. */
+  startDate?: string | null
+  /** ISO date, `yyyy-mm-dd`. */
+  endDate?: string | null
+  /** When it was completed; absent while it is open. A date never completes it. */
+  completedAt?: string | null
+  /** The first one that is not completed, as the backend works it out. */
+  current: boolean
+  /** Not completed and its end lies before today in Zurich, by the backend's count. */
+  overdue: boolean
+  lockVersion: number
+}
+
+/** What adding or changing a phase sends (`ProjectPhaseRequest`); a new one has no version. */
+export type ProjectPhaseRequest = {
+  name: string
+  startDate: string | null
+  endDate: string | null
+  lockVersion: number | null
+}
+
+/** Completing or opening a phase again, on the state that was seen (`ProjectPhaseStateRequest`). */
+export type ProjectPhaseStateRequest = { lockVersion: number }
+
+/** Every phase of the project, in the new order (`ProjectPhaseOrderRequest`). */
+export type ProjectPhaseOrderRequest = { phaseIds: number[] }
 
 /** What the project form sends, for a `POST` as well as for a `PUT` (`ProjectRequest`). */
 export type ProjectRequest = {
@@ -7775,6 +7816,9 @@ export type TicketRow = {
   /** Absent once the project is gone. */
   projectNumber?: string | null
   projectName?: string | null
+  /** The phase of the project it stands in; absent for none (backend ADR-0217). */
+  phaseId?: number | null
+  phaseName?: string | null
   /** Who takes care of it; absent for nobody. */
   assigneeUserId?: number | null
   assigneeName?: string | null
@@ -7921,6 +7965,8 @@ export type TicketStatusRequest = {
 /** What the ticket form sends, for a `POST` as well as for a `PUT` (`TicketRequest`). */
 export type TicketRequest = {
   projectId: number
+  /** A phase of that project, `null` for none; a completed one is refused unless it stays. */
+  phaseId: number | null
   title: string
   description: string | null
   type: TicketType
@@ -7945,6 +7991,29 @@ export type TicketProjectChoice = {
   /** `false` for a completed or archived project, which takes no new ticket. */
   takesTickets: boolean
 }
+
+/** A phase a ticket can stand in, or be looked for in (`PhaseChoice`). */
+export type TicketPhaseChoice = {
+  phaseId: number
+  name: string
+  /** A completed phase takes no new ticket; those in it stay. */
+  completed: boolean
+  current: boolean
+}
+
+/**
+ * How far the tickets of one phase are (`PhaseTotal`); the last row of the answer, without
+ * `phaseId` and `name`, counts the tickets without a phase. A discarded ticket counts nowhere.
+ */
+export type TicketPhaseTotal = {
+  phaseId?: number | null
+  name?: string | null
+  tickets: number
+  done: number
+}
+
+/** Tickets of one project put into one of its phases, or into none (`TicketPhaseRequest`). */
+export type TicketPhaseRequest = { ticketIds: number[]; phaseId: number | null }
 
 /** A person a ticket can be given to (`AssigneeChoice`). */
 export type TicketAssignee = {

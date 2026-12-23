@@ -347,6 +347,7 @@ describe('«Neues Ticket»', () => {
         url: '/api/tenants/1/tickets',
         body: {
           projectId: 12,
+          phaseId: null,
           title: 'Favicon fehlt',
           description: 'Auf jeder Seite',
           type: 'BUG',

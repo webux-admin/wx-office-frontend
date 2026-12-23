@@ -124,6 +124,7 @@ describe('TicketPage', () => {
         url: '/api/tenants/1/tickets/7',
         body: {
           projectId: 12,
+          phaseId: null,
           title: 'Logo tauschen',
           description: 'Aus dem neuen Handbuch',
           type: 'BUG',

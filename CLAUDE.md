@@ -147,12 +147,24 @@ Stand der Module (in dieser Reihenfolge gebaut):
   (`SegmentedControl` «Art», Vorgabe Kundenprojekt): intern blendet Kunde und Kontaktperson aus und
   schickt beide leer, denn **`partnerId` leer heisst intern** (`isInternalProject`), ein weiteres
   Feld gibt es nicht. An einem Kundenprojekt, das nicht mehr offen ist, ist «Internes Projekt»
-  gesperrt. Die Liste zeigt «Intern» in der Spalte Kunde und filtert mit «Art» (Backend ADR-0211)
+  gesperrt. Die Liste zeigt «Intern» in der Spalte Kunde und filtert mit «Art» (Backend ADR-0211). Über
+  «Stammdaten» steht die Leiste **«Phasen»** (`ProjectPhases`): von links nach rechts als echte geordnete
+  Liste, abgeschlossene mit Haken, die aktuelle hervorgehoben (`aria-current`), überfällige markiert,
+  jedes auch in Worten; sie bricht um, auf dem Telefon bis zu einer Phase je Zeile. **Was aktuell und
+  überfällig ist, sagt der Server.** «Bearbeiten» macht daraus eine Liste, in der jeder Schritt sofort
+  gespeichert wird — anfügen mit Enter, `RowOrderButtons`, «Abschliessen», Umbenennen und Löschen im Menü —,
+  nacheinander auf dem neuesten Stand (`projectPhaseWriteScope`); Getipptes gehört zur einen Frage der
+  Maske (`lib/projectPhase`, `hasPhaseDrafts`), und «Speichern» oder «Fertig» bleiben dann offen und
+  weisen darauf hin. Ohne Phasen sieht ein Leser nichts, wer schreiben darf «Phasen einteilen». Mit Modul
+  Tickets und `TICKET_READ` nennt jede Phase «3 von 5 erledigt» und führt zum Board von «Alle Tickets»,
+  eingeschränkt auf Projekt und Phase (`ticketPhaseBoardPath`); sonst wird nichts zu Tickets gefragt. Wer
+  eine Phase mit offenen Tickets abschliesst, liest, wie viele es sind. Die Liste zeigt die Spalte «Phase»
+  nur, wo ein Projekt der Seite Phasen hat (ADR-0129, Backend ADR-0217)
 - **ticket** — Tickets hinter dem Modulschalter `TICKET`, im Bau: «Alle Tickets» (`/tickets`) im
   Ordner «Tickets» nach «Projekte», die Maske `/tickets/:id` und das Register «Tickets» am Projekt,
   das nur `TICKET_READ` braucht und nicht die Zeiterfassung (`?register=tickets` öffnet es). Liste und
   Register sind **dieselbe** `TicketTable` mit `TicketFilters`; der Filter von «Alle Tickets» steht in
-  der Adresse, die Namen (`suche`, `status`, `person`, `prioritaet`, `art`, `projekt`,
+  der Adresse, die Namen (`suche`, `status`, `person`, `prioritaet`, `art`, `projekt`, `phase`,
   `ueberfaellig`) sind ein Vertrag. Reihenfolge und **«überfällig» kommen vom Server** und werden hier
   nie gerechnet; Priorität und Status stehen als Wort. «Neues Ticket» ist ein Dialog aus
   `useNewTicket`, «Speichern und nächstes» behält Projekt und Person. Angekreuzte Zeilen gehen mit
@@ -183,8 +195,15 @@ Stand der Module (in dieser Reihenfolge gebaut):
   keinen Kommentar, sondern bleibt offen und weist darauf hin. Kommentare und Verlauf sind eine Liste, die
   ältesten oben; **die Sätze des Verlaufs entstehen hier** (`ticketHistoryText`), Zeiten stehen in
   Zürcher Zeit (`formatZurichDateTime`). Karte und Liste zeigen «3/5» und die Zahl der Kommentare nur,
-  wenn es etwas zu zählen gibt (`TicketCountMarks`). Es fehlen Phasen, Zeit und Anhänge
-  (ADR-0125 bis ADR-0128, Backend ADR-0213 bis ADR-0216)
+  wenn es etwas zu zählen gibt (`TicketCountMarks`). Dazu die **Phase**: Liste und Board filtern mit
+  «Phase» (`phase` in der Adresse, `ohne` für «Ohne Phase»), nur wo ein Projekt gewählt oder gegeben ist, und
+  ein anderes Projekt nimmt sie weg; «Neues Ticket» beginnt in der aktuellen Phase des Projekts, wer sie
+  herausnimmt, behält sie leer; das schnelle Ticket auf einem Board einer Phase kommt in diese Phase und
+  sagt es, auf einer abgeschlossenen gibt es keines. Maske und Dialog zeigen «Phase» nur bei einem Projekt
+  mit Phasen (`TicketPhaseField`, `useTicketPhases`), eine abgeschlossene nur, wo das Ticket schon steht.
+  Angekreuzte Zeilen eines Projekts gehen mit «In Phase verschieben …» in eine Phase, alle oder keine. Die
+  Karte bleibt, wie sie war; die Liste nennt die Phase unter dem Projekt oder in einer Spalte, solange eine
+  Zeile eine hat. Es fehlen Zeit und Anhänge (ADR-0125 bis ADR-0129, Backend ADR-0213 bis ADR-0217)
 - **contract** — Vertragsliste und Vertragsmaske unter `/vertraege`, hinter dem Modulschalter
   `CONTRACT`. Der Kunde kommt aus dem Nachschlageweg des Vertragsmoduls, die Positionen werden
   in einem Dialog erfasst und mit dem Vertrag gespeichert. Ein Produkt aus dem Katalog ist nur

@@ -132,7 +132,39 @@ function customers(): string[] {
   )
 }
 
+/** The header of the list, column by column. */
+const headers = () => [...container.querySelectorAll('thead th')].map((cell) => cell.textContent ?? '')
+
+/** The text of the column «Phase», row by row. */
+function phasesShown(): string[] {
+  const column = headers().indexOf('Phase')
+  return [...container.querySelectorAll('tbody tr')].map(
+    (row) => row.querySelectorAll('td')[column]?.textContent ?? '',
+  )
+}
+
 describe('ProjectListPage', () => {
+  /** The current phase comes with the page; a project without phases leaves its cell empty. */
+  it('projectListPageShowsTheCurrentPhaseTest', async () => {
+    rows = [
+      { ...SHOWROOM, phases: { currentName: 'Umsetzung', completed: 1, total: 3 } },
+      YEAR_END,
+      { ...SHOWROOM, id: 8, projectNumber: 'P-00008', phases: { completed: 2, total: 2 } },
+    ]
+    await render()
+
+    expect(phasesShown()).toEqual(['Umsetzung1/3 abgeschlossen', '', 'Alle abgeschlossen2/2 abgeschlossen'])
+    // One question for the page, none per project.
+    expect(requested).toHaveLength(1)
+  })
+
+  /** A page of projects without phases looks as before: no column that stands empty. */
+  it('projectListPageWithoutPhasesTest', async () => {
+    await render()
+
+    expect(headers()).not.toContain('Phase')
+  })
+
   it('projectListPageShowsTheProjectsTest', async () => {
     await render()
 

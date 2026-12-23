@@ -17,6 +17,7 @@ import { TicketBoardColumn } from './TicketBoardColumn'
 import { LiftedTicketCard, TicketCard } from './TicketCard'
 import { useTicketBoard } from './useTicketBoard'
 import { useTicketDrag } from './useTicketDrag'
+import { useTicketPhases } from './useTicketPhases'
 
 /**
  * The tickets of a filter in four columns, one per status: the board of «Alle Tickets» and of the
@@ -29,6 +30,9 @@ import { useTicketDrag } from './useTicketDrag'
  *
  * <p>Without `TICKET_WRITE` the board can be looked at, and nothing on it moves; the same goes for
  * a card of an archived project.
+ *
+ * <p>Narrowed to a phase, a ticket written down at the head of «Offen» goes into that phase. A
+ * completed phase takes no new ticket, so its board offers none (frontend ADR-0129).
  *
  * @param filter the filter as the backend is asked, the search settled
  * @param showsProject off where every card stands on the same project
@@ -56,6 +60,9 @@ export function TicketBoard({
   const surface = useRef<HTMLDivElement>(null)
   const movable = (ticket: TicketRow) => mayWrite && ticket.editable
   const { drag, lifted, onPointerDown } = useTicketDrag(surface, board, movable, move)
+  const { phases } = useTicketPhases(tenantId, typeof filter.phase === 'number' ? filter.projectId : null)
+  const phase = phases.find((candidate) => candidate.phaseId === filter.phase) ?? null
+  const writes = onCreated !== undefined && phase?.completed !== true
 
   /** The column that shows where there is room for one only. */
   const [onScreen, setOnScreen] = useState<TicketStatus>('OPEN')
@@ -180,7 +187,7 @@ export function TicketBoard({
             onScreen={onScreen === column.status}
             onShowInList={() => onShowInList(column.status)}
             action={
-              column.status === 'OPEN' && onCreated !== undefined ? (
+              column.status === 'OPEN' && writes ? (
                 <span ref={add}>
                   <IconButton label="Ticket direkt erfassen" onClick={() => setWriting(!writing)}>
                     <Plus size={16} aria-hidden />
@@ -208,11 +215,12 @@ export function TicketBoard({
               )
             }
           >
-            {column.status === 'OPEN' && writing && onCreated !== undefined && (
+            {column.status === 'OPEN' && writing && writes && (
               <QuickTicket
                 tenantId={tenantId}
                 projectId={filter.projectId}
                 asksProject={showsProject}
+                phase={phase}
                 onCreated={onCreated}
                 onClose={() => {
                   setWriting(false)

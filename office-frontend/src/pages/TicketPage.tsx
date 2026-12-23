@@ -58,8 +58,10 @@ import {
   TicketTypeField,
 } from './ticket/TicketFields'
 import { TicketDueDate, TicketStatusBadge, TicketTime } from './ticket/TicketMarks'
+import { TicketPhaseField } from './ticket/TicketPhaseField'
 import { TicketProjectField } from './ticket/TicketProjectField'
 import { TicketTimeline } from './ticket/TicketTimeline'
+import { useTicketPhases } from './ticket/useTicketPhases'
 import { useTicketSeen } from './ticket/useTicketSeen'
 
 /**
@@ -120,6 +122,8 @@ function TicketMask({ tenantId, ticket }: { tenantId: number; ticket: Ticket }) 
   }
   const { form, basis } = work
   const before = toTicketForm(basis)
+  // A project without phases asks nothing about them (backend ADR-0217).
+  const { phases } = useTicketPhases(tenantId, form.projectId)
 
   const timeline = useQuery({
     queryKey: ticketTimelineKey(tenantId, ticket.id),
@@ -231,10 +235,10 @@ function TicketMask({ tenantId, ticket }: { tenantId: number; ticket: Ticket }) 
     if (check()) save.mutate(form)
   }
 
+  // A refusal of the phase has no field to stand at where the project has no phases on screen.
+  const shownFields = TICKET_FORM_FIELDS.filter((field) => field !== 'phaseId' || phases.length > 0)
   const failure =
-    save.error !== null && !isToldByFields(save.error, TICKET_FORM_FIELDS)
-      ? save.error
-      : take.error
+    save.error !== null && !isToldByFields(save.error, shownFields) ? save.error : take.error
   const outdated = save.error instanceof ApiError && save.error.status === 409
   const signedIn = user?.userId
   const mayTake = editable && signedIn !== undefined && basis.assigneeUserId !== signedIn
@@ -369,10 +373,19 @@ function TicketMask({ tenantId, ticket }: { tenantId: number; ticket: Ticket }) 
                 }),
               }}
               takingNew
-              onChange={(projectId) => change({ projectId })}
+              // Another project leaves the phase behind, unless one of its own is chosen.
+              onChange={(projectId) => change({ projectId, phaseId: null })}
               error={errors.projectId}
               disabled={!editable}
               required
+            />
+            <TicketPhaseField
+              phases={phases}
+              keptPhaseId={form.projectId === basis.projectId ? (basis.phaseId ?? null) : null}
+              form={form}
+              onChange={(phaseId) => change({ phaseId })}
+              error={errors.phaseId}
+              disabled={!editable}
             />
           </div>
         </Panel>

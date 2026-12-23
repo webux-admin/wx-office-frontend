@@ -267,6 +267,91 @@ test('I3 Ein Kommentar, ein abgehakter Punkt und ein neuer Status stehen nach de
   })
 })
 
+test('I4 Ein Projekt bekommt drei Phasen, ein Ticket kommt in eine, und nach «Konzept» steht «Umsetzung» in der Liste', async ({
+  page,
+}) => {
+  const { tenant, users } = world()
+  const api = await Api.signIn(BACKEND_URL, users.admin.username, users.admin.password)
+  await writeTicket(api, unique('Vorher'))
+  const name = unique('Relaunch')
+  const project = await api.post<{ id: number }>(`/api/tenants/${tenant.id}/projects`, {
+    name,
+    partnerId: null,
+  })
+  await api.dispose()
+  const title = unique('Startseite umsetzen')
+  const phases = page.getByRole('list', { name: 'Phasen' })
+  const step = (phase: string) => phases.getByRole('listitem').filter({ hasText: phase })
+
+  await test.step('Ohne Phasen steht nur «Phasen einteilen» da', async () => {
+    await page.goto(`/projekte/${project.id}`)
+    await expect(page.getByRole('heading', { level: 1, name })).toBeVisible()
+    await expect(phases).toHaveCount(0)
+    await page.getByRole('button', { name: 'Phasen einteilen' }).click()
+    await expect(field(page, 'Neue Phase')).toBeFocused()
+  })
+
+  await test.step('Drei Phasen, jede mit Enter', async () => {
+    for (const phase of ['Konzept', 'Umsetzung', 'Einführung']) {
+      const added = page.waitForResponse((answer) => /\/phases$/.test(answer.url()))
+      await field(page, 'Neue Phase').fill(phase)
+      await field(page, 'Neue Phase').press('Enter')
+      expect((await added).status()).toBe(201)
+      await expect(field(page, 'Neue Phase')).toHaveValue('')
+    }
+    await page.getByRole('button', { name: 'Fertig' }).click()
+
+    await expect(phases.getByRole('listitem')).toHaveText([/^Konzept/, /^Umsetzung/, /^Einführung/])
+    await expect(step('Konzept')).toHaveAttribute('aria-current', 'step')
+    await expect(page.getByText('Aktuell: Konzept · 0 von 3 abgeschlossen')).toBeVisible()
+  })
+
+  await test.step('«Neues Ticket» beginnt in der aktuellen Phase; es kommt in «Umsetzung»', async () => {
+    await page.getByRole('tab', { name: 'Tickets' }).click()
+    await page.getByRole('button', { name: 'Neues Ticket' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Neues Ticket' })
+    await expect(field(dialog, 'Phase')).toHaveValue('Konzept (aktuell)')
+    await field(dialog, 'Titel').fill(title)
+    // The list of a choice floats over the page, outside of the dialog; the filter «Phase» of the
+    // register behind it has the same label.
+    await field(dialog, 'Phase').fill('Umsetzung')
+    await page.getByRole('option', { name: 'Umsetzung', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Speichern', exact: true }).click()
+    await expect(dialog).toBeHidden()
+  })
+
+  await test.step('«Konzept» abschliessen: «Umsetzung» ist die aktuelle Phase', async () => {
+    await page.getByRole('tab', { name: 'Stammdaten' }).click()
+    await expect(step('Umsetzung')).toContainText('0 von 1 erledigt')
+    await page.getByRole('button', { name: 'Bearbeiten' }).click()
+    const completed = page.waitForResponse((answer) => /\/phases\/\d+\/complete$/.test(answer.url()))
+    await page.getByRole('button', { name: '«Konzept» abschliessen' }).click()
+    expect((await completed).status()).toBe(200)
+    await page.getByRole('button', { name: 'Fertig' }).click()
+
+    await expect(step('Konzept')).toContainText('Abgeschlossen')
+    await expect(step('Umsetzung')).toHaveAttribute('aria-current', 'step')
+  })
+
+  await test.step('Die Projektliste nennt «Umsetzung»', async () => {
+    await page.goto('/projekte')
+    await field(page, 'Suchen').fill(name)
+    const row = page.getByRole('row').filter({ hasText: name })
+    await expect(row).toContainText('Umsetzung')
+    await expect(row).toContainText('1/3')
+  })
+
+  await test.step('Die Phase führt zum Board, auf sie eingeschränkt', async () => {
+    await page.goto(`/projekte/${project.id}`)
+    await step('Umsetzung').getByRole('link', { name: 'Umsetzung' }).click()
+
+    await expect(page).toHaveURL(new RegExp(`/tickets\\?projekt=${project.id}&phase=\\d+&ansicht=board$`))
+    await expect(field(page, 'Phase')).toHaveValue('Umsetzung (aktuell)')
+    await expect(card(page, 'Offen', title)).toBeVisible()
+    await expect(column(page, 'Offen').getByRole('listitem')).toHaveCount(1)
+  })
+})
+
 /**
  * Switches projects and tickets on, where they are not, and writes a ticket nobody has.
  *

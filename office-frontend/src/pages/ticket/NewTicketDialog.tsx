@@ -12,6 +12,7 @@ import { isToldByFields } from '../../lib/fieldErrors'
 import {
   TICKET_DESCRIPTION_MAX_LENGTH,
   TICKET_FORM_FIELDS,
+  currentTicketPhase,
   isTicketFormChanged,
   newTicketForm,
   ticketComplaints,
@@ -29,14 +30,19 @@ import {
   TicketTitleField,
   TicketTypeField,
 } from './TicketFields'
+import { TicketPhaseField } from './TicketPhaseField'
 import { TicketProjectField, type NamedProject } from './TicketProjectField'
+import { useTicketPhases } from './useTicketPhases'
 
 /**
  * «Neues Ticket»: the title first, then what decides who does it and when.
  *
- * <p>«Speichern und nächstes» stays open for the next one. Project and person stay, everything
- * else starts over, and the focus is back in the title — so three tickets on one project are
- * three titles and three presses.
+ * <p>«Speichern und nächstes» stays open for the next one. Project, phase and person stay,
+ * everything else starts over, and the focus is back in the title — so three tickets on one
+ * project are three titles and three presses.
+ *
+ * <p>A project with phases starts the ticket in its current phase. Whoever takes it out keeps it
+ * empty; another project starts in its own current one (backend ADR-0217).
  *
  * @param project the project it is opened from; the dialog then names it instead of asking
  * @param onCreated told every ticket as it was stored, and whether the dialog is done
@@ -64,6 +70,19 @@ export function NewTicketDialog({
   // The one written down just before, while the dialog stays open for the next.
   const [previous, setPrevious] = useState<Ticket | null>(null)
 
+  const { phases, ready } = useTicketPhases(tenantId, form.projectId)
+  // The project whose current phase was offered already: once, so «Ohne Phase» stays chosen.
+  const [preset, setPreset] = useState<number | null>(null)
+  if (ready && form.projectId !== null && preset !== form.projectId) {
+    setPreset(form.projectId)
+    const phaseId = currentTicketPhase(phases)
+    if (phaseId !== null && form.phaseId === null) {
+      setForm((current) => ({ ...current, phaseId }))
+      // Given with the project the dialog was opened from, it is no change of the user's.
+      if (start.projectId === form.projectId) setStart((current) => ({ ...current, phaseId }))
+    }
+  }
+
   // Called with whether another one follows.
   const save = useMutation<Ticket, Error, boolean>({
     mutationFn: () =>
@@ -90,8 +109,12 @@ export function NewTicketDialog({
     if (checks.check()) save.mutate(next)
   }
 
-  // A refusal of the project has no field to stand at where the dialog only names it.
-  const shown = TICKET_FORM_FIELDS.filter((field) => field !== 'projectId' || project === undefined)
+  // A refusal of the project has no field to stand at where the dialog only names it, and one of
+  // the phase none where the project has no phases.
+  const shown = TICKET_FORM_FIELDS.filter(
+    (field) =>
+      (field !== 'projectId' || project === undefined) && (field !== 'phaseId' || phases.length > 0),
+  )
   const fields = { form, onChange: change, errors: checks.errors }
   return (
     <Dialog
@@ -136,11 +159,19 @@ export function NewTicketDialog({
               tenantId={tenantId}
               projectId={form.projectId}
               takingNew
-              onChange={(projectId) => change({ projectId })}
+              // A phase belongs to the project it was chosen with.
+              onChange={(projectId) => change({ projectId, phaseId: null })}
               error={checks.errors.projectId}
               required
             />
           )}
+          <TicketPhaseField
+            phases={phases}
+            keptPhaseId={null}
+            form={form}
+            onChange={(phaseId) => change({ phaseId })}
+            error={checks.errors.phaseId}
+          />
           <TicketAssigneeField {...fields} tenantId={tenantId} keptUserId={null} />
           <TicketPriorityField {...fields} />
           <TicketDueDateField {...fields} />

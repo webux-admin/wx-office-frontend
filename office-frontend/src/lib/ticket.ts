@@ -8,6 +8,7 @@ import type {
   ProjectStatus,
   Ticket,
   TicketAssignee,
+  TicketPhaseChoice,
   TicketPriority,
   TicketRequest,
   TicketRow,
@@ -190,6 +191,35 @@ export function ticketProjectUrl(tenantId: number, projectId: number): string {
 }
 
 /**
+ * The phases of a project, for whoever puts a ticket into one or looks for its tickets, without
+ * `PROJECT_READ` (backend ADR-0217).
+ *
+ * @param tenantId the tenant
+ * @param projectId the project
+ * @returns address of the phase lookup
+ */
+export function ticketPhasesUrl(tenantId: number, projectId: number): string {
+  return `${ticketsUrl(tenantId)}/lookups/phases?projectId=${projectId}`
+}
+
+/**
+ * @param tenantId the tenant
+ * @param projectId the project
+ * @returns address of how far the tickets of each phase are, and those without one
+ */
+export function ticketPhaseTotalsUrl(tenantId: number, projectId: number): string {
+  return `${ticketsUrl(tenantId)}/totals/by/phase?projectId=${projectId}`
+}
+
+/**
+ * @param tenantId the tenant
+ * @returns address that puts tickets of one project into one phase, or into none, all or nothing
+ */
+export function ticketPhaseMoveUrl(tenantId: number): string {
+  return `${ticketsUrl(tenantId)}/phase`
+}
+
+/**
  * @param tenantId the tenant
  * @returns address of the people a ticket can be given to
  */
@@ -223,6 +253,15 @@ export function ticketKey(tenantId: number, ticketId: number | string): readonly
 }
 
 /**
+ * @param tenantId the tenant
+ * @param projectId the project, `null` where none is chosen
+ * @returns cache key of its phases as the tickets know them
+ */
+export function ticketPhasesKey(tenantId: number, projectId: number | null): readonly unknown[] {
+  return [...ticketsKey(tenantId), 'phases', projectId]
+}
+
+/**
  * The queue of everything the mask of a ticket writes on its `lockVersion`: «Speichern» and the
  * steps on the checklist. Each moves the version the next one names, so they go out one after the
  * other.
@@ -251,6 +290,12 @@ export type TicketStatusFilter = TicketStatus | 'ALL' | ''
 /** Whose tickets: a person by id, nobody's (`'NONE'`), or everybody's (`null`). */
 export type TicketAssigneeFilter = number | 'NONE' | null
 
+/**
+ * Which phase: one by id, the tickets without one (`'NONE'`), or all (`null`). It narrows only
+ * together with a project, because a phase belongs to one.
+ */
+export type TicketPhaseFilter = number | 'NONE' | null
+
 /** What a ticket list is narrowed by. Its order is the backend's and no part of it. */
 export type TicketFilter = {
   /** As typed; the request trims it. */
@@ -260,6 +305,8 @@ export type TicketFilter = {
   priority: TicketPriority | ''
   type: TicketType | ''
   projectId: number | null
+  /** Asked only while a project is chosen; another project starts without it. */
+  phase: TicketPhaseFilter
   /** Only tickets past their date, as the backend counts it. */
   overdue: boolean
 }
@@ -272,6 +319,7 @@ export const NO_TICKET_FILTER: TicketFilter = {
   priority: '',
   type: '',
   projectId: null,
+  phase: null,
   overdue: false,
 }
 
@@ -288,6 +336,7 @@ const PARAM = {
   priority: 'prioritaet',
   type: 'art',
   project: 'projekt',
+  phase: 'phase',
   overdue: 'ueberfaellig',
   view: 'ansicht',
 } as const
@@ -297,6 +346,9 @@ const ALL_STATUS_PARAM = 'alle'
 
 /** What stands in `person` for the tickets nobody takes care of. */
 const NOBODY_PARAM = 'niemand'
+
+/** What stands in `phase` for the tickets without one. */
+const NO_PHASE_PARAM = 'ohne'
 
 /** What stands in `ueberfaellig` while the box is ticked. */
 const YES_PARAM = 'ja'
@@ -313,13 +365,16 @@ const YES_PARAM = 'ja'
 export function ticketFilterOf(params: URLSearchParams): TicketFilter {
   const priority = params.get(PARAM.priority) ?? ''
   const type = params.get(PARAM.type) ?? ''
+  const projectId = idOf(params.get(PARAM.project))
   return {
     search: (params.get(PARAM.search) ?? '').slice(0, TICKET_SEARCH_MAX_LENGTH),
     status: ticketStatusFilterOf(params.get(PARAM.status) ?? ''),
     assignee: ticketAssigneeFilterOf(params.get(PARAM.assignee) ?? ''),
     priority: isTicketPriority(priority) ? priority : '',
     type: isTicketType(type) ? type : '',
-    projectId: idOf(params.get(PARAM.project)),
+    projectId,
+    // Without a project the backend refuses a phase; such an address shows every phase.
+    phase: projectId === null ? null : ticketPhaseFilterOf(params.get(PARAM.phase) ?? ''),
     overdue: params.get(PARAM.overdue) === YES_PARAM,
   }
 }
@@ -338,7 +393,10 @@ export function ticketSearchOf(filter: TicketFilter, view: TicketView | null = n
   setUnlessEmpty(params, PARAM.assignee, ticketAssigneeFilterValue(filter.assignee))
   setUnlessEmpty(params, PARAM.priority, filter.priority)
   setUnlessEmpty(params, PARAM.type, filter.type)
-  if (filter.projectId !== null) params.set(PARAM.project, String(filter.projectId))
+  if (filter.projectId !== null) {
+    params.set(PARAM.project, String(filter.projectId))
+    setUnlessEmpty(params, PARAM.phase, ticketPhaseFilterValue(filter.phase))
+  }
   if (filter.overdue) params.set(PARAM.overdue, YES_PARAM)
   if (view !== null) params.set(PARAM.view, view)
   return params.toString()
@@ -394,11 +452,42 @@ export function ticketAssigneeFilterOf(value: string): TicketAssigneeFilter {
 }
 
 /**
+ * The value of the field «Phase» for a filter; the way back of {@link ticketPhaseFilterOf}.
+ *
+ * @param phase the filter
+ * @returns the id, `'ohne'` for the tickets without a phase, `''` for all
+ */
+export function ticketPhaseFilterValue(phase: TicketPhaseFilter): string {
+  if (phase === null) return ''
+  return phase === 'NONE' ? NO_PHASE_PARAM : String(phase)
+}
+
+/**
+ * @param value what the field or the address holds
+ * @returns the filter; every phase for anything that is neither `ohne` nor an id
+ */
+export function ticketPhaseFilterOf(value: string): TicketPhaseFilter {
+  return value === NO_PHASE_PARAM ? 'NONE' : idOf(value)
+}
+
+/**
+ * The board of one phase of a project, where the bar on the project leads.
+ *
+ * @param projectId the project
+ * @param phase the phase, or `'NONE'` for the tickets without one
+ * @returns the address of «Alle Tickets» on the board, narrowed to both
+ */
+export function ticketPhaseBoardPath(projectId: number, phase: number | 'NONE'): string {
+  return ticketListPath({ ...NO_TICKET_FILTER, projectId, phase }, 'board')
+}
+
+/**
  * @param filter the filter of a list
  * @returns whether anything narrows it, so an empty list can say which emptiness it is
  */
 export function isTicketFilterNarrowed(filter: TicketFilter): boolean {
-  return ticketSearchOf({ ...filter, search: filter.search.trim() }) !== ''
+  // The register of a project holds a phase while its own filter names no project.
+  return ticketSearchOf({ ...filter, search: filter.search.trim() }) !== '' || filter.phase !== null
 }
 
 /**
@@ -435,7 +524,10 @@ export function ticketBoardQuery(filter: TicketFilter): string {
 
 /** What list and board are narrowed by in the same way. */
 function narrowing(filter: TicketFilter) {
+  const phased = filter.projectId !== null
   return {
+    phaseId: phased && typeof filter.phase === 'number' ? filter.phase : undefined,
+    withoutPhase: phased && filter.phase === 'NONE' ? true : undefined,
     assigneeUserId: typeof filter.assignee === 'number' ? filter.assignee : undefined,
     unassigned: filter.assignee === 'NONE' ? true : undefined,
     type: filter.type,
@@ -541,6 +633,86 @@ export function ticketCountText(count: number): string {
 }
 
 /**
+ * What moving tickets into a phase did, for the line above the list.
+ *
+ * @param count how many tickets it was
+ * @param phaseName the phase they stand in now, `null` for none
+ * @returns «3 Tickets sind in der Phase «Umsetzung».» or «1 Ticket ist ohne Phase.»
+ */
+export function ticketsMovedText(count: number, phaseName: string | null): string {
+  const where = phaseName === null ? 'ohne Phase' : `in der Phase «${phaseName}»`
+  return `${ticketCountText(count)} ${count === 1 ? 'ist' : 'sind'} ${where}.`
+}
+
+/**
+ * What a phase is called in a choice: the current one says so, a completed one as well.
+ *
+ * @param phase the phase
+ * @returns «Umsetzung (aktuell)», «Konzept (abgeschlossen)» or the name
+ */
+export function ticketPhaseLabel(phase: TicketPhaseChoice): string {
+  if (phase.completed) return `${phase.name} (abgeschlossen)`
+  return phase.current ? `${phase.name} (aktuell)` : phase.name
+}
+
+/** The choice «Ohne Phase» of every field that names the phase of a ticket. */
+const NO_PHASE: Choice = { value: '', label: 'Ohne Phase', quiet: true }
+
+/**
+ * The phases a ticket can be put into, «Ohne Phase» first.
+ *
+ * <p>A completed phase takes no new ticket and is left out — except the one the ticket stands in:
+ * it stays chosen until somebody picks another (backend ADR-0217).
+ *
+ * @param phases the phases of the project, in their order
+ * @param keptPhaseId the phase the ticket stands in now, `null` for none and for a new ticket
+ * @returns the choices of the field
+ */
+export function ticketPhaseChoices(
+  phases: readonly TicketPhaseChoice[],
+  keptPhaseId: number | null,
+): Choice[] {
+  return [
+    NO_PHASE,
+    ...phases
+      .filter((phase) => !phase.completed || phase.phaseId === keptPhaseId)
+      .map((phase) => ({
+        value: String(phase.phaseId),
+        label: ticketPhaseLabel(phase),
+        quiet: phase.completed,
+      })),
+  ]
+}
+
+/**
+ * The choices of the filter «Phase»: every phase, completed ones as well, and those without one.
+ *
+ * @param phases the phases of the project, in their order
+ * @returns the choices, their values as {@link ticketPhaseFilterOf} reads them
+ */
+export function ticketPhaseFilterChoices(phases: readonly TicketPhaseChoice[]): Choice[] {
+  return [
+    { value: '', label: 'Alle', quiet: true },
+    ...phases.map((phase) => ({
+      value: String(phase.phaseId),
+      label: ticketPhaseLabel(phase),
+      quiet: phase.completed,
+    })),
+    { ...NO_PHASE, value: NO_PHASE_PARAM },
+  ]
+}
+
+/**
+ * The phase a new ticket starts in: the current one of its project, where it has one.
+ *
+ * @param phases the phases of the project
+ * @returns the id of the current phase, `null` for none
+ */
+export function currentTicketPhase(phases: readonly TicketPhaseChoice[]): number | null {
+  return phases.find((phase) => phase.current)?.phaseId ?? null
+}
+
+/**
  * What a bulk assignment did, for the line above the list.
  *
  * @param count how many tickets it was
@@ -610,6 +782,8 @@ function personChoice(person: TicketAssignee): Choice {
 export type TicketForm = {
   title: string
   projectId: number | null
+  /** A phase of the project, `null` for none; another project leaves it behind. */
+  phaseId: number | null
   /** The person by id, `''` for nobody. */
   assigneeUserId: string
   priority: TicketPriority
@@ -628,6 +802,7 @@ export type TicketForm = {
 export const TICKET_FORM_FIELDS: readonly string[] = [
   'title',
   'projectId',
+  'phaseId',
   'assigneeUserId',
   'priority',
   'dueDate',
@@ -638,16 +813,17 @@ export const TICKET_FORM_FIELDS: readonly string[] = [
 /**
  * The form of a new ticket.
  *
- * @param kept project and person of the ticket written down just before, which «Speichern und
- *   nächstes» carries on; nothing for the first one
+ * @param kept project, phase and person of the ticket written down just before, which «Speichern
+ *   und nächstes» carries on; nothing for the first one
  * @returns the form with everything else at its default
  */
 export function newTicketForm(
-  kept: Partial<Pick<TicketForm, 'projectId' | 'assigneeUserId'>> = {},
+  kept: Partial<Pick<TicketForm, 'projectId' | 'phaseId' | 'assigneeUserId'>> = {},
 ): TicketForm {
   return {
     title: '',
     projectId: kept.projectId ?? null,
+    phaseId: kept.phaseId ?? null,
     assigneeUserId: kept.assigneeUserId ?? '',
     priority: 'NORMAL',
     dueDate: '',
@@ -665,6 +841,7 @@ export function toTicketForm(ticket: Ticket): TicketForm {
   return {
     title: ticket.title,
     projectId: ticket.projectId,
+    phaseId: ticket.phaseId ?? null,
     assigneeUserId: ticket.assigneeUserId == null ? '' : String(ticket.assigneeUserId),
     priority: ticket.priority,
     dueDate: ticket.dueDate ?? '',
@@ -701,6 +878,7 @@ export function toTicketRequest(form: TicketForm, lockVersion: number | null): T
   const description = form.description.trim()
   return {
     projectId: Number(form.projectId),
+    phaseId: form.phaseId,
     title: form.title.trim(),
     description: description === '' ? null : description,
     type: form.type,

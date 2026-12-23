@@ -96,6 +96,7 @@ export function ProjectTickets({ tenantId, project }: { tenantId: number; projec
           filter={filter}
           view={view}
           showsProject={false}
+          projectId={project.id}
           onChange={setFilter}
           onSearch={(value) => setFilter((current) => ({ ...current, search: value }))}
         />

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { Badge } from '../components/Badge'
@@ -47,13 +47,17 @@ import {
   type ProjectRegister,
   type ProjectStep,
 } from '../lib/project'
+import { NO_PHASE_DRAFTS, hasPhaseDrafts, type PhaseDrafts } from '../lib/projectPhase'
 import { TICKET_MODULE, TICKET_RIGHTS, ticketsKey, withTicketView } from '../lib/ticket'
 import { TIMETRACKING_MODULE, TIMETRACKING_RIGHTS } from '../lib/timetracking'
 import type { Project, ProjectContact, ProjectCustomer, ProjectResponsible } from '../lib/types'
 import { PartnerQuickSearch } from './document/PartnerQuickSearch'
 import { partnerLabel, type CustomerHit, type CustomerSource } from './document/partnerSearch'
+import { ProjectPhases } from './project/ProjectPhases'
 import { ProjectTickets } from './project/ProjectTickets'
 import { ProjectTimes } from './project/ProjectTimes'
+import { useProjectPhases } from './project/usePhaseWrites'
+import { focusDraft } from './ticket/draftFocus'
 
 /** The choice «Kundenprojekt / Internes Projekt» (backend ADR-0211). */
 type ProjectKind = 'customer' | 'internal'
@@ -74,6 +78,10 @@ const PROJECT_KINDS: readonly { value: ProjectKind; label: string }[] = [
  * for. An internal project may get a customer at any time; a customer project turns internal
  * only while it is open, so the choice is locked on one that has started. Times on it still
  * refuse it with 409, in the words of the time tracking (backend ADR-0211).
+ *
+ * <p>A stored project shows its «Phasen» above the fields of «Stammdaten» (#193). They are saved
+ * one by one and not with «Speichern»; what is typed into one belongs to the mask all the same, so
+ * leaving asks one question, and «Speichern» keeps the mask open while a phase is still typed.
  */
 export function ProjectPage() {
   return (
@@ -150,6 +158,37 @@ function ProjectMask({ tenantId, project }: { tenantId: number; project: Project
   const set = <K extends keyof ProjectForm>(field: K, value: ProjectForm[K]) =>
     setForm((current) => ({ ...current, [field]: value }))
 
+  // The phases are saved on their own; what is typed into one is kept here, so leaving the mask
+  // asks one question for everything on it (frontend ADR-0129).
+  const phases = useProjectPhases(tenantId, project?.id ?? null)
+  const [phasesEditing, setPhasesEditing] = useState(false)
+  const [phaseDrafts, setPhaseDrafts] = useState<PhaseDrafts>(NO_PHASE_DRAFTS)
+  const unsentPhases = editable && hasPhaseDrafts(phaseDrafts, phases.data ?? [])
+  // Said at the field that kept the mask open, until somebody types on.
+  const [reminder, setReminder] = useState<string | undefined>(undefined)
+  // The field is on screen only once «Stammdaten» shows again.
+  const [pointing, setPointing] = useState(0)
+  useEffect(() => {
+    if (pointing > 0) focusDraft()
+  }, [pointing])
+  const changePhaseDrafts = (next: (drafts: PhaseDrafts) => PhaseDrafts) => {
+    setReminder(undefined)
+    setPhaseDrafts(next)
+  }
+  /** Keeps the mask where it is and points at the phase that is typed and not saved. */
+  const stay = (said: string) => {
+    setReminder(said)
+    openRegister('stammdaten')
+    setPhasesEditing(true)
+    setPointing((count) => count + 1)
+  }
+  const finishPhases = () => {
+    if (unsentPhases) return stay('Diese Phase ist noch nicht gespeichert.')
+    setPhasesEditing(false)
+    setPhaseDrafts(NO_PHASE_DRAFTS)
+    setReminder(undefined)
+  }
+
   const save = useMutation({
     mutationFn: () => {
       const body = toProjectRequest(form)
@@ -158,11 +197,17 @@ function ProjectMask({ tenantId, project }: { tenantId: number; project: Project
         : api.post<Project>(projectsUrl(tenantId), body)
     },
     // Saving finishes the mask and gives way to the list it came from. Replaced instead of
-    // pushed: a saved mask is not a place to return to with the back button.
-    onSuccess: () => {
+    // pushed: a saved mask is not a place to return to with the back button. A phase that is
+    // typed and not saved is neither saved unasked nor thrown away: it keeps the mask open.
+    onSuccess: (saved) => {
       void queryClient.invalidateQueries({ queryKey: projectsKey(tenantId) })
       // Every row of a ticket names its project.
       void queryClient.invalidateQueries({ queryKey: ticketsKey(tenantId) })
+      if (unsentPhases) {
+        setForm(toProjectForm(saved))
+        stay('Das Projekt ist gespeichert, diese Phase noch nicht.')
+        return
+      }
       void navigate(origin.from, { replace: true })
     },
   })
@@ -187,7 +232,10 @@ function ProjectMask({ tenantId, project }: { tenantId: number; project: Project
     },
   })
 
+  const dirty = JSON.stringify(form) !== JSON.stringify(stored)
+
   const submit = () => {
+    if (!dirty && unsentPhases) return stay('Diese Phase ist noch nicht gespeichert.')
     const problem = projectComplaint(form)
     setComplaint(problem)
     if (!problem) {
@@ -197,8 +245,6 @@ function ProjectMask({ tenantId, project }: { tenantId: number; project: Project
     // The complaint is about a field of the project; that register has to be open to fix it.
     openRegister('stammdaten')
   }
-
-  const dirty = JSON.stringify(form) !== JSON.stringify(stored)
 
   // Stands above the registers, not in one: a step is pressed in the header from either, and
   // its refusal — «12.50 Std. sind noch nicht abgerechnet.» — must be read where it was pressed.
@@ -247,7 +293,7 @@ function ProjectMask({ tenantId, project }: { tenantId: number; project: Project
           )}
         </>
       }
-      dirty={dirty}
+      dirty={dirty || unsentPhases}
       onSubmit={editable && !save.isPending ? submit : undefined}
       tabs={
         registers.length > 1
@@ -275,6 +321,19 @@ function ProjectMask({ tenantId, project }: { tenantId: number; project: Project
           <ProjectTimes tenantId={tenantId} project={project} />
         ) : (
           <>
+            {project !== null && (
+              <ProjectPhases
+                tenantId={tenantId}
+                project={project}
+                editable={editable}
+                editing={phasesEditing}
+                onEditing={setPhasesEditing}
+                drafts={phaseDrafts}
+                onDrafts={changePhaseDrafts}
+                reminder={reminder}
+                onFinish={finishPhases}
+              />
+            )}
             <div className="grid gap-6 lg:grid-cols-2">
               <Panel title="Projekt">
                 <div className="grid gap-4">

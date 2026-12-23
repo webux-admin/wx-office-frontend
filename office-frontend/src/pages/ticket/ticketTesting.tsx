@@ -18,6 +18,8 @@ import type {
   TicketAssignee,
   TicketBoard,
   TicketComment,
+  TicketPhaseChoice,
+  TicketPhaseTotal,
   TicketProjectChoice,
   TicketRow,
   TicketTimelineEntry,
@@ -44,6 +46,16 @@ export const WEBSITE: TicketProjectChoice = {
   projectNumber: 'P-00012',
   name: 'Website',
   takesTickets: true,
+}
+
+/** The phases of {@link WEBSITE}, for a test that gives it some: done, current, still to come. */
+export const CONCEPT: TicketPhaseChoice = { phaseId: 41, name: 'Konzept', completed: true, current: false }
+export const BUILD: TicketPhaseChoice = { phaseId: 42, name: 'Umsetzung', completed: false, current: true }
+export const LAUNCH: TicketPhaseChoice = {
+  phaseId: 43,
+  name: 'Einführung',
+  completed: false,
+  current: false,
 }
 
 /** Urgent, overdue and nobody's. */
@@ -218,6 +230,8 @@ export function ticketStage() {
   /** The timeline of the ticket on the mask, without the entry that it was written down. */
   let timeline: TicketTimelineEntry[] = []
   let refusal: { status: number; body: unknown; after: number } | null = null
+  /** The phases of {@link WEBSITE}; none unless a test gives it some. */
+  let phases: TicketPhaseChoice[] = []
   /** What every write waits for, while a test holds the answers back. */
   let gate: Promise<void> | null = null
 
@@ -235,6 +249,19 @@ export function ticketStage() {
     const changed = { ...tickets[at], ...change, lockVersion: tickets[at].lockVersion + 1 }
     tickets = tickets.with(at, changed)
     return changed
+  }
+
+  /** How far the tickets of each phase are, and last those without one; discarded count nowhere. */
+  function phaseTotals(): TicketPhaseTotal[] {
+    const counted = tickets.filter((ticket) => ticket.status !== 'DISCARDED')
+    const of = (phaseId: number | null) => {
+      const inside = counted.filter((ticket) => (ticket.phaseId ?? null) === phaseId)
+      return { tickets: inside.length, done: inside.filter(({ status }) => status === 'DONE').length }
+    }
+    return [
+      ...phases.map(({ phaseId, name }) => ({ phaseId, name, ...of(phaseId) })),
+      of(null),
+    ]
   }
 
   /** The tickets of the signed-in user that are not closed, in the order they were given. */
@@ -329,6 +356,14 @@ export function ticketStage() {
     if (path === '/lookups/projects/12') return answer(WEBSITE)
     if (path.startsWith('/lookups/projects/')) return answer({ detail: 'Nicht gefunden.' }, 404)
     if (path.startsWith('/lookups/projects')) return answer([WEBSITE])
+    if (path === `/lookups/phases?projectId=${WEBSITE.projectId}`) return answer(phases)
+    if (path.startsWith('/lookups/phases')) return answer({ detail: 'Nicht gefunden.' }, 404)
+    if (path.startsWith('/totals/by/phase')) return answer(phaseTotals())
+    if (path === '/phase') {
+      const phaseId = body.phaseId as number | null
+      const name = phases.find((phase) => phase.phaseId === phaseId)?.name ?? null
+      return answer((body.ticketIds as number[]).map((id) => store(id, { phaseId, phaseName: name })))
+    }
     if (path === '/assignments') {
       const ids = body.ticketIds as number[]
       const assigneeUserId = body.assigneeUserId as number | null
@@ -384,6 +419,7 @@ export function ticketStage() {
     timeline = []
     refusal = null
     gate = null
+    phases = []
     vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
       const method = init?.method ?? 'GET'
       const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined
@@ -452,6 +488,10 @@ export function ticketStage() {
     holds: (rows: TicketRow[], all?: number) => {
       tickets = rows.map((row) => ('createdAt' in row ? (row as Ticket) : ticketOf(row)))
       total = all
+    },
+    /** Gives the project {@link WEBSITE} these phases. */
+    holdsPhases: (given: TicketPhaseChoice[]) => {
+      phases = given
     },
     /** What the timeline of the ticket on the mask holds, after the entry that starts it. */
     holdsTimeline: (entries: TicketTimelineEntry[]) => {
