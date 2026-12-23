@@ -370,11 +370,29 @@ Was zwei Leute gleichzeitig an den Phasen tun und was das Löschen einer Phase m
 den Tests des Backends; die Leiste mit null, einer und acht Phasen, ohne Ticketmodul und für jemanden,
 der nur liest, in den Tests des Frontends.
 
+### I5 Zeit auf ein Ticket: erfassen, Stoppuhr starten und anhalten, und alles steht auf seinem Projekt
+
+Als Administrator des Laufs. Module samt Zeiterfassung, ein aktives Projekt des Kunden, eine Leistung in
+Stunden und das Ticket legt das Szenario über die REST-API an.
+
+1. **«Zeit erfassen»** — das Panel «Zeit» sagt «0:00 Std.» und «Erfasst von allen». Im Dialog hat «Dauer» den
+   Fokus, «Text» hält den Titel mit dem Hinweis auf die Rechnung. Dauer 1:30, die Leistung und einen eigenen
+   Text eingeben: der Hinweis geht weg, `201`, die Maske bleibt stehen und zeigt «1:30 Std.».
+2. **«Zeit starten»** — ein Klick, `201`: der Knopf heisst «Zeit anhalten», die Seitenleiste nennt das Ticket,
+   und auf dem Board des Projekts sagt die Karte «Ihre Stoppuhr läuft auf diesem Ticket».
+3. **Anhalten vom Ticket aus** — das Feld der Stoppuhr zeigt den Titel als Text und die zuletzt benutzte
+   Leistung. «Stopp»: `200`, die Summe ist «1:31 Std.».
+4. **Auf dem Projekt** — das Register «Zeiten» nennt beide Einträge mit dem Ticket, und der Link führt zurück.
+5. **Das Ticket bleibt** — «Löschen» wird abgewiesen: «nicht gelöscht, sondern verworfen».
+
+Über Mitternacht, gleichzeitiges Löschen und was jemand ohne `TIME_READ` oder `TICKET_READ` sieht, steht in den
+Tests des Backends.
+
 ## Noch nicht abgedeckt
 
 Bewusst offen, als Kandidaten für die nächsten Szenarien:
 
-- Zeiterfassung und Abrechnen in einen Rechnungsentwurf (braucht das Modul im Mandanten).
+- Abrechnen der Zeiten in einen Rechnungsentwurf.
 - Bankauszug einlesen (camt.053) und Zahlung im Klärungskorb zuordnen.
 - Mahnwesen (im Mandanten der Welt abgeschaltet), Postausgang und Buchhaltung.
 - Zweiter Faktor bei der Anmeldung.

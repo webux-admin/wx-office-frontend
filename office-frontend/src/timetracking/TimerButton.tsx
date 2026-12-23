@@ -1,6 +1,5 @@
 import { AlertTriangle, Play, Square } from 'lucide-react'
 import { useState } from 'react'
-import { createPortal } from 'react-dom'
 import { Spinner } from '../components/Spinner'
 import { useAuth } from '../auth/useAuth'
 import { useTenantId } from '../layout/useTenantId'
@@ -12,7 +11,7 @@ import {
   recentTargetLabel,
   timerText,
 } from '../lib/timetracking'
-import { TimerDialog } from './TimerDialog'
+import { useTimerField } from './useTimerField'
 import {
   useMinutesRunning,
   useReloadOnReturn,
@@ -77,24 +76,8 @@ function Stopwatch({ tenantId, place }: { tenantId: number; place: TimerPlace })
   useReloadOnReturn(tenantId)
   useTimerTabTitle(minutes)
 
-  const [open, setOpen] = useState(false)
-  const [opening, setOpening] = useState(false)
-  // Each opening is a new field, filled from the stopwatch as it stands then.
-  const [session, setSession] = useState(0)
   const [announcement, setAnnouncement] = useState('')
-
-  // The field opens on the stopwatch read anew: the notice of a long one is only as fresh as
-  // the last answer, and another device may have stopped it since. A failed reading opens on
-  // what was read before.
-  const openField = () => {
-    if (opening) return
-    setOpening(true)
-    void timer.refetch().finally(() => {
-      setSession((count) => count + 1)
-      setOpen(true)
-      setOpening(false)
-    })
-  }
+  const { open: openField, opening, dialog } = useTimerField(tenantId, timer, setAnnouncement)
 
   const look = LOOKS[place]
   const base = `${look.shape} rounded-[var(--radius-md)] text-body transition-colors`
@@ -168,20 +151,7 @@ function Stopwatch({ tenantId, place }: { tenantId: number; place: TimerPlace })
       <p role="status" aria-live="polite" className="sr-only">
         {announcement}
       </p>
-      {/* Into the body: the sidebar and the bar of the phone are layers of their own, and a
-          dialog inside them would sit under whatever the page puts above them. */}
-      {createPortal(
-        <TimerDialog
-          key={session}
-          tenantId={tenantId}
-          open={open}
-          onClose={() => setOpen(false)}
-          timer={running}
-          minutes={minutes ?? 0}
-          onDone={setAnnouncement}
-        />,
-        document.body,
-      )}
+      {dialog}
     </>
   )
 }

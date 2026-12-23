@@ -50,6 +50,15 @@ const YEAR_END: TimeTargetChoice = {
   partnerId: null,
   customerName: null,
 }
+/** A ticket of the website, as a search finds it. */
+const HOMEPAGE: TimeTargetChoice = {
+  ...WEBSITE,
+  kind: 'TICKET',
+  ticketId: 42,
+  ticketNumber: 'T-00042',
+  ticketTitle: 'Startseite bauen',
+  ticketClosed: true,
+}
 const CONCEPT: TimeServiceChoice = { productId: 31, productNumber: 'L-001', name: 'Konzeption' }
 const SUPPORT: TimeServiceChoice = { productId: 32, productNumber: 'L-002', name: 'Support' }
 
@@ -332,7 +341,9 @@ function stubFetch() {
         : Promise.resolve(new Response(null, { status: 204 }))
     }
     if (url.startsWith(`${BASE}/lookups/targets`)) {
-      return json([WEBSITE, MUSTER, YEAR_END].filter((target) => matches(target, query.get('search') ?? '')))
+      const search = query.get('search') ?? ''
+      const tickets = /startseite|t-000/i.test(search) ? [HOMEPAGE] : []
+      return json([...[WEBSITE, MUSTER, YEAR_END].filter((target) => matches(target, search)), ...tickets])
     }
     if (url.startsWith(`${BASE}/lookups/services`)) return json([CONCEPT, SUPPORT])
     if (url.startsWith(`${BASE}/lookups/colleagues`)) return json(COLLEAGUES)
@@ -703,6 +714,7 @@ describe('TimeEntryPage', () => {
           projectId: 12,
           partnerId: null,
           productId: 31,
+          ticketId: null,
           description: 'Wireframes',
           billable: null,
         },
@@ -909,6 +921,62 @@ describe('TimeEntryPage', () => {
     expect(control('Dauer').value).toBe('1')
   })
 
+  /** A ticket is told apart in the list, and its title is offered as the text (backend ADR-0218). */
+  it('timeEntryPageRecordsOnATicketTest', async () => {
+    await render([...TRACKER, 'TICKET_READ'], ['TIMETRACKING', 'PROJECT', 'TICKET'])
+
+    await type(control('Projekt oder Kunde'), 'startseite', 260)
+    const hit = document.querySelector('[role="option"]')
+    expect(hit?.textContent).toBe('T-00042Startseite bauenTicket · Website · abgeschlossen')
+    await press(control('Projekt oder Kunde'), 'Enter')
+    expect(control('Projekt oder Kunde').value).toBe('T-00042 Startseite bauen · Website')
+    expect(control('Text').textContent).toBe('Startseite bauen')
+    expect(text()).toContain('So steht er auf der Rechnung.')
+
+    await type(control('Dauer'), '1:00')
+    await type(control('Text'), 'Kopfbereich')
+    expect(text()).not.toContain('So steht er auf der Rechnung.')
+    await press(control('Text'), 'Enter', { ctrlKey: true })
+
+    expect(writes()[0].body).toMatchObject({ ticketId: 42, projectId: null, description: 'Kopfbereich' })
+  })
+
+  /** Another project takes the ticket away; the line after saving says so. */
+  it('timeEntryPageLeavesTheTicketTest', async () => {
+    billedEntries = [
+      entry({
+        ...WIREFRAMES,
+        id: 20,
+        description: 'Kopfbereich',
+        ticketId: 42,
+        ticketNumber: 'T-00042',
+        ticketTitle: 'Startseite bauen',
+      }),
+    ]
+    await render([...TRACKER, 'TICKET_READ'], ['TIMETRACKING', 'PROJECT', 'TICKET'])
+
+    const link = [...container.querySelectorAll('a')].find((one) => one.textContent === 'T-00042 Startseite bauen')
+    expect(link?.getAttribute('href')).toBe('/tickets/42')
+
+    await click(row('Kopfbereich').querySelector('button') as HTMLButtonElement)
+    const editing = line('Eintrag bearbeiten')
+    expect(control('Projekt oder Kunde', editing).value).toBe('T-00042 Startseite bauen · Website')
+    await type(control('Projekt oder Kunde', editing), 'P-00012', 260)
+    await press(control('Projekt oder Kunde', editing), 'Enter')
+    await press(control('Dauer', editing), 'Enter')
+
+    expect(writes()[0].body).toMatchObject({ ticketId: null, projectId: 12, description: 'Kopfbereich' })
+    expect(text()).toContain('Nicht mehr auf T-00042.')
+  })
+
+  it('timeEntryPageNamesATicketWithoutTheRightTest', async () => {
+    billedEntries = [entry({ ...WIREFRAMES, id: 20, ticketId: 42, ticketNumber: 'T-00042', ticketTitle: 'Startseite bauen' })]
+    await render(TRACKER, ['TIMETRACKING', 'PROJECT', 'TICKET'])
+
+    expect(text()).toContain('T-00042 Startseite bauen')
+    expect(container.querySelector('a[href="/tickets/42"]')).toBeNull()
+  })
+
   it('timeEntryPageEditsAnEntryInItsRowTest', async () => {
     await render()
 
@@ -933,6 +1001,7 @@ describe('TimeEntryPage', () => {
           projectId: null,
           partnerId: 11,
           productId: 32,
+          ticketId: null,
           description: 'Ticket 4711',
           billable: true,
           lockVersion: 2,

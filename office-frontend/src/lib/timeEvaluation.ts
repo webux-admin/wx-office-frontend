@@ -57,6 +57,7 @@ export type TimeEvaluationFilter = {
   project: Narrowing
   customer: Narrowing
   service: Narrowing
+  ticket: Narrowing
   states: readonly TimeEntryState[]
   /** As typed; the request trims it. */
   search: string
@@ -81,12 +82,13 @@ const PARAM = {
   project: 'projekt',
   customer: 'kunde',
   service: 'leistung',
+  ticket: 'ticket',
   state: 'zustand',
   search: 'suche',
   view: 'nach',
 } as const
 
-/** What stands in `projekt`, `kunde` or `leistung` for the entries without one. */
+/** What stands in `projekt`, `kunde`, `leistung` or `ticket` for the entries without one. */
 const NONE_PARAM = 'ohne'
 
 /** What stands in `zustand` for every state, so a shared link to all of them stays one (#144). */
@@ -104,6 +106,7 @@ const TIME_GROUPINGS: readonly TimeGrouping[] = [
   'project',
   'customer',
   'service',
+  'ticket',
   'week',
   'month',
 ]
@@ -114,6 +117,7 @@ const VIEW_PARAMS: Record<TimeGrouping, string> = {
   project: 'projekt',
   customer: 'kunde',
   service: 'leistung',
+  ticket: 'ticket',
   week: 'woche',
   month: 'monat',
 }
@@ -130,12 +134,14 @@ const VIEW_PARAMS: Record<TimeGrouping, string> = {
  * @param params the search part of the address
  * @param today the day it is, `yyyy-MM-dd`
  * @param projectsOn whether the tenant runs the projects
+ * @param ticketsOn whether it runs the tickets; without them the ticket is dropped, as the field is
  * @returns the filter
  */
 export function evaluationFilterOf(
   params: URLSearchParams,
   today: string,
   projectsOn: boolean,
+  ticketsOn: boolean,
 ): TimeEvaluationFilter {
   const ranged = params.has(PARAM.from) || params.has(PARAM.to)
   const month = presetRange('THIS_MONTH', today)
@@ -146,6 +152,7 @@ export function evaluationFilterOf(
     project: projectsOn ? narrowingOf(params.get(PARAM.project)) : null,
     customer: narrowingOf(params.get(PARAM.customer)),
     service: narrowingOf(params.get(PARAM.service)),
+    ticket: ticketsOn ? narrowingOf(params.get(PARAM.ticket)) : null,
     states: statesOf(params.getAll(PARAM.state)),
     search: (params.get(PARAM.search) ?? '').slice(0, TIME_SEARCH_MAX_LENGTH),
   }
@@ -164,14 +171,25 @@ function statesOf(values: readonly string[]): readonly TimeEntryState[] {
 /**
  * @param params the search part of the address
  * @param projectsOn whether the tenant runs the projects
+ * @param ticketsOn whether it runs the tickets
  * @returns the view the address asks for; the entries for none, for one it does not know and for
- *          «nach Projekt» without projects
+ *          «nach Projekt» or «nach Ticket» without that module
  */
-export function evaluationViewOf(params: URLSearchParams, projectsOn: boolean): TimeEvaluationView {
+export function evaluationViewOf(
+  params: URLSearchParams,
+  projectsOn: boolean,
+  ticketsOn: boolean,
+): TimeEvaluationView {
   const value = params.get(PARAM.view)
   const view = TIME_GROUPINGS.find((grouping) => VIEW_PARAMS[grouping] === value)
-  if (view === undefined || (view === 'project' && !projectsOn)) return 'entries'
+  if (view === undefined || !isShown(view, projectsOn, ticketsOn)) return 'entries'
   return view
+}
+
+/** Whether a view says anything with these modules. */
+function isShown(view: TimeEvaluationView, projectsOn: boolean, ticketsOn: boolean): boolean {
+  if (view === 'project') return projectsOn
+  return view === 'ticket' ? ticketsOn : true
 }
 
 /**
@@ -193,6 +211,7 @@ export function evaluationSearchOf(filter: TimeEvaluationFilter, view: TimeEvalu
   setNarrowing(params, PARAM.project, filter.project)
   setNarrowing(params, PARAM.customer, filter.customer)
   setNarrowing(params, PARAM.service, filter.service)
+  setNarrowing(params, PARAM.ticket, filter.ticket)
   if (filter.states.length === 0) params.set(PARAM.state, ALL_STATES_PARAM)
   filter.states.forEach((state) => params.append(PARAM.state, state))
   if (filter.search !== '') params.set(PARAM.search, filter.search)
@@ -274,12 +293,14 @@ export function evaluationQuery(filter: TimeEvaluationFilter): string {
     projectId: idIn(filter.project),
     partnerId: idIn(filter.customer),
     productId: idIn(filter.service),
+    ticketId: idIn(filter.ticket),
     state: [...filter.states],
     search: filter.search.trim(),
     unassigned: [
       filter.project === 'NONE' ? 'PROJECT' : '',
       filter.customer === 'NONE' ? 'CUSTOMER' : '',
       filter.service === 'NONE' ? 'SERVICE' : '',
+      filter.ticket === 'NONE' ? 'TICKET' : '',
     ],
   })
 }
@@ -477,6 +498,7 @@ export function isNarrowed(filter: TimeEvaluationFilter): boolean {
     || filter.project !== null
     || filter.customer !== null
     || filter.service !== null
+    || filter.ticket !== null
     || filter.states.length > 0
     || filter.search.trim() !== ''
   )
@@ -497,6 +519,7 @@ export function rangeOnly(filter: TimeEvaluationFilter): TimeEvaluationFilter {
     project: null,
     customer: null,
     service: null,
+    ticket: null,
     states: [],
     search: '',
   }
@@ -536,6 +559,7 @@ const VIEW_LABELS: Record<TimeEvaluationView, string> = {
   project: 'nach Projekt',
   customer: 'nach Kunde',
   service: 'nach Leistung',
+  ticket: 'nach Ticket',
   week: 'nach Woche',
   month: 'nach Monat',
 }
@@ -544,13 +568,17 @@ const VIEW_LABELS: Record<TimeEvaluationView, string> = {
  * The switch below the tiles.
  *
  * @param projectsOn whether the tenant runs the projects; without them «nach Projekt» says nothing
+ * @param ticketsOn whether it runs the tickets; without them «nach Ticket» says nothing
  * @returns «Einträge · nach Mitarbeitenden · nach Projekt · nach Kunde · nach Leistung · nach
- *          Woche · nach Monat»
+ *          Ticket · nach Woche · nach Monat»
  */
-export function evaluationViews(projectsOn: boolean): { id: TimeEvaluationView; label: string }[] {
+export function evaluationViews(
+  projectsOn: boolean,
+  ticketsOn: boolean,
+): { id: TimeEvaluationView; label: string }[] {
   const views: TimeEvaluationView[] = ['entries', ...TIME_GROUPINGS]
   return views
-    .filter((view) => projectsOn || view !== 'project')
+    .filter((view) => isShown(view, projectsOn, ticketsOn))
     .map((view) => ({ id: view, label: VIEW_LABELS[view] }))
 }
 
@@ -560,6 +588,7 @@ export const GROUP_HEADERS: Record<TimeGrouping, string> = {
   project: 'Projekt',
   customer: 'Kunde',
   service: 'Leistung',
+  ticket: 'Ticket',
   week: 'Woche',
   month: 'Monat',
 }
@@ -569,14 +598,19 @@ const WITHOUT: Record<TimeGrouping, string> = {
   project: 'ohne Projekt',
   customer: 'ohne Kunde',
   service: 'ohne Leistung',
+  ticket: 'ohne Ticket',
   week: '',
   month: '',
 }
 
-const GONE: Record<'project' | 'customer' | 'service', string> = {
+/** The groupings a field of the filter narrows by. */
+export type NarrowedGrouping = 'project' | 'customer' | 'service' | 'ticket'
+
+const GONE: Record<NarrowedGrouping, string> = {
   project: 'Projekt nicht mehr vorhanden',
   customer: 'Kunde nicht mehr vorhanden',
   service: 'Leistung nicht mehr vorhanden',
+  ticket: 'Ticket nicht mehr vorhanden',
 }
 
 /**
@@ -584,7 +618,8 @@ const GONE: Record<'project' | 'customer' | 'service', string> = {
  *
  * @param group the row as the backend sent it
  * @param grouping what the rows are
- * @returns «Anna Muster», «P-00012 Website», «Muster AG», «Konzeption», «KW 53 · 2026»,
+ * @returns «Anna Muster», «P-00012 Website», «Muster AG», «Konzeption», «T-00042 Startseite bauen»,
+ *          «KW 53 · 2026»,
  *          «Februar 2028»; «ohne Projekt» for the row without, and for one that is gone that it
  *          is gone
  */
@@ -597,8 +632,9 @@ export function groupLabel(group: TimeGroup, grouping: TimeGrouping): string {
     case 'user':
       return group.name ?? WITHOUT.user
     case 'project':
-      if (group.id == null) return WITHOUT.project
-      return [group.number, group.name].filter(Boolean).join(' ') || GONE.project
+    case 'ticket':
+      if (group.id == null) return WITHOUT[grouping]
+      return [group.number, group.name].filter(Boolean).join(' ') || GONE[grouping]
     case 'customer':
     case 'service':
       if (group.id == null) return WITHOUT[grouping]
@@ -634,7 +670,7 @@ export function groupKey(group: TimeGroup): string {
 /**
  * The filter a click on a row leads to: the entries of exactly this group.
  *
- * <p>A person, project, customer or service narrows to its id, the row «ohne …» to the entries
+ * <p>A person, project, customer, service or ticket narrows to its id, the row «ohne …» to the entries
  * without one; a week or a month sets the range to its days inside the filter, which the
  * backend hands along. Every other part of the filter stays.
  *
@@ -658,6 +694,8 @@ export function drillDown(
       return { ...filter, customer: narrowing }
     case 'service':
       return { ...filter, service: narrowing }
+    case 'ticket':
+      return { ...filter, ticket: narrowing }
     case 'week':
     case 'month':
       return { ...filter, from: group.from ?? filter.from, to: group.to ?? filter.to }
@@ -667,10 +705,11 @@ export function drillDown(
 /** One choice of a select «Projekt», «Kunde» or «Leistung». */
 export type NarrowingOption = { value: string; label: string }
 
-const CHOSEN_WITHOUT_TIME: Record<'project' | 'customer' | 'service', string> = {
+const CHOSEN_WITHOUT_TIME: Record<NarrowedGrouping, string> = {
   project: 'Gewähltes Projekt, ohne Zeit im Zeitraum',
   customer: 'Gewählter Kunde, ohne Zeit im Zeitraum',
   service: 'Gewählte Leistung, ohne Zeit im Zeitraum',
+  ticket: 'Gewähltes Ticket, ohne Zeit im Zeitraum',
 }
 
 /**
@@ -689,7 +728,7 @@ const CHOSEN_WITHOUT_TIME: Record<'project' | 'customer' | 'service', string> = 
  */
 export function narrowingOptions(
   groups: readonly TimeGroup[],
-  grouping: 'project' | 'customer' | 'service',
+  grouping: NarrowedGrouping,
   chosen: Narrowing,
 ): NarrowingOption[] {
   const options = groups.map((group) => ({

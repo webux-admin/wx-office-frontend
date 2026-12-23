@@ -19,10 +19,13 @@ import type { RunningTimer } from '../lib/types'
  * field opened, or the tab coming back. Never on a timer (backend ADR-0161).
  *
  * @param tenantId the tenant
+ * @param enabled false where the tenant does not run the time tracking or the user tracks none, so
+ *   nothing is asked that would be refused
  * @returns the query; its data is `null` for the 204 «nothing runs»
  */
-export function useRunningTimer(tenantId: number) {
+export function useRunningTimer(tenantId: number, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: timerKey(tenantId),
     // A query may not hold undefined, which is what the client makes of a 204.
     queryFn: async () => (await api.get<RunningTimer | undefined>(timerUrl(tenantId))) ?? null,

@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { Plus } from 'lucide-react'
 import { createPortal } from 'react-dom'
 import { useAuth } from '../../auth/useAuth'
-import { ActionMenu } from '../../components/ActionMenu'
+import { ActionMenu, type ActionMenuGroup } from '../../components/ActionMenu'
 import { IconButton } from '../../components/IconButton'
 import { ErrorNotice, LoadingBlock } from '../../components/Notice'
 import { SegmentedControl } from '../../components/SegmentedControl'
@@ -15,6 +15,7 @@ import { focusCard, ticketIdAt } from './boardCards'
 import { QuickTicket } from './QuickTicket'
 import { TicketBoardColumn } from './TicketBoardColumn'
 import { LiftedTicketCard, TicketCard } from './TicketCard'
+import { useTicketClock } from './useTicketClock'
 import { useTicketBoard } from './useTicketBoard'
 import { useTicketDrag } from './useTicketDrag'
 import { useTicketPhases } from './useTicketPhases'
@@ -29,7 +30,8 @@ import { useTicketPhases } from './useTicketPhases'
  * one column shows at a time, and the menu is the only way.
  *
  * <p>Without `TICKET_WRITE` the board can be looked at, and nothing on it moves; the same goes for
- * a card of an archived project.
+ * a card of an archived project. The menu also starts the stopwatch on a ticket, for whoever tracks
+ * time, and the card it runs on says so to them alone (frontend ADR-0130).
  *
  * <p>Narrowed to a phase, a ticket written down at the head of «Offen» goes into that phase. A
  * completed phase takes no new ticket, so its board offers none (frontend ADR-0129).
@@ -57,6 +59,7 @@ export function TicketBoard({
 }) {
   const mayWrite = useAuth().can(TICKET_RIGHTS.write)
   const { board, error, notice, move, say } = useTicketBoard(tenantId, filter)
+  const clock = useTicketClock(tenantId, say)
   const surface = useRef<HTMLDivElement>(null)
   const movable = (ticket: TicketRow) => mayWrite && ticket.editable
   const { drag, lifted, onPointerDown } = useTicketDrag(surface, board, movable, move)
@@ -103,37 +106,42 @@ export function TicketBoard({
 
   const shown = drag?.preview ?? board
   const refusal = error ?? (notice?.refused === true ? new Error(notice.text) : null)
-  const menuOf = (ticket: TicketRow) => (
-    <ActionMenu
-      label={`Aktionen zu ${ticket.ticketNumber}`}
-      groups={[
+  const moveGroups = (ticket: TicketRow): ActionMenuGroup[] => [
+    {
+      heading: 'Verschieben nach',
+      items: board.columns
+        .filter(({ status }) => status !== ticket.status)
+        .map(({ status }) => ({
+          label: TICKET_STATUS_LABELS[status],
+          onSelect: () => {
+            beside.current = neighbourOf(board, ticket)
+            move(ticket, status)
+          },
+        })),
+    },
+    {
+      items: [
         {
-          heading: 'Verschieben nach',
-          items: board.columns
-            .filter(({ status }) => status !== ticket.status)
-            .map(({ status }) => ({
-              label: TICKET_STATUS_LABELS[status],
-              onSelect: () => {
-                beside.current = neighbourOf(board, ticket)
-                move(ticket, status)
-              },
-            })),
+          label: 'Zuweisen an …',
+          onSelect: () => {
+            setAssigning(ticket)
+            setOpenings((count) => count + 1)
+            setAssignOpen(true)
+          },
         },
-        {
-          items: [
-            {
-              label: 'Zuweisen an …',
-              onSelect: () => {
-                setAssigning(ticket)
-                setOpenings((count) => count + 1)
-                setAssignOpen(true)
-              },
-            },
-          ],
-        },
-      ]}
-    />
-  )
+      ],
+    },
+  ]
+  const menuOf = (ticket: TicketRow) => {
+    const timeItems = clock.menuItems(ticket)
+    const groups: ActionMenuGroup[] = [
+      ...(movable(ticket) ? moveGroups(ticket) : []),
+      ...(timeItems.length > 0 ? [{ items: timeItems }] : []),
+    ]
+    return groups.length === 0 ? undefined : (
+      <ActionMenu label={`Aktionen zu ${ticket.ticketNumber}`} groups={groups} />
+    )
+  }
 
   return (
     <>
@@ -210,7 +218,9 @@ export function TicketBoard({
                   ticket={ticket}
                   showsProject={showsProject}
                   origin={origin}
-                  menu={movable(ticket) ? menuOf(ticket) : undefined}
+                  menu={menuOf(ticket)}
+                  movable={movable(ticket)}
+                  timed={clock.runsOn(ticket)}
                 />
               )
             }
@@ -242,11 +252,16 @@ export function TicketBoard({
             className="pointer-events-none fixed z-40"
             style={{ left: drag.taken.left, top: drag.taken.top, width: drag.taken.width }}
           >
-            <LiftedTicketCard ticket={drag.ticket} showsProject={showsProject} />
+            <LiftedTicketCard
+              ticket={drag.ticket}
+              showsProject={showsProject}
+              timed={clock.runsOn(drag.ticket)}
+            />
           </div>,
           document.body,
         )}
 
+      {clock.dialog}
       {mayWrite && assigning !== null && (
         <AssignTicketsDialog
           key={openings}

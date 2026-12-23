@@ -9,6 +9,7 @@ import {
   TicketCountMarks,
   TicketDueDate,
   TicketPriorityMark,
+  TicketTimerMark,
 } from './TicketMarks'
 
 /** The frame of a card, the same in a column and in the hand. */
@@ -18,7 +19,8 @@ const READ_ONLY = 'Nur lesen, das Projekt ist archiviert'
 
 /**
  * One ticket on the board: number, project, title, priority, kind of work, date and who has it.
- * How far its checklist is and how many comments it has stand there only when there are any.
+ * How far its checklist is, how many comments it has and that one's own stopwatch runs on it stand
+ * there only when there is something to say.
  * Nothing more, so a column can be read at a glance.
  *
  * <p>The title is the link and reaches over the whole card, so Enter and a click anywhere open the
@@ -27,31 +29,37 @@ const READ_ONLY = 'Nur lesen, das Projekt ist archiviert'
  *
  * @param showsProject off where every card stands on the same project
  * @param origin what the ticket returns to
- * @param menu the ways to act on it. A card that has them can be dragged too, by a finger at the
- *   grip that stands beside them
+ * @param menu the ways to act on it, if there are any
+ * @param movable whether it can be dragged, by a finger at the grip that stands beside the menu
+ * @param timed whether the stopwatch of the signed-in user runs on it
  */
 export function TicketCard({
   ticket,
   showsProject,
   origin,
   menu,
+  movable,
+  timed,
 }: {
   ticket: TicketRow
   showsProject: boolean
   origin: OriginState
   menu?: ReactNode
+  movable: boolean
+  timed: boolean
 }) {
   const facts = useId()
   return (
     <li
       data-ticket={ticket.id}
       className={`${FRAME} relative isolate transition-colors hover:border-text-tertiary has-[a:focus-visible]:outline has-[a:focus-visible]:outline-[0.125rem] has-[a:focus-visible]:outline-offset-[0.125rem] has-[a:focus-visible]:outline-accent-text ${
-        menu === undefined ? '' : 'lg:select-none'
+        movable ? 'lg:select-none' : ''
       }`}
     >
       <CardContent
         ticket={ticket}
         showsProject={showsProject}
+        timed={timed}
         facts={facts}
         title={
           <Link
@@ -68,20 +76,18 @@ export function TicketCard({
         }
       />
       <span className="absolute right-1.5 top-2 z-10 flex">
-        {menu !== undefined && (
-          <>
-            {/* Only for a finger or a pen: a mouse takes the card anywhere. This spot gives up
-                scrolling the page, and only this one. */}
-            <span
-              data-grip
-              aria-hidden
-              className="hidden size-icon-button touch-none place-items-center text-text-tertiary lg:any-pointer-coarse:grid"
-            >
-              <GripVertical size={15} />
-            </span>
-            {menu}
-          </>
+        {/* Only for a finger or a pen: a mouse takes the card anywhere. This spot gives up
+            scrolling the page, and only this one. */}
+        {movable && (
+          <span
+            data-grip
+            aria-hidden
+            className="hidden size-icon-button touch-none place-items-center text-text-tertiary lg:any-pointer-coarse:grid"
+          >
+            <GripVertical size={15} />
+          </span>
         )}
+        {menu}
         {!ticket.editable && (
           <span
             title={READ_ONLY}
@@ -100,13 +106,15 @@ export function TicketCard({
 export function LiftedTicketCard({
   ticket,
   showsProject,
+  timed,
 }: {
   ticket: TicketRow
   showsProject: boolean
+  timed: boolean
 }) {
   return (
     <div className={`${FRAME} shadow-lifted`}>
-      <CardContent ticket={ticket} showsProject={showsProject} title={ticket.title} />
+      <CardContent ticket={ticket} showsProject={showsProject} timed={timed} title={ticket.title} />
     </div>
   )
 }
@@ -114,11 +122,13 @@ export function LiftedTicketCard({
 function CardContent({
   ticket,
   showsProject,
+  timed,
   facts,
   title,
 }: {
   ticket: TicketRow
   showsProject: boolean
+  timed: boolean
   /** Id of the line of facts, which describes the link. */
   facts?: string
   title: ReactNode
@@ -135,6 +145,7 @@ function CardContent({
       <p className="mb-2 mt-0.5 line-clamp-3 font-medium wrap-anywhere">{title}</p>
       <div id={facts} className="flex items-end justify-between gap-2 pb-0.5 text-small">
         <span className="flex min-h-6 min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+          {timed && <TicketTimerMark />}
           <TicketPriorityMark priority={ticket.priority} />
           <span className="text-text-secondary">{TICKET_TYPE_LABELS[ticket.type]}</span>
           {ticket.dueDate && <TicketDueDate ticket={ticket} />}

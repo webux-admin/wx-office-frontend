@@ -22,12 +22,14 @@ import {
   isToldByTimer,
   recentTargetsKey,
   recentTargetsUrl,
+  suggestedTextHint,
   startedText,
   stoppedText,
   timeEntriesKey,
   timerChanged,
   timerComplaints,
   timerErrors,
+  timerFormAsStored,
   timerKey,
   timerSinceText,
   timerStopUrl,
@@ -224,6 +226,9 @@ export function TimerDialog({
   const errors = timerErrors(checks.errors)
   const busy = start.isPending || change.isPending || stop.isPending
   const changed = timerChanged(form, initial)
+  // What a stop has to send first. A title that was suggested and left standing is no change to
+  // whoever reads the field, but the server does not have it yet.
+  const unsaved = held !== null && timerChanged(form, timerFormAsStored(initial, held))
 
   // The complaints follow the step asked for; the check that shows them runs with it.
   const attempt = (next: TimerIntent): boolean => {
@@ -251,7 +256,7 @@ export function TimerDialog({
   const stopNow = () => {
     if (held === null || !attempt('stop')) return
     stop.mutate({
-      changeBody: changed ? toTimerChangeRequest(form, initial, held.lockVersion, rule) : null,
+      changeBody: unsaved ? toTimerChangeRequest(form, initial, held.lockVersion, rule) : null,
       stopBody: toTimerStopRequest(form),
     })
   }
@@ -380,6 +385,7 @@ export function TimerDialog({
             placeholder="Was wird gemacht?"
             maxLength={TIME_ENTRY_DESCRIPTION_MAX_LENGTH}
             error={errors.description}
+            hint={suggestedTextHint(form, rule)}
             tooltip="Fett, kursiv und Listen über die Leiste oben, mit Strg+B und Strg+I oder «- » am Zeilenanfang. Enter beginnt eine neue Zeile, Strg+Enter startet oder speichert."
           />
 

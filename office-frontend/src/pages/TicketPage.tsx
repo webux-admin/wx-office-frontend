@@ -60,6 +60,7 @@ import {
 import { TicketDueDate, TicketStatusBadge, TicketTime } from './ticket/TicketMarks'
 import { TicketPhaseField } from './ticket/TicketPhaseField'
 import { TicketProjectField } from './ticket/TicketProjectField'
+import { TicketTimePanel } from './ticket/TicketTimePanel'
 import { TicketTimeline } from './ticket/TicketTimeline'
 import { useTicketPhases } from './ticket/useTicketPhases'
 import { useTicketSeen } from './ticket/useTicketSeen'
@@ -73,7 +74,7 @@ import { useTicketSeen } from './ticket/useTicketSeen'
  * once are told instead of overwriting each other. «Mir zuweisen» is the one thing that saves at
  * once, with a single press, and keeps the mask open with everything typed in it. The checklist
  * and the comments save on their own as well: they are steps in the work and no field of the
- * ticket.
+ * ticket. So does the time beside them, for whoever tracks or reads it.
  *
  * <p>With `TICKET_READ` alone, and on an archived project, everything stands there to be read.
  */
@@ -322,73 +323,73 @@ function TicketMask({ tenantId, ticket }: { tenantId: number; ticket: Ticket }) 
           </div>
         </Panel>
 
-        <Panel
-          title="Stand und Zuständigkeit"
-          className="lg:col-start-3 lg:row-span-3 lg:row-start-1"
-        >
-          <div className="grid gap-4">
-            <SelectField
-              label="Status"
-              value={form.status}
-              onChange={(event) => {
-                const status = event.target.value
-                if (isTicketStatus(status)) change({ status })
-              }}
-              disabled={!editable}
-            >
-              {Object.entries(TICKET_STATUS_LABELS).map(([code, label]) => (
-                <option key={code} value={code}>
-                  {label}
-                </option>
-              ))}
-            </SelectField>
-            <div className="grid justify-items-start gap-2">
-              <TicketAssigneeField
-                {...fields}
+        <div className="grid gap-6 lg:col-start-3 lg:row-span-3 lg:row-start-1">
+          <Panel title="Stand und Zuständigkeit">
+            <div className="grid gap-4">
+              <SelectField
+                label="Status"
+                value={form.status}
+                onChange={(event) => {
+                  const status = event.target.value
+                  if (isTicketStatus(status)) change({ status })
+                }}
+                disabled={!editable}
+              >
+                {Object.entries(TICKET_STATUS_LABELS).map(([code, label]) => (
+                  <option key={code} value={code}>
+                    {label}
+                  </option>
+                ))}
+              </SelectField>
+              <div className="grid justify-items-start gap-2">
+                <TicketAssigneeField
+                  {...fields}
+                  tenantId={tenantId}
+                  keptUserId={basis.assigneeUserId ?? null}
+                  className="w-full"
+                />
+                {mayTake && (
+                  <Button
+                    variant="secondary"
+                    onClick={() => take.mutate(signedIn)}
+                    busy={take.isPending}
+                  >
+                    Mir zuweisen
+                  </Button>
+                )}
+              </div>
+              <TicketPriorityField {...fields} />
+              <TicketDueDateField {...fields} />
+              <TicketTypeField {...fields} />
+              <TicketProjectField
                 tenantId={tenantId}
-                keptUserId={basis.assigneeUserId ?? null}
-                className="w-full"
+                projectId={form.projectId}
+                known={{
+                  projectId: basis.projectId,
+                  label: ticketProjectLabel({
+                    projectNumber: basis.projectNumber,
+                    name: basis.projectName,
+                  }),
+                }}
+                takingNew
+                // Another project leaves the phase behind, unless one of its own is chosen.
+                onChange={(projectId) => change({ projectId, phaseId: null })}
+                error={errors.projectId}
+                disabled={!editable}
+                required
               />
-              {mayTake && (
-                <Button
-                  variant="secondary"
-                  onClick={() => take.mutate(signedIn)}
-                  busy={take.isPending}
-                >
-                  Mir zuweisen
-                </Button>
-              )}
+              <TicketPhaseField
+                phases={phases}
+                keptPhaseId={form.projectId === basis.projectId ? (basis.phaseId ?? null) : null}
+                form={form}
+                onChange={(phaseId) => change({ phaseId })}
+                error={errors.phaseId}
+                disabled={!editable}
+              />
             </div>
-            <TicketPriorityField {...fields} />
-            <TicketDueDateField {...fields} />
-            <TicketTypeField {...fields} />
-            <TicketProjectField
-              tenantId={tenantId}
-              projectId={form.projectId}
-              known={{
-                projectId: basis.projectId,
-                label: ticketProjectLabel({
-                  projectNumber: basis.projectNumber,
-                  name: basis.projectName,
-                }),
-              }}
-              takingNew
-              // Another project leaves the phase behind, unless one of its own is chosen.
-              onChange={(projectId) => change({ projectId, phaseId: null })}
-              error={errors.projectId}
-              disabled={!editable}
-              required
-            />
-            <TicketPhaseField
-              phases={phases}
-              keptPhaseId={form.projectId === basis.projectId ? (basis.phaseId ?? null) : null}
-              form={form}
-              onChange={(phaseId) => change({ phaseId })}
-              error={errors.phaseId}
-              disabled={!editable}
-            />
-          </div>
-        </Panel>
+          </Panel>
+          <TicketTimePanel tenantId={tenantId} ticket={ticket} />
+        </div>
 
         {(editable || ticket.checklist.length > 0) && (
           <TicketChecklist {...below} ticket={ticket} className="lg:col-span-2" />

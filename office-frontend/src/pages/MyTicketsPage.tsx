@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
+import { ActionMenu } from '../components/ActionMenu'
 import { DataTable, type Column } from '../components/DataTable'
 import { LinkButton } from '../components/LinkButton'
 import { EmptyState, ErrorNotice } from '../components/Notice'
@@ -24,9 +25,11 @@ import {
   TicketNewMark,
   TicketPriorityMark,
   TicketStatusBadge,
+  TicketTimerMark,
 } from './ticket/TicketMarks'
 import { TicketStatusMenu } from './ticket/TicketStatusMenu'
 import { useRowFocus } from './ticket/useRowFocus'
+import { useTicketClock } from './ticket/useTicketClock'
 import { useTicketMoves } from './ticket/useTicketMoves'
 
 /** What a ticket opened from here returns to. */
@@ -38,7 +41,7 @@ const ORIGIN = originState(MY_TICKETS_PATH, 'Meine Tickets')
  *
  * <p>The blocks and the order are the backend's: what is overdue first, then today, the next seven
  * days, later, and what has no date. The status changes in the row, and a ticket that is done
- * leaves the list. A ticket of an archived project, and every one without `TICKET_WRITE`, only
+ * leaves the list. The menu of a row starts the stopwatch on it, for whoever tracks time. A ticket of an archived project, and every one without `TICKET_WRITE`, only
  * shows where it stands.
  */
 export function MyTicketsPage() {
@@ -51,7 +54,8 @@ export function MyTicketsPage() {
 
 function MyTickets({ tenantId }: { tenantId: number }) {
   const mayWrite = useAuth().can(TICKET_RIGHTS.write)
-  const { moves, notice, move } = useTicketMoves(tenantId)
+  const { moves, notice, move, say } = useTicketMoves(tenantId)
+  const clock = useTicketClock(tenantId, say)
   const rowFocus = useRowFocus()
   const [page, setPage] = useState(0)
   const mine = useQuery({
@@ -95,6 +99,11 @@ function MyTickets({ tenantId }: { tenantId: number }) {
             {isNew && <TicketNewMark />}
             {ticket.title}
           </Link>
+          {clock.runsOn(ticket) && (
+            <div className="mt-0.5 text-small">
+              <TicketTimerMark />
+            </div>
+          )}
           {/* A phone has no room for the column, and the date is what the blocks go by. */}
           {ticket.dueDate && (
             <div className="mt-0.5 text-small sm:hidden">
@@ -139,6 +148,23 @@ function MyTickets({ tenantId }: { tenantId: number }) {
       hideBelow: 'sm',
       render: ({ ticket }) => <TicketDueDate ticket={ticket} />,
     },
+    // Whoever tracks no time finds no column that would stay empty.
+    ...(clock.mayTrack
+      ? [
+          {
+            key: 'time',
+            header: '',
+            label: 'Aktionen',
+            width: 'w-14',
+            render: ({ ticket }: MyTicket) => {
+              const items = clock.menuItems(ticket)
+              return items.length === 0 ? null : (
+                <ActionMenu label={`Aktionen zu ${ticket.ticketNumber}`} groups={[{ items }]} />
+              )
+            },
+          } satisfies Column<MyTicket>,
+        ]
+      : []),
   ]
 
   const done = notice?.refused === false ? notice.text : ''
@@ -191,6 +217,7 @@ function MyTickets({ tenantId }: { tenantId: number }) {
           </div>
         </Panel>
       </div>
+      {clock.dialog}
     </>
   )
 }

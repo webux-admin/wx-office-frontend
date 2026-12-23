@@ -127,6 +127,16 @@ import {
   withTargetTerm,
   type TimeEntryForm,
   type TimerForm,
+  isSuggestedText,
+  leftTicketText,
+  projectTargetOfTicket,
+  suggestedTextHint,
+  ticketText,
+  ticketTimeKey,
+  ticketTimeOwnerText,
+  ticketTimeUrl,
+  timerFormAsStored,
+  toTicketTimerRequest,
 } from './timetracking'
 import type {
   Project,
@@ -835,6 +845,7 @@ describe('the quick line', () => {
       serviceTerm: 'Konzeption',
       service: CONCEPT,
       servicePicked: true,
+      suggestedText: '',
       duration: '08:00-10:30',
       description: 'Wireframes',
       billable: true,
@@ -1259,6 +1270,7 @@ describe('toTimeEntryRequest', () => {
       projectId: 12,
       partnerId: null,
       productId: 31,
+      ticketId: null,
       description: 'Wireframes',
       billable: null,
     })
@@ -1660,6 +1672,7 @@ describe('the stopwatch field', () => {
       serviceTerm: 'Konzeption',
       service: CONCEPT,
       servicePicked: true,
+      suggestedText: '',
       description: 'Wireframes',
       billable: true,
       startDate: '2026-11-25',
@@ -2506,5 +2519,144 @@ describe('internal projects', () => {
     expect(
       projectTargetOf(project({ id: 31, projectNumber: 'P-00031', name: 'Jahresabschluss', partnerId: null, customerName: null })),
     ).toEqual(YEAR_END)
+  })
+})
+
+/** A ticket of the website as the picker offers it. */
+const HOMEPAGE: TimeTargetChoice = {
+  ...WEBSITE,
+  kind: 'TICKET',
+  ticketId: 42,
+  ticketNumber: 'T-00042',
+  ticketTitle: 'Startseite bauen',
+  ticketClosed: false,
+}
+const SERVER: TimeTargetChoice = {
+  ...HOMEPAGE,
+  ticketId: 43,
+  ticketNumber: 'T-00043',
+  ticketTitle: 'Server *neu* starten',
+}
+const ON_TICKET = { ticketId: 42, ticketNumber: 'T-00042', ticketTitle: 'Startseite bauen' }
+
+describe('time on a ticket (backend ADR-0218)', () => {
+  it('targetOfATicketTest', () => {
+    expect(targetKey(HOMEPAGE)).toBe('ticket-42')
+    expect(sameTarget(HOMEPAGE, WEBSITE)).toBe(false)
+    expect(targetLabel(HOMEPAGE, true)).toBe('T-00042 Startseite bauen · Website')
+    expect(projectIdOf(HOMEPAGE)).toBe(WEBSITE.projectId)
+    expect(isInternalProjectTarget(HOMEPAGE)).toBe(false)
+    expect(isInternalProjectTarget({ ...HOMEPAGE, partnerId: null })).toBe(true)
+    expect(billableDefaultUrl(1, HOMEPAGE)).toBe(billableDefaultUrl(1, WEBSITE))
+  })
+
+  it('ticketAddressesTest', () => {
+    expect(ticketTimeUrl(1, 42)).toBe('/api/tenants/1/time-entries/tickets/42')
+    expect(ticketTimeKey(1, 42).slice(0, 2)).toEqual(timeEntriesKey(1))
+  })
+
+  it('withTargetSuggestsTheTitleTest', () => {
+    const picked = withTarget(form(), HOMEPAGE, true)
+
+    expect(picked.description).toBe('Startseite bauen')
+    expect(isSuggestedText(picked)).toBe(true)
+    expect(hasLineInput(picked)).toBe(false)
+  })
+
+  /** A star of a title is a star and no marker. */
+  it('withTargetEscapesTheTitleTest', () => {
+    expect(withTarget(form(), SERVER, true).description).toBe('Server \\*neu\\* starten')
+  })
+
+  it('withTargetReplacesAnUntouchedSuggestionTest', () => {
+    const picked = withTarget(form(), HOMEPAGE, true)
+
+    expect(withTarget(picked, { ...SERVER, ticketTitle: 'Server' }, true).description).toBe('Server')
+    expect(withTarget(picked, WEBSITE, true).description).toBe('')
+    expect(withTargetTerm(picked, 'Must').description).toBe('')
+  })
+
+  it('withTargetKeepsATypedTextTest', () => {
+    const typed = { ...withTarget(form(), HOMEPAGE, true), description: 'Kopfbereich' }
+
+    expect(withTarget(typed, SERVER, true).description).toBe('Kopfbereich')
+    expect(withTarget(typed, WEBSITE, true).description).toBe('Kopfbereich')
+    expect(hasLineInput(typed)).toBe(true)
+  })
+
+  it('nextEntryFormOnATicketTest', () => {
+    const typed = { ...withTarget(form(), HOMEPAGE, true), description: 'Kopf', duration: '1' }
+
+    expect(nextEntryForm(typed)).toMatchObject({ description: 'Startseite bauen', duration: '' })
+  })
+
+  it('suggestedTextHintTest', () => {
+    const picked = withTarget(form(), HOMEPAGE, true)
+
+    expect(suggestedTextHint(picked, BY_EFFORT_RULE)).toContain('auf der Rechnung')
+    expect(suggestedTextHint(picked, LOCKED_RULE)).toBe('Vorschlag aus dem Titel des Tickets.')
+    expect(suggestedTextHint({ ...picked, description: 'Kopf' }, BY_EFFORT_RULE)).toBeUndefined()
+    expect(suggestedTextHint(form())).toBeUndefined()
+  })
+
+  it('toTimeEntryRequestOnATicketTest', () => {
+    const request = toTimeEntryRequest(
+      withTarget(form(), HOMEPAGE, true),
+      { minutes: 60 },
+      '2026-11-25',
+    )
+
+    expect(request).toMatchObject({ ticketId: 42, projectId: null, partnerId: null })
+    expect(toTimeEntryRequest(form({ target: WEBSITE }), { minutes: 60 }, '2026-11-25').ticketId)
+      .toBeNull()
+  })
+
+  it('toTimeEntryFormOnATicketTest', () => {
+    const opened = toTimeEntryForm(entry({ ...ON_TICKET, description: null }), true)
+
+    expect(opened.target).toMatchObject({ kind: 'TICKET', ticketId: 42, projectId: 12 })
+    // A stored entry without a text stays without one; nobody asked for a suggestion.
+    expect(opened.description).toBe('')
+  })
+
+  it('toTimerFormOnATicketTest', () => {
+    const running = timer({ ...ON_TICKET, description: null })
+    const opened = toTimerForm(running, true)
+    const stored = timerFormAsStored(opened, running)
+
+    expect(opened.description).toBe('Startseite bauen')
+    expect(stored.description).toBe('')
+    expect(timerChanged(opened, stored)).toBe(true)
+    expect(toTimerForm(timer({ ...ON_TICKET, description: 'Kopf' }), true).description).toBe('Kopf')
+  })
+
+  it('toTimerRequestOnATicketTest', () => {
+    expect(toTimerRequest(withTarget(timerForm(), HOMEPAGE, true))).toEqual({
+      ticketId: 42,
+      description: 'Startseite bauen',
+    })
+  })
+
+  /** One press sends no text: nobody has read the title yet. */
+  it('toTicketTimerRequestTest', () => {
+    expect(toTicketTimerRequest({ id: 42 }, CONCEPT)).toEqual({ ticketId: 42, productId: 31 })
+    expect(toTicketTimerRequest({ id: 42 }, null)).toEqual({ ticketId: 42 })
+    expect(projectTargetOfTicket({ projectId: 12 })).toMatchObject({ kind: 'PROJECT', projectId: 12 })
+  })
+
+  it('ticketWordsTest', () => {
+    expect(ticketText(ON_TICKET)).toBe('T-00042 Startseite bauen')
+    expect(ticketText({ ticketId: 42 })).toBe('Ticket nicht mehr vorhanden')
+    expect(timerText(timer(ON_TICKET), 42)).toContain('T-00042 Startseite bauen')
+    expect(ticketTimeOwnerText(true)).toBe('Erfasst von allen')
+    expect(ticketTimeOwnerText(false)).toBe('Ihre eigene Zeit')
+  })
+
+  it('leftTicketTextTest', () => {
+    const before = entry(ON_TICKET)
+
+    expect(leftTicketText(before, entry())).toBe(' Nicht mehr auf T-00042.')
+    expect(leftTicketText(before, before)).toBe('')
+    expect(leftTicketText(entry(), before)).toBe('')
   })
 })

@@ -5,6 +5,7 @@ import { TextField } from '../../components/TextField'
 import { DURATION_FORMS } from '../../lib/duration'
 import {
   TIME_ENTRY_DESCRIPTION_MAX_LENGTH,
+  suggestedTextHint,
   type TimeEntryForm,
   type TimeEntryLineField,
 } from '../../lib/timetracking'
@@ -115,6 +116,7 @@ export function TimeEntryLine({
         placeholder="Was wurde gemacht?"
         maxLength={TIME_ENTRY_DESCRIPTION_MAX_LENGTH}
         error={errors.description}
+        hint={suggestedTextHint(form, billableDefault)}
         rows={2}
         tooltip="Fett, kursiv und Listen über die Leiste oben, mit Strg+B und Strg+I oder «- » am Zeilenanfang. Enter beginnt eine neue Zeile, Strg+Enter speichert."
       />

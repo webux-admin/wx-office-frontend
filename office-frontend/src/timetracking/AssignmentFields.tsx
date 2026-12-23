@@ -1,8 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query'
 import type { Ref } from 'react'
+import { useAuth } from '../auth/useAuth'
 import { CheckboxField } from '../components/CheckboxField'
 import { LookupField, MarkedText } from '../components/LookupField'
 import { api } from '../lib/api'
+import { useRunsModule } from '../lib/modules'
+import { TICKET_MODULE, TICKET_RIGHTS } from '../lib/ticket'
 import {
   billableLocked,
   billableTooltip,
@@ -44,7 +47,8 @@ type AssignmentFieldProps<F extends AssignmentForm> = {
 
 /**
  * «Projekt oder Kunde»: one search over `/lookups/targets`, empty for internal time. Without the
- * projects it searches customers and is called «Kunde».
+ * projects it searches customers and is called «Kunde». Typing finds tickets as well, at the end of
+ * the list and marked as such (frontend ADR-0130).
  *
  * @param suggestServices asks the server for the service last taken on a picked target. Only for
  *   one's own times: the suggestion is the signed in user's (backend ADR-0160)
@@ -65,6 +69,10 @@ export function TargetField<F extends AssignmentForm>({
   inputRef?: Ref<HTMLInputElement>
 }) {
   const queryClient = useQueryClient()
+  const { can } = useAuth()
+  const runs = useRunsModule()
+  // The backend finds tickets only for whoever may read them; the words follow it.
+  const ticketsToo = projectsOn && runs(TICKET_MODULE) && can(TICKET_RIGHTS.read)
 
   const suggest = (target: TimeTargetChoice) => {
     void queryClient
@@ -91,7 +99,7 @@ export function TargetField<F extends AssignmentForm>({
       load={(term) => api.get<TimeTargetChoice[]>(targetLookupUrl(tenantId, term))}
       keyOf={targetKey}
       renderHit={(target, term) => <TargetHit target={target} term={term} projectsOn={projectsOn} />}
-      listLabel={projectsOn ? 'Projekte und Kunden' : 'Kunden'}
+      listLabel={ticketsToo ? 'Projekte, Kunden und Tickets' : projectsOn ? 'Projekte und Kunden' : 'Kunden'}
       emptyText={
         projectsOn
           ? 'Es gibt kein aktives Projekt und keinen aktiven Kunden.'
@@ -105,7 +113,9 @@ export function TargetField<F extends AssignmentForm>({
       placeholder="intern"
       tooltip={
         projectsOn
-          ? 'Leer lassen für interne Zeit. Nur aktive Projekte; mit Projekt gilt der Kunde des Projekts.'
+          ? `Leer lassen für interne Zeit. Nur aktive Projekte; mit Projekt gilt der Kunde des Projekts.${
+              ticketsToo ? ' Findet auch Tickets nach Nummer und Titel.' : ''
+            }`
           : 'Leer lassen für interne Zeit.'
       }
       error={error}
@@ -228,7 +238,7 @@ export function BillableField<F extends AssignmentForm>({
   )
 }
 
-/** A project with its customer, or a customer on its own, as one row of the list. */
+/** A project with its customer, a customer on its own, or a ticket, as one row of the list. */
 function TargetHit({
   target,
   term,
@@ -238,8 +248,9 @@ function TargetHit({
   term: string
   projectsOn: boolean
 }) {
-  const number = target.kind === 'PROJECT' ? target.projectNumber : target.partnerNumber
   const customer = target.customerName ?? ''
+  if (target.kind === 'TICKET') return <TicketHit target={target} term={term} />
+  const number = target.kind === 'PROJECT' ? target.projectNumber : target.partnerNumber
   const text =
     target.kind === 'PROJECT'
       ? [target.projectName, customer].filter(Boolean).join(' · ')
@@ -254,6 +265,31 @@ function TargetHit({
       {/* A name too long for the list stands whole in the tooltip. */}
       <span className="truncate text-body text-text-primary" title={text}>
         <MarkedText text={text} term={term} />
+      </span>
+    </>
+  )
+}
+
+/**
+ * A ticket among the hits: two lines, so the title has the whole width and the second says that it
+ * is a ticket, of which project, and whether it is closed.
+ */
+function TicketHit({ target, term }: { target: TimeTargetChoice; term: string }) {
+  const title = target.ticketTitle ?? ''
+  return (
+    <>
+      <span className="w-[5.375rem] shrink-0 truncate font-mono text-small text-text-tertiary">
+        <MarkedText text={target.ticketNumber ?? '–'} term={term} />
+      </span>
+      <span className="grid min-w-0">
+        <span className="truncate text-body text-text-primary" title={title}>
+          <MarkedText text={title} term={term} />
+        </span>
+        <span className="truncate text-small text-text-secondary">
+          {['Ticket', target.projectName, target.ticketClosed ? 'abgeschlossen' : null]
+            .filter(Boolean)
+            .join(' · ')}
+        </span>
       </span>
     </>
   )

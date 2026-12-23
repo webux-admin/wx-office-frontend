@@ -14,6 +14,7 @@ import type {
   ChecklistItem,
   MyTicket,
   Page,
+  RunningTimer,
   Ticket,
   TicketAssignee,
   TicketBoard,
@@ -22,6 +23,7 @@ import type {
   TicketPhaseTotal,
   TicketProjectChoice,
   TicketRow,
+  TicketTimeSum,
   TicketTimelineEntry,
 } from '../../lib/types'
 import { TestAddress } from './TestAddress'
@@ -232,6 +234,9 @@ export function ticketStage() {
   let refusal: { status: number; body: unknown; after: number } | null = null
   /** The phases of {@link WEBSITE}; none unless a test gives it some. */
   let phases: TicketPhaseChoice[] = []
+  /** The stopwatch of the signed-in user, and what the time tracking says of every ticket. */
+  let timer: RunningTimer | null = null
+  let time: Partial<TicketTimeSum> = {}
   /** What every write waits for, while a test holds the answers back. */
   let gate: Promise<void> | null = null
 
@@ -327,6 +332,89 @@ export function ticketStage() {
     return answer(changed)
   }
 
+  /** The time tracking, as far as a ticket screen asks it. */
+  function handleTime(method: string, path: string, body: Record<string, unknown>) {
+    const ofTicket = /^\/tickets\/(\d+)$/.exec(path)
+    if (ofTicket !== null) return answer({ ...timeOf(Number(ofTicket[1])), ...time })
+    if (path.startsWith('/mine/default-service')) {
+      return answer({ productId: 31, productNumber: 'L-001', name: 'Konzeption' })
+    }
+    if (path.startsWith('/lookups/default-billable')) {
+      return answer({ billable: true, locked: false, billingMode: 'BY_EFFORT' })
+    }
+    if (path === '/mine/recent') return answer([])
+    if (method !== 'GET' && refusal !== null) {
+      const { status, body: refused } = refusal
+      refusal = null
+      return answer(refused, status)
+    }
+    if (path === '/mine/timer' && method === 'GET') {
+      return timer === null ? Promise.resolve(new Response(null, { status: 204 })) : answer(timer)
+    }
+    if (path === '/mine/timer' && method === 'POST') {
+      timer = runningOn(body.ticketId as number)
+      return answer({ timer, started: true, stoppedEntries: [] }, 201)
+    }
+    if (path === '/mine/timer' && timer !== null) {
+      timer = { ...timer, ...body, lockVersion: timer.lockVersion + 1 }
+      return answer(timer)
+    }
+    if (path === '/mine/timer/stop') {
+      const entry = { ...timer, durationMinutes: 60, workDate: '2026-12-22' }
+      timer = null
+      time = { ...time, minutes: (time.minutes ?? 0) + 60 }
+      return answer([entry])
+    }
+    return answer({ id: 900, ...body }, 201)
+  }
+
+  function timeOf(ticketId: number): TicketTimeSum {
+    const row = tickets.find(({ id }) => id === ticketId)
+    return {
+      ticketId,
+      minutes: 0,
+      everybody: true,
+      takesTime: true,
+      target: {
+        kind: 'TICKET',
+        projectId: row?.projectId,
+        projectNumber: row?.projectNumber,
+        projectName: row?.projectName,
+        partnerId: 11,
+        customerName: 'Muster AG',
+        ticketId,
+        ticketNumber: row?.ticketNumber,
+        ticketTitle: row?.title,
+        ticketClosed: false,
+      },
+    }
+  }
+
+  function runningOn(ticketId: number): RunningTimer {
+    const target = timeOf(ticketId).target
+    return {
+      id: 3,
+      userId: ME.userId,
+      startedAt: new Date(Date.now() - 42 * 60_000).toISOString(),
+      projectId: target?.projectId,
+      projectNumber: target?.projectNumber,
+      projectName: target?.projectName,
+      partnerId: 11,
+      customerName: 'Muster AG',
+      ticketId,
+      ticketNumber: target?.ticketNumber,
+      ticketTitle: target?.ticketTitle,
+      productId: 31,
+      serviceName: 'Konzeption',
+      description: null,
+      billable: true,
+      elapsedMinutes: 42,
+      longRunning: false,
+      endRequired: false,
+      lockVersion: 0,
+    }
+  }
+
   function handle(method: string, path: string, body: Record<string, unknown>) {
     if (path === '/mine/count') {
       const all = mine()
@@ -419,11 +507,17 @@ export function ticketStage() {
     timeline = []
     refusal = null
     gate = null
+    timer = null
+    time = {}
     phases = []
     vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
       const method = init?.method ?? 'GET'
       const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined
       requests.push({ method, url, body })
+      const times = `/api/tenants/${TICKET_TENANT}/time-entries`
+      if (url.startsWith(times)) {
+        return handleTime(method, url.slice(times.length), (body ?? {}) as Record<string, unknown>)
+      }
       const answered = () =>
         handle(
           method,
@@ -488,6 +582,14 @@ export function ticketStage() {
     holds: (rows: TicketRow[], all?: number) => {
       tickets = rows.map((row) => ('createdAt' in row ? (row as Ticket) : ticketOf(row)))
       total = all
+    },
+    /** Lets the stopwatch of the signed-in user run on a ticket, since 42 minutes. */
+    runsTimerOn: (ticketId: number) => {
+      timer = runningOn(ticketId)
+    },
+    /** What the time tracking says of a ticket. */
+    holdsTime: (given: Partial<TicketTimeSum>) => {
+      time = given
     },
     /** Gives the project {@link WEBSITE} these phases. */
     holdsPhases: (given: TicketPhaseChoice[]) => {

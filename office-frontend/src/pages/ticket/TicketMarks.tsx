@@ -5,6 +5,7 @@ import {
   Equal,
   MessageSquare,
   SquareCheck,
+  Timer,
   TriangleAlert,
   type LucideIcon,
 } from 'lucide-react'
@@ -156,6 +157,23 @@ export function TicketAssigneeName({
   return (
     <span className={active ? 'text-text-secondary' : 'text-text-tertiary'}>
       {ticketPersonName({ userId, name, active })}
+    </span>
+  )
+}
+
+/**
+ * That one's own stopwatch runs on a ticket: a sign and the word, so it does not hang on the colour.
+ * Never said of anybody else's — who works on what right now is nobody's business (OR Art. 328b).
+ */
+export function TicketTimerMark() {
+  return (
+    <span
+      title="Ihre Stoppuhr läuft auf diesem Ticket"
+      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-medium text-accent-text"
+    >
+      <Timer size={14} aria-hidden className="shrink-0" />
+      <span aria-hidden>läuft</span>
+      <span className="sr-only">Ihre Stoppuhr läuft auf diesem Ticket</span>
     </span>
   )
 }

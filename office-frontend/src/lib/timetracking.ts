@@ -10,6 +10,7 @@ import {
   swissNumberFormat,
   toIsoDate,
 } from './format'
+import { fromPlainText } from './markdownLite'
 import { PAGE_SIZE, listQuery } from './paging'
 import { addDays, dayTitle, isWeekend, mondayOf } from './week'
 import type {
@@ -19,6 +20,7 @@ import type {
   ProjectTerms,
   ProjectTermsRequest,
   RunningTimer,
+  TicketRow,
   TimeBillableDefault,
   TimeEntry,
   TimeEntryRequest,
@@ -213,19 +215,20 @@ export function billableDefaultUrl(tenantId: number, target: TimeTargetChoice | 
   return `${timeEntriesUrl(tenantId)}/lookups/default-billable${targetQuery(target)}`
 }
 
-/** `?projectId=` for a project, `?partnerId=` for a customer, nothing for internal time. */
+/** `?projectId=` for a project and for a ticket, whose project decides, `?partnerId=` for a customer, nothing for internal time. */
 function targetQuery(target: TimeTargetChoice | null): string {
   if (target === null) return ''
   const query =
-    target.kind === 'PROJECT'
-      ? listQuery({ projectId: target.projectId })
-      : listQuery({ partnerId: target.partnerId })
+    target.kind === 'CUSTOMER'
+      ? listQuery({ partnerId: target.partnerId })
+      : listQuery({ projectId: target.projectId })
   return query === '' ? '' : `?${query}`
 }
 
 /**
- * Projects and customers in one list. Asks the time tracking and not the project or partner
- * module: recording time needs no right there (backend ADR-0160).
+ * Projects and customers in one list, and to a search tickets as well. Asks the time tracking and
+ * not the project or partner module: recording time needs no right there (backend ADR-0160). The
+ * backend leaves tickets out for whoever may not read them (backend ADR-0218).
  *
  * @param tenantId the tenant
  * @param search part of a number or name, empty for the first ones
@@ -257,19 +260,20 @@ export function serviceLookupUrl(
 
 /**
  * @param target what the time goes on
- * @returns the project of it, `null` for a customer without project or for internal time
+ * @returns the project of it, for a ticket its own one; `null` for a customer without project or
+ *          for internal time
  */
 export function projectIdOf(target: TimeTargetChoice | null): number | null {
-  return target?.kind === 'PROJECT' ? (target.projectId ?? null) : null
+  return target === null || target.kind === 'CUSTOMER' ? null : (target.projectId ?? null)
 }
 
 /**
  * @param target what the time goes on, `null` for internal time
- * @returns true for an internal project: a project without a customer, on which time is never
- *          billable (backend ADR-0211)
+ * @returns true for an internal project, and for a ticket of one: a project without a customer, on
+ *          which time is never billable (backend ADR-0211)
  */
 export function isInternalProjectTarget(target: TimeTargetChoice | null): boolean {
-  return target?.kind === 'PROJECT' && target.partnerId == null
+  return target !== null && target.kind !== 'CUSTOMER' && target.partnerId == null
 }
 
 /**
@@ -382,13 +386,21 @@ export function billableDefaultKey(
 const PROJECT_GONE = 'Projekt nicht mehr vorhanden'
 const CUSTOMER_GONE = 'Kunde nicht mehr vorhanden'
 const SERVICE_GONE = 'Leistung nicht mehr vorhanden'
+const TICKET_GONE = 'Ticket nicht mehr vorhanden'
 
 /**
- * @param target a project or a customer
+ * @param target a project, a customer or a ticket
  * @returns a key that tells two targets apart, a project and a customer with the same id too
  */
 export function targetKey(target: TimeTargetChoice): string {
-  return target.kind === 'PROJECT' ? `project-${target.projectId}` : `customer-${target.partnerId}`
+  switch (target.kind) {
+    case 'PROJECT':
+      return `project-${target.projectId}`
+    case 'CUSTOMER':
+      return `customer-${target.partnerId}`
+    case 'TICKET':
+      return `ticket-${target.ticketId}`
+  }
 }
 
 /**
@@ -409,9 +421,13 @@ export function sameTarget(first: TimeTargetChoice | null, second: TimeTargetCho
  * @param target the project or customer taken from the list
  * @param projectsOn whether the tenant runs the projects
  * @returns «P-00012 Website · Muster AG», «P-00031 Jahresabschluss» for an internal project,
- *          «Muster AG (ohne Projekt)», or «Muster AG» with the projects off
+ *          «T-00042 Startseite bauen · Website» for a ticket, «Muster AG (ohne Projekt)», or
+ *          «Muster AG» with the projects off
  */
 export function targetLabel(target: TimeTargetChoice, projectsOn: boolean): string {
+  if (target.kind === 'TICKET') {
+    return [ticketText(target), target.projectName].filter(Boolean).join(' · ')
+  }
   if (target.kind === 'PROJECT') {
     return projectText(target.projectNumber, target.projectName, target.customerName)
   }
@@ -436,6 +452,17 @@ export function entryTargetText(entry: TimeEntry): string {
   return 'intern'
 }
 
+/** What carries a ticket by number and title: an entry, the stopwatch or a target. */
+type TicketNamed = Pick<TimeEntry, 'ticketId' | 'ticketNumber' | 'ticketTitle'>
+
+/**
+ * @param named an entry, the stopwatch or a target on a ticket
+ * @returns «T-00042 Startseite bauen», or that the ticket is gone
+ */
+export function ticketText(named: TicketNamed): string {
+  return [named.ticketNumber, named.ticketTitle].filter(Boolean).join(' ') || TICKET_GONE
+}
+
 /**
  * @param entry the entry
  * @returns the name of its service, «—» without one, or that it is gone
@@ -450,11 +477,14 @@ export function entryServiceText(entry: TimeEntry): string {
  *
  * @param recent one combination recorded on lately, or the stopwatch
  * @returns «P-00012 Website · Konzeption», «Muster AG · Support», «intern» or
- *          «intern · Administration»
+ *          «intern · Administration»; a stopwatch on a ticket names the ticket instead of its
+ *          project: «T-00042 Startseite bauen · Konzeption»
  */
-export function recentTargetLabel(recent: TimeRecentTarget): string {
+export function recentTargetLabel(recent: TimeRecentTarget & TicketNamed): string {
   const head =
-    recent.projectId != null
+    recent.ticketId != null
+      ? ticketText(recent)
+      : recent.projectId != null
       ? [recent.projectNumber, recent.projectName].filter(Boolean).join(' ') || PROJECT_GONE
       : recent.partnerId != null
         ? (recent.customerName ?? CUSTOMER_GONE)
@@ -629,6 +659,11 @@ export type AssignmentForm = {
   /** True once the service was chosen by hand, so a suggestion no longer replaces it. */
   servicePicked: boolean
   description: string
+  /**
+   * The text the form suggested itself, the title of the ticket; empty for none. As long as
+   * `description` still is this, nobody typed anything, and another target replaces it.
+   */
+  suggestedText: string
   /** `null` while the box follows the default: with a customer yes, without no. */
   billable: boolean | null
 }
@@ -644,7 +679,7 @@ export type TimeEntryLineField = 'target' | 'service' | 'duration' | 'descriptio
 
 /** Which field of the request each field of the line answers for (backend ADR-0132). */
 const LINE_FIELDS: Record<TimeEntryLineField, readonly string[]> = {
-  target: ['projectId', 'partnerId'],
+  target: ['ticketId', 'projectId', 'partnerId'],
   service: ['productId'],
   duration: ['durationMinutes', 'startTime', 'endTime'],
   description: ['description'],
@@ -662,6 +697,7 @@ export function emptyTimeEntryForm(): TimeEntryForm {
     servicePicked: false,
     duration: '',
     description: '',
+    suggestedText: '',
     billable: null,
   }
 }
@@ -687,11 +723,12 @@ export function toTimeEntryForm(entry: TimeEntry, projectsOn: boolean): TimeEntr
  */
 export function withTargetTerm<F extends AssignmentForm>(form: F, term: string): F {
   if (form.target === null) return { ...form, targetTerm: term }
-  return { ...form, targetTerm: term, target: null, billable: null }
+  return withTextFor({ ...form, targetTerm: term, target: null, billable: null }, null)
 }
 
 /**
- * Takes a project or customer over from the list. «verrechenbar» follows the new target.
+ * Takes a project, customer or ticket over from the list. «verrechenbar» follows the new target,
+ * and so does the text while nobody typed one: the title of a ticket is suggested for it.
  *
  * @param form the line or the stopwatch field
  * @param target what was taken
@@ -703,7 +740,31 @@ export function withTarget<F extends AssignmentForm>(
   target: TimeTargetChoice,
   projectsOn: boolean,
 ): F {
-  return { ...form, target, targetTerm: targetLabel(target, projectsOn), billable: null }
+  return withTextFor(
+    { ...form, target, targetTerm: targetLabel(target, projectsOn), billable: null },
+    target,
+  )
+}
+
+/**
+ * Suggests the title of a ticket as the text, and takes the suggestion of the ticket before away.
+ *
+ * <p><b>Only ever into the field, where it can be read and changed before it is sent.</b> The text
+ * reaches the customer on the invoice, and a title is written for the team; so nothing outside a
+ * form sends it, and the server never sets it (frontend ADR-0130).
+ */
+function withTextFor<F extends AssignmentForm>(form: F, target: TimeTargetChoice | null): F {
+  const suggestedText = target?.kind === 'TICKET' ? fromPlainText(target.ticketTitle ?? '') : ''
+  const untouched = form.description.trim() === '' || form.description === form.suggestedText
+  return { ...form, suggestedText, description: untouched ? suggestedText : form.description }
+}
+
+/**
+ * @param form the line or the stopwatch field
+ * @returns true while the text is the suggested title of the ticket, as nobody changed it
+ */
+export function isSuggestedText(form: AssignmentForm): boolean {
+  return form.suggestedText !== '' && form.description === form.suggestedText
 }
 
 /**
@@ -749,6 +810,24 @@ export function withSuggestedService<F extends AssignmentForm>(
 }
 
 /**
+ * What stands under the field «Text» while it holds the title of the ticket and nobody has changed
+ * it. The one place that says where the text goes, right when an internal title would go there.
+ *
+ * @param form the line or the stopwatch field
+ * @param rule the default of «verrechenbar» for the target, absent while unknown
+ * @returns the sentence, `undefined` for any other text
+ */
+export function suggestedTextHint(
+  form: AssignmentForm,
+  rule?: TimeBillableDefault,
+): string | undefined {
+  if (!isSuggestedText(form)) return undefined
+  return effectiveBillable(form, rule)
+    ? 'Vorschlag aus dem Titel des Tickets. So steht er auf der Rechnung.'
+    : 'Vorschlag aus dem Titel des Tickets.'
+}
+
+/**
  * Fills the line from a chip «Zuletzt»: project or customer and service, as recorded lately.
  *
  * @param form the line or the stopwatch field
@@ -763,7 +842,7 @@ export function withRecentTarget<F extends AssignmentForm>(
 ): F {
   const target = targetOf(recent)
   const service = serviceOf(recent)
-  return {
+  const picked = {
     ...form,
     target,
     targetTerm: target === null ? '' : targetLabel(target, projectsOn),
@@ -772,17 +851,25 @@ export function withRecentTarget<F extends AssignmentForm>(
     servicePicked: service !== null,
     billable: null,
   }
+  return withTextFor(picked, target)
 }
 
 /**
  * The line after an entry was saved: project or customer and service stay for the next entry,
- * duration and text are emptied, and «verrechenbar» goes back to its default.
+ * duration and text are emptied — on a ticket the text is its title again —, and «verrechenbar»
+ * goes back to its default.
  *
  * @param form the line that was saved
  * @returns the line for the next entry
  */
 export function nextEntryForm(form: TimeEntryForm): TimeEntryForm {
-  return { ...form, duration: '', description: '', billable: null, servicePicked: false }
+  return {
+    ...form,
+    duration: '',
+    description: form.suggestedText,
+    billable: null,
+    servicePicked: false,
+  }
 }
 
 /**
@@ -872,10 +959,12 @@ function changedBillable(form: AssignmentForm, rule?: TimeBillableDefault): bool
 /**
  * @param form the line for a new entry
  * @returns true once a duration or a text is typed, which an Escape would throw away; project
- *          and service alone are quickly chosen again
+ *          and service alone are quickly chosen again, and a suggested text was not typed
  */
 export function hasLineInput(form: TimeEntryForm): boolean {
-  return form.duration.trim() !== '' || form.description.trim() !== ''
+  return (
+    form.duration.trim() !== '' || (form.description.trim() !== '' && !isSuggestedText(form))
+  )
 }
 
 /**
@@ -959,6 +1048,7 @@ export function toTimeEntryRequest(
     projectId: form.target?.kind === 'PROJECT' ? (form.target.projectId ?? null) : null,
     partnerId: form.target?.kind === 'CUSTOMER' ? form.target.partnerId : null,
     productId: form.service?.productId ?? null,
+    ticketId: form.target?.kind === 'TICKET' ? (form.target.ticketId ?? null) : null,
     description: description === '' ? null : description,
     billable:
       form.target === null || isInternalProjectTarget(form.target) ? null : form.billable,
@@ -1166,7 +1256,7 @@ export type TimerField = 'target' | 'service' | 'description' | 'start' | 'end'
 
 /** Which field of the request each field of the stopwatch answers for (backend ADR-0132). */
 const TIMER_FIELDS: Record<TimerField, readonly string[]> = {
-  target: ['projectId', 'partnerId'],
+  target: ['ticketId', 'projectId', 'partnerId'],
   service: ['productId'],
   description: ['description'],
   start: ['startedAt'],
@@ -1184,6 +1274,7 @@ export function emptyTimerForm(): TimerForm {
     service: null,
     servicePicked: false,
     description: '',
+    suggestedText: '',
     billable: null,
     startDate: '',
     startTime: '',
@@ -1198,17 +1289,31 @@ export function emptyTimerForm(): TimerForm {
  * @param timer the stopwatch as the backend sent it
  * @param projectsOn whether the tenant runs the projects
  * @returns the field; the start on the minute as this browser's clock reads it, the real end
- *          empty on the day of the start
+ *          empty on the day of the start. A stopwatch on a ticket without a text gets the title of
+ *          the ticket suggested, see {@link timerFormAsStored}
  */
 export function toTimerForm(timer: RunningTimer, projectsOn: boolean): TimerForm {
   const startDate = localDateOf(timer.startedAt)
+  const assignment = assignmentFormOf(timer, projectsOn)
   return {
-    ...assignmentFormOf(timer, projectsOn),
+    ...withTextFor(assignment, assignment.target),
     startDate,
     startTime: localTimeOf(timer.startedAt),
     endDate: startDate,
     endTime: '',
   }
+}
+
+/**
+ * The field as the stopwatch really stands, without the text the field only suggests. A stop has to
+ * send the suggestion that was left standing, although nobody typed anything.
+ *
+ * @param initial the field as {@link toTimerForm} filled it
+ * @param timer the stopwatch it was filled from
+ * @returns the same field with the text the server holds
+ */
+export function timerFormAsStored(initial: TimerForm, timer: RunningTimer): TimerForm {
+  return { ...initial, description: timer.description ?? '' }
 }
 
 /**
@@ -1224,7 +1329,9 @@ export function toTimerForm(timer: RunningTimer, projectsOn: boolean): TimerForm
 export function toTimerRequest(form: AssignmentForm): TimerRequest {
   const description = form.description.trim()
   const projectId = form.target?.kind === 'PROJECT' ? form.target.projectId : null
+  const ticketId = form.target?.kind === 'TICKET' ? form.target.ticketId : null
   return {
+    ...(ticketId != null ? { ticketId } : {}),
     ...(projectId != null ? { projectId } : {}),
     ...(form.target?.kind === 'CUSTOMER' && form.target.partnerId != null
       ? { partnerId: form.target.partnerId }
@@ -1408,7 +1515,8 @@ type Assignment = Pick<
   | 'productId'
   | 'productNumber'
   | 'serviceName'
->
+> &
+  TicketNamed
 
 /**
  * With a project the customer is the project's, none on an internal project; without project
@@ -1416,8 +1524,17 @@ type Assignment = Pick<
  */
 function targetOf(source: Assignment): TimeTargetChoice | null {
   if (source.projectId != null) {
+    const ticket =
+      source.ticketId == null
+        ? ({ kind: 'PROJECT' } as const)
+        : ({
+            kind: 'TICKET',
+            ticketId: source.ticketId,
+            ticketNumber: source.ticketNumber,
+            ticketTitle: source.ticketTitle,
+          } as const)
     return {
-      kind: 'PROJECT',
+      ...ticket,
       projectId: source.projectId,
       projectNumber: source.projectNumber,
       projectName: source.projectName,
@@ -1452,6 +1569,7 @@ function assignmentFormOf(
     service,
     servicePicked: service !== null,
     description: source.description ?? '',
+    suggestedText: '',
     billable: source.billable,
   }
 }
@@ -1588,6 +1706,80 @@ export function projectTargetOf(project: Project): TimeTargetChoice {
  */
 export function takesNewTime(status: ProjectStatus): boolean {
   return status === 'ACTIVE'
+}
+
+// --- time on a ticket (backend ADR-0218, frontend ADR-0130) ------------------------------
+
+/**
+ * @param tenantId the tenant
+ * @param ticketId the ticket
+ * @returns address of the time on it: everybody's with `TIME_READ`, else one's own
+ */
+export function ticketTimeUrl(tenantId: number, ticketId: number): string {
+  return `${timeEntriesUrl(tenantId)}/tickets/${ticketId}`
+}
+
+/**
+ * Under {@link timeEntriesKey}, so a recorded, changed or stopped entry refreshes the sum.
+ *
+ * @param tenantId the tenant
+ * @param ticketId the ticket
+ * @returns key of the time on it
+ */
+export function ticketTimeKey(tenantId: number, ticketId: number): readonly unknown[] {
+  return [...timeEntriesKey(tenantId), 'ticket', ticketId]
+}
+
+/**
+ * Whose time the sum of a ticket is, in words: nobody shall take their own hours for the hours of
+ * the ticket.
+ *
+ * @param everybody whether it is the time of everybody
+ * @returns «Erfasst von allen» or «Ihre eigene Zeit»
+ */
+export function ticketTimeOwnerText(everybody: boolean): string {
+  return everybody ? 'Erfasst von allen' : 'Ihre eigene Zeit'
+}
+
+/**
+ * What starts the stopwatch on a ticket with one press, where the ticket stands in a list.
+ *
+ * <p>Without a text on purpose: the title is suggested when the stopwatch is opened to be stopped,
+ * where it can be read. A stopwatch stopped because another one starts would otherwise write a
+ * title onto the invoice that nobody has looked at (frontend ADR-0130).
+ *
+ * @param ticket the ticket
+ * @param service the service the server suggests on its project, `null` for none
+ * @returns the request body; project, customer and «verrechenbar» the server settles
+ */
+export function toTicketTimerRequest(
+  ticket: Pick<TicketRow, 'id'>,
+  service: TimeServiceChoice | null,
+): TimerRequest {
+  return { ticketId: ticket.id, ...(service !== null ? { productId: service.productId } : {}) }
+}
+
+/**
+ * The project of a ticket as a target, to ask what the server suggests for it.
+ *
+ * @param ticket the ticket
+ * @returns the project; its customer is not known here and stands empty
+ */
+export function projectTargetOfTicket(ticket: Pick<TicketRow, 'projectId'>): TimeTargetChoice {
+  return { kind: 'PROJECT', projectId: ticket.projectId, partnerId: null }
+}
+
+/**
+ * That a changed entry left its ticket, for the line after saving: the number is gone from the row,
+ * and nobody should have to notice that on their own.
+ *
+ * @param before the entry as it was opened
+ * @param after the entry as it was stored
+ * @returns « Nicht mehr auf T-00042.», empty where the ticket stayed or there was none
+ */
+export function leftTicketText(before: TimeEntry, after: TimeEntry): string {
+  if (before.ticketId == null || before.ticketId === after.ticketId) return ''
+  return ` Nicht mehr auf ${before.ticketNumber ?? 'dem Ticket'}.`
 }
 
 // --- the registers «Zeiten» ----------------------------------------------------------

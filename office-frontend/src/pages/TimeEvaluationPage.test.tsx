@@ -106,6 +106,7 @@ const GROUPS: Record<string, TimeGroup[]> = {
   ],
   customer: [{ id: 11, name: 'Muster AG', totals: SUMMARY }, { totals: NOTHING }],
   service: [{ id: 31, number: 'L-001', name: 'Konzeption', totals: SUMMARY }],
+  ticket: [{ id: 42, number: 'T-00042', name: 'Startseite bauen', totals: SUMMARY }, { totals: NOTHING }],
   week: [{ period: '2026-W48', from: '2026-11-23', to: '2026-11-29', totals: SUMMARY }],
   month: [{ period: '2026-11', from: '2026-11-01', to: '2026-11-30', totals: SUMMARY }],
 }
@@ -716,5 +717,33 @@ describe('TimeEvaluationPage', () => {
     expect(lastOf(`${BASE}/totals?`)).toBe(
       `${BASE}/totals?from=2026-11-01&to=2026-11-30&state=OPEN&state=IN_DRAFT`,
     )
+  })
+
+  it('timeEvaluationPageByTicketTest', async () => {
+    const modules = ['TIMETRACKING', 'PROJECT', 'TICKET']
+    await render('/zeiten-auswertung?nach=ticket&zustand=alle', ['TIME_READ'], modules)
+
+    expect(rows().map((one) => one.querySelector('a')?.textContent)).toEqual([
+      'T-00042 Startseite bauen',
+      'ohne Ticket',
+    ])
+    await click(rows()[0].querySelector('a') as HTMLElement)
+    expect(searchOf().get('ticket')).toBe('42')
+    expect(lastOf(`${BASE}?`)).toContain('ticketId=42')
+    expect(button('T-00042 Startseite bauen aus dem Filter nehmen')).toBeDefined()
+  })
+
+  it('timeEvaluationPageWithoutTicketsTest', async () => {
+    await render('/zeiten-auswertung?nach=ticket&ticket=42')
+
+    expect(text()).not.toContain('nach Ticket')
+    expect(requested.some((url) => /ticket/i.test(url))).toBe(false)
+  })
+
+  it('timeEvaluationPageNamesTheTicketOfAnEntryTest', async () => {
+    entries = [entry({ ticketId: 42, ticketNumber: 'T-00042', ticketTitle: 'Startseite bauen' })]
+    await render(undefined, ['TIME_READ', 'TICKET_READ'], ['TIMETRACKING', 'PROJECT', 'TICKET'])
+
+    expect(container.querySelector('a[href="/tickets/42"]')?.textContent).toBe('T-00042 Startseite bauen')
   })
 })

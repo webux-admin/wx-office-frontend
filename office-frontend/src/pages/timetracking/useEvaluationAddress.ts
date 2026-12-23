@@ -31,14 +31,15 @@ function isTyped(state: unknown): boolean {
  *
  * @param today the day it is, for the range of an address that names none
  * @param projectsOn whether the tenant runs the projects
+ * @param ticketsOn whether it runs the tickets
  * @returns the filter as on screen, the view, and the ways to change them
  */
-export function useEvaluationAddress(today: string, projectsOn: boolean) {
+export function useEvaluationAddress(today: string, projectsOn: boolean, ticketsOn: boolean) {
   const [params, setParams] = useSearchParams()
   const location = useLocation()
   const navigationType = useNavigationType()
-  const fromAddress = evaluationFilterOf(params, today, projectsOn)
-  const view = evaluationViewOf(params, projectsOn)
+  const fromAddress = evaluationFilterOf(params, today, projectsOn, ticketsOn)
+  const view = evaluationViewOf(params, projectsOn, ticketsOn)
 
   const [field, setField] = useState({ value: fromAddress.search, key: location.key })
   if (field.key !== location.key) {

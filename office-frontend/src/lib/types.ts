@@ -6849,6 +6849,10 @@ export type TimeEntry = {
   productId?: number | null
   productNumber?: string | null
   serviceName?: string | null
+  /** The ticket; the project is the one of the ticket (backend ADR-0218). */
+  ticketId?: number | null
+  ticketNumber?: string | null
+  ticketTitle?: string | null
   description?: string | null
   billable: boolean
   state: TimeEntryState
@@ -6905,6 +6909,8 @@ export type TimeEntryRequest = {
   projectId: number | null
   partnerId: number | null
   productId: number | null
+  /** Brings its project along; `projectId` then stays empty (backend ADR-0218). */
+  ticketId: number | null
   description: string | null
   /** `null` for the default: yes with a customer, no without. A `PUT` always says it. */
   billable: boolean | null
@@ -6913,13 +6919,14 @@ export type TimeEntryRequest = {
 }
 
 /**
- * A project or a customer time can be recorded on (`TargetChoice`): one list for one picker.
+ * A project, a customer or a ticket time can be recorded on (`TargetChoice`): one list for one
+ * picker.
  *
  * <p>A project names its customer, because an entry on a project is an entry for that customer.
  * An internal project names none, and time on it is never billable (backend ADR-0211).
  */
 export type TimeTargetChoice = {
-  kind: 'PROJECT' | 'CUSTOMER'
+  kind: 'PROJECT' | 'CUSTOMER' | 'TICKET'
   /** Absent for a customer. */
   projectId?: number | null
   projectNumber?: string | null
@@ -6930,6 +6937,29 @@ export type TimeTargetChoice = {
   partnerNumber?: string | null
   /** Absent where the customer no longer exists. */
   customerName?: string | null
+  /** The ticket, only for one; project and customer are then those of the ticket. */
+  ticketId?: number | null
+  ticketNumber?: string | null
+  /** Written for the team; the screen suggests it as the text of the time, to be read first. */
+  ticketTitle?: string | null
+  /** Done or discarded. It takes time all the same: work is often written down afterwards. */
+  ticketClosed?: boolean
+}
+
+/**
+ * The time on a ticket and whether it takes more (`TicketTimeDto`), for the ticket mask.
+ */
+export type TicketTimeSum = {
+  ticketId: number
+  /** Recorded minutes; a running stopwatch does not count yet. */
+  minutes: number
+  /** True for the minutes of everybody (`TIME_READ`), false for one's own. */
+  everybody: boolean
+  takesTime: boolean
+  /** Why it takes no new time, ready to be shown. */
+  refusal?: string | null
+  /** The ticket as the quick line offers it; absent where its project is gone. */
+  target?: TimeTargetChoice | null
 }
 
 /** A service a time entry can name (`ServiceChoice`). */
@@ -6985,6 +7015,10 @@ export type RunningTimer = {
   productId?: number | null
   productNumber?: string | null
   serviceName?: string | null
+  /** The ticket; the project is the one of the ticket (backend ADR-0218). */
+  ticketId?: number | null
+  ticketNumber?: string | null
+  ticketTitle?: string | null
   description?: string | null
   billable: boolean
   /** Whole minutes since the start, when the answer was made. */
@@ -7020,6 +7054,8 @@ export type TimerRequest = {
   projectId?: number
   partnerId?: number
   productId?: number
+  /** Brings its project along (backend ADR-0218). */
+  ticketId?: number
   description?: string
   /** Left out for the default: yes with a customer, no without. */
   billable?: boolean
@@ -7122,13 +7158,20 @@ export type TimeSummary = {
  * What the evaluation adds the minutes up by, as the path `/totals/by/{grouping}` spells it
  * (`TimeGrouping`). A week runs by ISO 8601, Monday to Sunday, like the week bar.
  */
-export type TimeGrouping = 'user' | 'project' | 'customer' | 'service' | 'week' | 'month'
+export type TimeGrouping =
+  | 'user'
+  | 'project'
+  | 'customer'
+  | 'service'
+  | 'ticket'
+  | 'week'
+  | 'month'
 
 /**
  * One row of the evaluation by group (`TimeGroupDto`).
  *
- * <p>A row of a person, project, customer or service carries `id`; a row without `id` is «ohne
- * Projekt», «ohne Kunde» or «ohne Leistung» and stands last. A row of a week or a month carries
+ * <p>A row of a person, project, customer, service or ticket carries `id`; a row without `id` is
+ * «ohne Projekt», «ohne Kunde», «ohne Leistung» or «ohne Ticket» and stands last. A row of a week or a month carries
  * `period`, `from` and `to`: the days of it inside the filter, ready to be the range of the
  * next filter (backend ADR-0164).
  */

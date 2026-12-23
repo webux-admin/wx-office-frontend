@@ -39,6 +39,7 @@ import {
   hasLaterWeek,
   hasLineInput,
   isToldByLine,
+  leftTicketText,
   lineErrors,
   nextEntryForm,
   recentTargetsKey,
@@ -259,9 +260,11 @@ function TimeSheetScreen({ tenantId }: { tenantId: number }) {
   const change = useMutation({
     mutationFn: ({ entry, body }: { entry: TimeEntry; body: TimeEntryRequest }) =>
       api.put<TimeEntry>(timeEntryUrl(tenantId, owner, entry.id), body),
-    onSuccess: (saved) => {
+    onSuccess: (saved, { entry }) => {
       setEditing(null)
-      setStatus(`Geändert: ${formatDuration(saved.durationMinutes)}, ${entryTargetText(saved)}.`)
+      setStatus(
+        `Geändert: ${formatDuration(saved.durationMinutes)}, ${entryTargetText(saved)}.${leftTicketText(entry, saved)}`,
+      )
       refresh()
     },
   })

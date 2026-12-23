@@ -9,6 +9,7 @@ import {
   writeParts,
   type InlinePart,
   type LiteLine,
+  fromPlainText,
 } from './markdownLite'
 
 const plain = (text: string): InlinePart => ({ text, bold: false, italic: false })
@@ -224,5 +225,21 @@ describe('writeLines', () => {
         { kind: 'bullet', parts: [] },
       ]),
     ).toBe('- A\n')
+  })
+})
+
+describe('fromPlainText', () => {
+  it('fromPlainTextTest', () => {
+    expect(fromPlainText('Startseite bauen')).toBe('Startseite bauen')
+  })
+
+  it('fromPlainTextWithMarkersTest', () => {
+    for (const title of ['*dringend* prüfen', '- Rest', '1. Entwurf', 'C:\\Daten']) {
+      expect(plainLine(fromPlainText(title))).toBe(title)
+    }
+  })
+
+  it('fromPlainTextWithoutTextTest', () => {
+    expect(fromPlainText('')).toBe('')
   })
 })

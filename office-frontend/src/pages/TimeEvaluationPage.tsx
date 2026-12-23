@@ -15,6 +15,7 @@ import { toIsoDate } from '../lib/format'
 import { useRunsModule } from '../lib/modules'
 import { originState } from '../lib/origin'
 import { PROJECT_MODULE } from '../lib/project'
+import { TICKET_MODULE } from '../lib/ticket'
 import {
   evaluationExportUrl,
   evaluationFigures,
@@ -63,8 +64,9 @@ export function TimeEvaluationPage() {
 function Evaluation({ tenantId }: { tenantId: number }) {
   const runs = useRunsModule()
   const projectsOn = runs(PROJECT_MODULE)
+  const ticketsOn = projectsOn && runs(TICKET_MODULE)
   const [today] = useState(() => toIsoDate())
-  const address = useEvaluationAddress(today, projectsOn)
+  const address = useEvaluationAddress(today, projectsOn, ticketsOn)
   const { filter, view } = address
 
   // Everything but the search goes out at once; the search waits until the typing stops.
@@ -152,6 +154,7 @@ function Evaluation({ tenantId }: { tenantId: number }) {
           filter={filter}
           today={today}
           projectsOn={projectsOn}
+          ticketsOn={ticketsOn}
           errors={fieldErrorsOf(refusal)}
           onChange={address.setFilter}
           onSearch={address.setSearch}
@@ -165,7 +168,7 @@ function Evaluation({ tenantId }: { tenantId: number }) {
 
         <section aria-label="Zeiten">
           <Tabs
-            tabs={evaluationViews(projectsOn)}
+            tabs={evaluationViews(projectsOn, ticketsOn)}
             active={view}
             onChange={address.setView}
             label="Darstellung der Zeiten"

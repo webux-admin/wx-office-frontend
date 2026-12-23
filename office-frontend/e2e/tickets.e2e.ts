@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { Api } from './support/api'
 import { BACKEND_URL, FRONTEND_URL } from './support/environment.mjs'
-import { choose, field, unique } from './support/ui'
+import { choose, field, literal, panel, unique } from './support/ui'
 import { sessionFile, world } from './support/world'
 
 /**
@@ -352,6 +352,121 @@ test('I4 Ein Projekt bekommt drei Phasen, ein Ticket kommt in eine, und nach «K
   })
 })
 
+test('I5 Zeit auf ein Ticket: erfassen, Stoppuhr starten und anhalten, und alles steht auf seinem Projekt', async ({
+  page,
+}) => {
+  const { tenant, users, customer } = world()
+  const api = await Api.signIn(BACKEND_URL, users.admin.username, users.admin.password)
+  const home = `/api/tenants/${tenant.id}`
+  const title = unique('Startseite bauen')
+  const service = unique('Konzeption')
+  const project = await customerProject(api, unique('Website'), customer.id)
+  await switchOn(api, ['TIMETRACKING'])
+  await api.post(`${home}/products`, {
+    productType: 'SERVICE',
+    name: service,
+    unit: 'HOUR',
+    vatCategory: 'STANDARD',
+  })
+  const ticket = await api.post<{ id: number; ticketNumber: string }>(`${home}/tickets`, {
+    projectId: project,
+    title,
+    type: 'TASK',
+    priority: 'HIGH',
+  })
+  const time = panel(page, 'Zeit')
+  const dialog = page.getByRole('dialog')
+  const open = (suffix: string) =>
+    page.waitForResponse((answer) => answer.url().endsWith(suffix) && answer.request().method() !== 'GET')
+
+  await test.step('«Zeit erfassen» schlägt den Titel vor und lässt die Maske stehen', async () => {
+    await page.goto(`/tickets/${ticket.id}`)
+    await expect(time).toContainText('0:00 Std.')
+    await expect(time).toContainText('Erfasst von allen')
+
+    await time.getByRole('button', { name: 'Zeit erfassen' }).click()
+    await expect(field(dialog, 'Dauer')).toBeFocused()
+    await expect(field(dialog, 'Text')).toHaveText(title)
+    await expect(dialog).toContainText('So steht er auf der Rechnung.')
+    await field(dialog, 'Dauer').pressSequentially('1:30')
+    // Its hits float over the dialog, in the page.
+    await choose(page, 'Leistung', service, literal(service))
+    await field(dialog, 'Text').fill('Kopfbereich und Menü')
+    await expect(dialog).not.toContainText('So steht er auf der Rechnung.')
+
+    const saved = open('/time-entries/mine')
+    await dialog.getByRole('button', { name: 'Speichern' }).click()
+    expect((await saved).status()).toBe(201)
+    await expect(dialog).toHaveCount(0)
+    await expect(time).toContainText('1:30 Std.')
+    await expect(page).toHaveURL(new RegExp(`/tickets/${ticket.id}$`))
+  })
+
+  await test.step('«Zeit starten» mit einem Klick, und das Board zeigt, wo die eigene Uhr läuft', async () => {
+    const started = open('/mine/timer')
+    await time.getByRole('button', { name: 'Zeit starten' }).click()
+    expect((await started).status()).toBe(201)
+    await expect(time.getByRole('button', { name: 'Zeit anhalten' })).toBeVisible()
+    await expect(page.getByTitle(`Stoppuhr läuft: 0:00 · ${ticket.ticketNumber} ${title}`, { exact: false })).toBeVisible()
+
+    await page.goto(`/projekte/${project}?register=tickets&ansicht=board`)
+    await expect(card(page, 'Offen', title)).toContainText('Ihre Stoppuhr läuft auf diesem Ticket')
+  })
+
+  await test.step('Vom Ticket aus anhalten: der Titel steht als Text da, bevor er gespeichert ist', async () => {
+    await page.goto(`/tickets/${ticket.id}`)
+    await time.getByRole('button', { name: 'Zeit anhalten' }).click()
+    await expect(field(dialog, 'Text')).toHaveText(title)
+    await expect(field(dialog, 'Leistung')).toHaveValue(service)
+
+    const stopped = open('/timer/stop')
+    await dialog.getByRole('button', { name: 'Stopp' }).click()
+    expect((await stopped).status()).toBe(200)
+    // At least one minute, however short it ran.
+    await expect(time).toContainText('1:31 Std.')
+    await expect(time.getByRole('button', { name: 'Zeit starten' })).toBeVisible()
+  })
+
+  await test.step('Beide Zeiten stehen auf dem Projekt des Tickets und führen zum Ticket zurück', async () => {
+    await page.goto(`/projekte/${project}`)
+    await page.getByRole('tab', { name: 'Zeiten' }).click()
+    const rows = page.getByRole('row').filter({ hasText: `${ticket.ticketNumber} ${title}` })
+    await expect(rows).toHaveCount(2)
+    await expect(rows.filter({ hasText: 'Kopfbereich und Menü' })).toContainText('1:30')
+    await rows.first().getByRole('link', { name: `${ticket.ticketNumber} ${title}` }).click()
+    await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible()
+  })
+
+  await test.step('Mit Zeit wechselt das Ticket das Projekt nicht und wird nicht gelöscht', async () => {
+    await page.getByRole('button', { name: 'Löschen' }).click()
+    await dialog.getByRole('button', { name: 'Löschen' }).click()
+    await expect(dialog).toContainText('nicht gelöscht, sondern verworfen')
+  })
+})
+
+/** Switches projects, tickets and what else is named on, where they are not. */
+async function switchOn(api: Api, more: string[] = []): Promise<void> {
+  const home = `/api/tenants/${world().tenant.id}`
+  const wanted = ['PROJECT', 'TICKET', ...more]
+  const modules = await api.get<{ code: string; active: boolean }[]>(`${home}/modules`)
+  await api.put(`${home}/modules`, {
+    modules: modules.map(({ code, active }) => ({ code, active: active || wanted.includes(code) })),
+  })
+}
+
+/**
+ * An active project of a customer: only on one can time be billed.
+ *
+ * @returns its id
+ */
+async function customerProject(api: Api, name: string, partnerId: number): Promise<number> {
+  await switchOn(api)
+  const home = `/api/tenants/${world().tenant.id}`
+  const project = await api.post<{ id: number }>(`${home}/projects`, { name, partnerId })
+  await api.post(`${home}/projects/${project.id}/start`)
+  return project.id
+}
+
 /**
  * Switches projects and tickets on, where they are not, and writes a ticket nobody has.
  *
@@ -359,13 +474,7 @@ test('I4 Ein Projekt bekommt drei Phasen, ein Ticket kommt in eine, und nach «K
  */
 async function writeTicket(api: Api, title: string): Promise<number> {
   const home = `/api/tenants/${world().tenant.id}`
-  const modules = await api.get<{ code: string; active: boolean }[]>(`${home}/modules`)
-  await api.put(`${home}/modules`, {
-    modules: modules.map(({ code, active }) => ({
-      code,
-      active: active || code === 'PROJECT' || code === 'TICKET',
-    })),
-  })
+  await switchOn(api)
   const project = await api.post<{ id: number }>(`${home}/projects`, { name: unique('Büro'), partnerId: null })
   const ticket = await api.post<{ id: number }>(`${home}/tickets`, {
     projectId: project.id,

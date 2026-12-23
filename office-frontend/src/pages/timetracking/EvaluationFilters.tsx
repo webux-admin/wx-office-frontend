@@ -28,6 +28,7 @@ import {
   rangeOnly,
   startingView,
   withState,
+  type NarrowedGrouping,
   type Narrowing,
   type NarrowingOption,
   type TimeEvaluationFilter,
@@ -64,6 +65,7 @@ export function EvaluationFilters({
   filter,
   today,
   projectsOn,
+  ticketsOn,
   errors,
   onChange,
   onSearch,
@@ -72,6 +74,7 @@ export function EvaluationFilters({
   filter: TimeEvaluationFilter
   today: string
   projectsOn: boolean
+  ticketsOn: boolean
   errors: FieldErrors
   onChange: (next: TimeEvaluationFilter) => void
   onSearch: (value: string) => void
@@ -85,9 +88,12 @@ export function EvaluationFilters({
   const projectGroups = useChoices(tenantId, 'project', range, projectsOn).data ?? []
   const customerGroups = useChoices(tenantId, 'customer', range, true).data ?? []
   const serviceGroups = useChoices(tenantId, 'service', range, true).data ?? []
+  const ticketGroups = useChoices(tenantId, 'ticket', range, ticketsOn).data ?? []
   const projects = narrowingOptions(projectGroups, 'project', filter.project)
   const customers = narrowingOptions(customerGroups, 'customer', filter.customer)
   const services = narrowingOptions(serviceGroups, 'service', filter.service)
+
+  const tickets = narrowingOptions(ticketGroups, 'ticket', filter.ticket)
 
   const people = colleagues.data ?? []
   const addablePeople: Choice[] = people
@@ -117,6 +123,7 @@ export function EvaluationFilters({
     ...narrowingChip('service', filter.service, services, () =>
       onChange({ ...filter, service: null }),
     ),
+    ...narrowingChip('ticket', filter.ticket, tickets, () => onChange({ ...filter, ticket: null })),
     ...filter.states.map((state) => ({
       key: `state-${state}`,
       text: TIME_ENTRY_STATE_LABELS[state],
@@ -177,7 +184,9 @@ export function EvaluationFilters({
 
         <FilterGroup title="Wer und worauf">
           <div
-            className={`grid gap-3 sm:grid-cols-2 ${projectsOn ? 'xl:grid-cols-4' : 'xl:grid-cols-3'}`}
+            className={`grid gap-3 sm:grid-cols-2 ${
+              ticketsOn ? 'xl:grid-cols-5' : projectsOn ? 'xl:grid-cols-4' : 'xl:grid-cols-3'
+            }`}
           >
             <ChoiceField
               label="Mitarbeitende"
@@ -215,6 +224,15 @@ export function EvaluationFilters({
               options={services}
               onChange={(service) => onChange({ ...filter, service })}
             />
+            {ticketsOn && (
+              <NarrowingField
+                label="Ticket"
+                all="Alle Tickets"
+                value={filter.ticket}
+                options={tickets}
+                onChange={(ticket) => onChange({ ...filter, ticket })}
+              />
+            )}
           </div>
         </FilterGroup>
 
@@ -298,7 +316,7 @@ function FilterGroup({ title, children }: { title: string; children: ReactNode }
 }
 
 /**
- * «Projekt», «Kunde» or «Leistung» as a search field: all, each one with time in the range, and
+ * «Projekt», «Kunde», «Leistung» or «Ticket» as a search field: all, each one with time in the range, and
  * the row «ohne …» where there is one.
  */
 function NarrowingField({
@@ -350,7 +368,7 @@ function narrowingChip(
  */
 function useChoices(
   tenantId: number,
-  grouping: 'project' | 'customer' | 'service',
+  grouping: NarrowedGrouping,
   range: TimeEvaluationFilter,
   enabled: boolean,
 ) {

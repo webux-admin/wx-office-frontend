@@ -217,6 +217,17 @@ export function writeLines(lines: LiteLine[]): string {
 }
 
 /**
+ * A plain text as this format stores it, so nothing in it reads as a marker: the title of a ticket
+ * that becomes the text of a time entry.
+ *
+ * @param text plain text of one line
+ * @returns the text to store, with a backslash where a character would mean something
+ */
+export function fromPlainText(text: string): string {
+  return writeLines([{ kind: 'text', parts: [{ text, bold: false, italic: false }] }])
+}
+
+/**
  * Writes the stretches of one line with their markers. A blank at the edge of a set off stretch
  * stands outside it, because a marker next to a blank is no marker; a star or a backslash of the
  * text keeps a backslash.

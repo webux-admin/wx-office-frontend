@@ -82,8 +82,8 @@ export function useTicketMoves(tenantId: number) {
   return {
     moves,
     notice,
-    /** Says what another step on the screen came to. */
-    say: (text: string) => setNotice({ refused: false, text }),
+    /** Says what another step on the screen came to: done, unless `refused` says otherwise. */
+    say: (text: string, refused = false) => setNotice({ refused, text }),
     /** Moves a ticket from where the screen shows it to another status. */
     move: (ticket: TicketRow, to: TicketStatus) => {
       setNotice(null)

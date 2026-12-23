@@ -116,7 +116,7 @@ function render(entries: TimeEntry[], mayWrite: boolean) {
 
 /** The element that lays out the cells of a row: the row button, or the row itself if it is read-only. */
 function cellsOf(row: Element): Element {
-  const cells = row.querySelector('[data-testid="entry-actions"]')?.previousElementSibling
+  const cells = row.querySelector('[data-testid="entry-actions"]')?.previousElementSibling?.firstElementChild
   if (!cells) throw new Error('row without cells')
   return cells
 }

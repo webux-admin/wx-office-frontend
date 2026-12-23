@@ -32,6 +32,7 @@ export function workedWeeksFilter(today: string): TimeEvaluationFilter {
     project: null,
     customer: null,
     service: null,
+    ticket: null,
     states: [],
     search: '',
   }

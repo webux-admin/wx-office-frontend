@@ -21,6 +21,7 @@ import {
   timeRangeText,
 } from '../../lib/timetracking'
 import type { Page, TimeEntry } from '../../lib/types'
+import { EntryTicket } from '../../timetracking/EntryTicket'
 import { TimeEntryStateBadge } from '../../timetracking/TimeEntryStateBadge'
 
 /** The order of the list until a column is clicked: the latest day first, as the server keeps it. */
@@ -85,9 +86,12 @@ export function EvaluationEntries({
             sortKey: 'projectNumber',
             hideBelow: 'sm',
             render: (entry: TimeEntry) => (
-              <span className={entry.projectId == null ? 'text-text-tertiary' : ''}>
-                {entryProjectText(entry)}
-              </span>
+              <>
+                <span className={entry.projectId == null ? 'text-text-tertiary' : ''}>
+                  {entryProjectText(entry)}
+                </span>
+                <EntryTicket entry={entry} origin={origin} />
+              </>
             ),
           } satisfies Column<TimeEntry>,
         ]

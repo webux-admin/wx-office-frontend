@@ -50,6 +50,7 @@ const NOVEMBER: TimeEvaluationFilter = {
   project: null,
   customer: null,
   service: null,
+  ticket: null,
   states: [],
   search: '',
 }
@@ -89,6 +90,7 @@ describe('the address', () => {
         + '&zustand=OPEN&zustand=BILLED&suche=Konzept'),
       TODAY,
       true,
+      false,
     )
 
     expect(filter).toEqual({
@@ -98,6 +100,7 @@ describe('the address', () => {
       project: 12,
       customer: 11,
       service: 5,
+      ticket: null,
       states: ['OPEN', 'BILLED'],
       search: 'Konzept',
     })
@@ -105,7 +108,7 @@ describe('the address', () => {
 
   /** An address that names nothing is the starting view: this month, «offen» and «im Entwurf» (#144). */
   it('evaluationFilterOfWithoutAnythingTest', () => {
-    expect(evaluationFilterOf(params(''), TODAY, true)).toEqual({
+    expect(evaluationFilterOf(params(''), TODAY, true, false)).toEqual({
       ...NOVEMBER,
       states: ['OPEN', 'IN_DRAFT'],
     })
@@ -113,33 +116,33 @@ describe('the address', () => {
 
   /** `zustand=alle` is every state, which the request sends as no `state` at all. */
   it('evaluationFilterOfAllStatesTest', () => {
-    expect(evaluationFilterOf(params('zustand=alle'), TODAY, true).states).toEqual([])
+    expect(evaluationFilterOf(params('zustand=alle'), TODAY, true, false).states).toEqual([])
   })
 
   /** One state is that state; an `alle` beside it is not heard. */
   it('evaluationFilterOfOneStateTest', () => {
-    expect(evaluationFilterOf(params('zustand=BILLED'), TODAY, true).states).toEqual(['BILLED'])
-    expect(evaluationFilterOf(params('zustand=alle&zustand=BILLED'), TODAY, true).states).toEqual([
+    expect(evaluationFilterOf(params('zustand=BILLED'), TODAY, true, false).states).toEqual(['BILLED'])
+    expect(evaluationFilterOf(params('zustand=alle&zustand=BILLED'), TODAY, true, false).states).toEqual([
       'BILLED',
     ])
   })
 
   /** Only states nobody knows: the starting view, forgiving like the rest of the address. */
   it('evaluationFilterOfUnknownStateTest', () => {
-    expect(evaluationFilterOf(params('zustand=XYZ'), TODAY, true).states).toEqual(DEFAULT_STATES)
+    expect(evaluationFilterOf(params('zustand=XYZ'), TODAY, true, false).states).toEqual(DEFAULT_STATES)
   })
 
   /** A day emptied by hand stays empty, even with the other one gone too. */
   it('evaluationFilterOfWithEmptyDaysTest', () => {
-    const filter = evaluationFilterOf(params('von=&bis='), TODAY, true)
+    const filter = evaluationFilterOf(params('von=&bis='), TODAY, true, false)
 
     expect(filter.from).toBe('')
     expect(filter.to).toBe('')
   })
 
   it('evaluationFilterOfWithoutProjectsTest', () => {
-    expect(evaluationFilterOf(params('projekt=12'), TODAY, false).project).toBeNull()
-    expect(evaluationFilterOf(params('projekt=ohne'), TODAY, true).project).toBe('NONE')
+    expect(evaluationFilterOf(params('projekt=12'), TODAY, false, false).project).toBeNull()
+    expect(evaluationFilterOf(params('projekt=ohne'), TODAY, true, false).project).toBe('NONE')
   })
 
   /** The states come in the order of the work, a doubled person once. */
@@ -148,6 +151,7 @@ describe('the address', () => {
       params('zustand=NOT_BILLABLE&zustand=OPEN&person=7&person=7'),
       TODAY,
       true,
+      false,
     )
 
     expect(filter.states).toEqual(['OPEN', 'NOT_BILLABLE'])
@@ -161,34 +165,35 @@ describe('the address', () => {
         + '&kunde=&leistung=1e3&zustand=PAID&zustand=open'),
       TODAY,
       true,
+      false,
     )
 
     expect(filter).toEqual({ ...NOVEMBER, from: '', to: '', states: ['OPEN', 'IN_DRAFT'] })
   })
 
   it('evaluationFilterOfWithALongSearchTest', () => {
-    const filter = evaluationFilterOf(params(`suche=${'a'.repeat(250)}`), TODAY, true)
+    const filter = evaluationFilterOf(params(`suche=${'a'.repeat(250)}`), TODAY, true, false)
 
     expect(filter.search).toHaveLength(200)
   })
 
   it('evaluationViewOfTest', () => {
-    expect(evaluationViewOf(params('nach=person'), true)).toBe('user')
-    expect(evaluationViewOf(params('nach=projekt'), true)).toBe('project')
-    expect(evaluationViewOf(params('nach=kunde'), true)).toBe('customer')
-    expect(evaluationViewOf(params('nach=leistung'), true)).toBe('service')
-    expect(evaluationViewOf(params('nach=woche'), true)).toBe('week')
-    expect(evaluationViewOf(params('nach=monat'), true)).toBe('month')
+    expect(evaluationViewOf(params('nach=person'), true, false)).toBe('user')
+    expect(evaluationViewOf(params('nach=projekt'), true, false)).toBe('project')
+    expect(evaluationViewOf(params('nach=kunde'), true, false)).toBe('customer')
+    expect(evaluationViewOf(params('nach=leistung'), true, false)).toBe('service')
+    expect(evaluationViewOf(params('nach=woche'), true, false)).toBe('week')
+    expect(evaluationViewOf(params('nach=monat'), true, false)).toBe('month')
   })
 
   it('evaluationViewOfWithoutAViewTest', () => {
-    expect(evaluationViewOf(params(''), true)).toBe('entries')
-    expect(evaluationViewOf(params('nach=jahr'), true)).toBe('entries')
-    expect(evaluationViewOf(params('nach=user'), true)).toBe('entries')
+    expect(evaluationViewOf(params(''), true, false)).toBe('entries')
+    expect(evaluationViewOf(params('nach=jahr'), true, false)).toBe('entries')
+    expect(evaluationViewOf(params('nach=user'), true, false)).toBe('entries')
   })
 
   it('evaluationViewOfProjectsWithoutProjectsTest', () => {
-    expect(evaluationViewOf(params('nach=projekt'), false)).toBe('entries')
+    expect(evaluationViewOf(params('nach=projekt'), false, false)).toBe('entries')
   })
 
   it('evaluationSearchOfTest', () => {
@@ -217,7 +222,7 @@ describe('the address', () => {
   it('evaluationSearchOfReadsTheStatesBackTest', () => {
     for (const states of [DEFAULT_STATES, [], ['BILLED']] as const) {
       const filter = { ...NOVEMBER, states }
-      expect(evaluationFilterOf(params(evaluationSearchOf(filter, 'entries')), TODAY, true)).toEqual(
+      expect(evaluationFilterOf(params(evaluationSearchOf(filter, 'entries')), TODAY, true, false)).toEqual(
         filter,
       )
     }
@@ -227,12 +232,12 @@ describe('the address', () => {
   it('evaluationSearchOfReadsBackTest', () => {
     const search = evaluationSearchOf({ ...NARROW, customer: 'NONE', service: 5 }, 'month')
 
-    expect(evaluationFilterOf(params(search), TODAY, true)).toEqual({
+    expect(evaluationFilterOf(params(search), TODAY, true, false)).toEqual({
       ...NARROW,
       customer: 'NONE',
       service: 5,
     })
-    expect(evaluationViewOf(params(search), true)).toBe('month')
+    expect(evaluationViewOf(params(search), true, false)).toBe('month')
   })
 
   it('evaluationPathTest', () => {
@@ -461,7 +466,7 @@ describe('changing the filter', () => {
 
 describe('the groups', () => {
   it('evaluationViewsTest', () => {
-    expect(evaluationViews(true).map((view) => view.label)).toEqual([
+    expect(evaluationViews(true, false).map((view) => view.label)).toEqual([
       'Einträge',
       'nach Mitarbeitenden',
       'nach Projekt',
@@ -473,7 +478,7 @@ describe('the groups', () => {
   })
 
   it('evaluationViewsWithoutProjectsTest', () => {
-    expect(evaluationViews(false).map((view) => view.id)).toEqual([
+    expect(evaluationViews(false, false).map((view) => view.id)).toEqual([
       'entries',
       'user',
       'customer',
@@ -635,5 +640,59 @@ describe('the tiles', () => {
     }
 
     expect(evaluationFigures(nothing).map((figure) => figure.minutes)).toEqual([0, 0, 0, 0, 0, 0])
+  })
+})
+
+describe('tickets (backend ADR-0218)', () => {
+  const ON_TICKET: TimeEvaluationFilter = { ...NOVEMBER, ticket: 42, states: ['OPEN'] }
+
+  it('evaluationFilterOfWithATicketTest', () => {
+    const params = new URLSearchParams(evaluationSearchOf(ON_TICKET, 'ticket'))
+
+    expect(params.get('ticket')).toBe('42')
+    expect(params.get('nach')).toBe('ticket')
+    expect(evaluationFilterOf(params, TODAY, true, true)).toEqual(ON_TICKET)
+    expect(evaluationViewOf(params, true, true)).toBe('ticket')
+  })
+
+  it('evaluationFilterOfWithoutTheModuleTest', () => {
+    const params = new URLSearchParams('ticket=ohne&nach=ticket')
+
+    expect(evaluationFilterOf(params, TODAY, true, true).ticket).toBe('NONE')
+    expect(evaluationFilterOf(params, TODAY, true, false).ticket).toBeNull()
+    expect(evaluationViewOf(params, true, false)).toBe('entries')
+  })
+
+  it('evaluationQueryOfATicketTest', () => {
+    expect(evaluationQuery(ON_TICKET)).toContain('ticketId=42')
+    expect(evaluationQuery({ ...NOVEMBER, ticket: 'NONE' })).toContain('unassigned=TICKET')
+    expect(isNarrowed({ ...NOVEMBER, ticket: 42 })).toBe(true)
+  })
+
+  it('evaluationViewsWithTicketsTest', () => {
+    expect(evaluationViews(true, true).map(({ label }) => label)).toEqual([
+      'Einträge',
+      'nach Mitarbeitenden',
+      'nach Projekt',
+      'nach Kunde',
+      'nach Leistung',
+      'nach Ticket',
+      'nach Woche',
+      'nach Monat',
+    ])
+  })
+
+  it('groupsByTicketTest', () => {
+    const homepage = group({ id: 42, number: 'T-00042', name: 'Startseite bauen' })
+
+    expect(groupLabel(homepage, 'ticket')).toBe('T-00042 Startseite bauen')
+    expect(groupLabel(group({}), 'ticket')).toBe('ohne Ticket')
+    expect(groupLabel(group({ id: 43 }), 'ticket')).toBe('Ticket nicht mehr vorhanden')
+    expect(drillDown(NOVEMBER, 'ticket', homepage).ticket).toBe(42)
+    expect(drillDown(NOVEMBER, 'ticket', group({})).ticket).toBe('NONE')
+    expect(narrowingOptions([homepage], 'ticket', 43).map(({ label }) => label)).toEqual([
+      'T-00042 Startseite bauen',
+      'Gewähltes Ticket, ohne Zeit im Zeitraum',
+    ])
   })
 })

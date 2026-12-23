@@ -7,6 +7,7 @@ import { formatDurationShort } from '../../lib/duration'
 import type { OriginState } from '../../lib/origin'
 import { entryServiceText, entryTargetText, timeRangeText } from '../../lib/timetracking'
 import type { TimeEntry } from '../../lib/types'
+import { EntryTicket } from '../../timetracking/EntryTicket'
 import { TimeEntryStateBadge } from '../../timetracking/TimeEntryStateBadge'
 
 /**
@@ -18,7 +19,7 @@ import { TimeEntryStateBadge } from '../../timetracking/TimeEntryStateBadge'
  * start at the same place on every row, whatever state and actions a row has.
  */
 const ROW_LAYOUT =
-  'flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-0.5 text-left md:grid md:grid-cols-[6.5rem_3.5rem_minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1.6fr)_var(--spacing-column-xl)] md:items-center'
+  'flex w-full min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5 text-left md:grid md:grid-cols-[6.5rem_3.5rem_minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1.6fr)_var(--spacing-column-xl)] md:items-center'
 
 /**
  * The actions of a row: three slots of one icon button each, in a fixed order — continue or take
@@ -47,7 +48,7 @@ const ACTION_SLOTS = 'grid shrink-0 grid-cols-[repeat(3,var(--spacing-icon-butto
  *   else's, because the stopwatch is one's own
  * @param continuingId the entry the stopwatch is being started on
  * @param onRelease takes an entry off its draft; offered only where `mayRelease` says so
- * @param invoiceOrigin where the invoice behind a badge leads back to
+ * @param invoiceOrigin where the invoice behind a badge, and the ticket under a project, lead back to
  */
 export function DayEntries({
   entries,
@@ -163,18 +164,23 @@ function EntryRow({
   return (
     <div className="px-5 py-3">
       <div className="flex items-start gap-2">
-        {changeable ? (
-          <button
-            type="button"
-            onClick={() => onEdit(entry)}
-            className={`${ROW_LAYOUT} rounded-[var(--radius-sm)] text-body transition-colors hover:text-accent-text`}
-          >
-            <span className="sr-only">Bearbeiten: </span>
-            {cells}
-          </button>
-        ) : (
-          <div className={`${ROW_LAYOUT} text-body`}>{cells}</div>
-        )}
+        <div className="min-w-0 flex-1">
+          {changeable ? (
+            <button
+              type="button"
+              onClick={() => onEdit(entry)}
+              className={`${ROW_LAYOUT} rounded-[var(--radius-sm)] text-body transition-colors hover:text-accent-text`}
+            >
+              <span className="sr-only">Bearbeiten: </span>
+              {cells}
+            </button>
+          ) : (
+            <div className={`${ROW_LAYOUT} text-body`}>{cells}</div>
+          )}
+          {/* Under the project and outside the button, in which no link can live: the two fixed
+              columns before it and their gaps. */}
+          <EntryTicket entry={entry} origin={invoiceOrigin} className="mt-0.5 md:truncate md:pl-[11.5rem]" />
+        </div>
         {/* Below a tablet the row wraps freely, and a bar without a single button only takes room. */}
         <div
           data-testid="entry-actions"

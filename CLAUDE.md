@@ -203,7 +203,14 @@ Stand der Module (in dieser Reihenfolge gebaut):
   mit Phasen (`TicketPhaseField`, `useTicketPhases`), eine abgeschlossene nur, wo das Ticket schon steht.
   Angekreuzte Zeilen eines Projekts gehen mit «In Phase verschieben …» in eine Phase, alle oder keine. Die
   Karte bleibt, wie sie war; die Liste nennt die Phase unter dem Projekt oder in einer Spalte, solange eine
-  Zeile eine hat. Es fehlen Zeit und Anhänge (ADR-0125 bis ADR-0129, Backend ADR-0213 bis ADR-0217)
+  Zeile eine hat. Dazu die **Zeit** (#194), nur mit dem
+  Modul `TIMETRACKING`: das Panel «Zeit» auf der Maske (`TicketTimePanel`) mit der Summe und in Worten, wessen
+  Zeit sie ist, «Zeit starten» und «Zeit erfassen» als Dialog, damit Getipptes stehen bleibt; nimmt das
+  Projekt keine Zeit, sagt der Satz des Backends darunter, warum. Board und «Meine Tickets» starten über das
+  Menü, und wo die **eigene** Uhr läuft, steht «läuft» — nie bei der einer Kollegin. Alles aus
+  `useTicketClock`, eine Abfrage je Bildschirm. **Der Titel ist nur ein Vorschlag im Feld «Text»**: ein Start
+  mit einem Klick schickt keinen Text, angehalten wird im Feld der Stoppuhr, wo man ihn liest. Es fehlen
+  Anhänge (ADR-0125 bis ADR-0130, Backend ADR-0213 bis ADR-0218)
 - **contract** — Vertragsliste und Vertragsmaske unter `/vertraege`, hinter dem Modulschalter
   `CONTRACT`. Der Kunde kommt aus dem Nachschlageweg des Vertragsmoduls, die Positionen werden
   in einem Dialog erfasst und mit dem Vertrag gespeichert. Ein Produkt aus dem Katalog ist nur
@@ -284,7 +291,11 @@ Stand der Module (in dieser Reihenfolge gebaut):
   änderbaren Eintrag (ADR-0083, Backend ADR-0161). «verrechenbar» nimmt in Schnellzeile und
   Stoppuhr **Vorgabe und Sperre vom Server** (`lookups/default-billable`, `useBillableDefault`):
   gesperrt heisst «nicht einschaltbar», mit `lockedReason` als Tooltip; ein Ja, das ein Eintrag
-  schon trägt, bleibt abwählbar; interne Zeit fragt nicht. Ein **internes Projekt** steht ohne
+  schon trägt, bleibt abwählbar; interne Zeit fragt nicht. Die Suche im Feld «Projekt
+  oder Kunde» findet zu einem Begriff auch **Tickets** und schlägt deren Titel als Text vor
+  (`suggestedText`), solange keiner getippt ist; unter dem Projekt eines Eintrags steht sein Ticket
+  (`EntryTicket`, Link mit `TICKET_READ`), und die Auswertung filtert und gruppiert danach (ADR-0130, Backend
+  ADR-0218). Ein **internes Projekt** steht ohne
   Kunden im Feld, «verrechenbar» ist darauf aus und gesperrt, und das Register «Zeiten» zeigt statt
   Abrechnungsart und Projektsatz einen Satz, ohne «Abrechnen» (`isInternalProjectTarget`, Backend
   ADR-0211). Die Projektmaske hat bei
@@ -324,7 +335,7 @@ Stand der Module (in dieser Reihenfolge gebaut):
   **Auswertung** (#128): im Ordner zwischen «Meine Zeiten» und «Abrechnen» (`/zeiten-auswertung`,
   `TIME_READ`) die Zeiten aller Personen. **Der Filter steht in der Adresse**, mit deutschen
   Parametern als Vertrag für weitergegebene Links — `von`, `bis`, `person`, `projekt`, `kunde`,
-  `leistung` (Id oder `ohne`), `zustand`, `suche`, `nach`; ohne Tage der laufende Monat, ohne
+  `leistung`, `ticket` (Id oder `ohne`), `zustand`, `suche`, `nach`; ohne Tage der laufende Monat, ohne
   `zustand` «offen» und «im Entwurf», alle Zustände als `zustand=alle` (ADR-0094), Seite und
   Sortierung nicht, jede Änderung ersetzt den Verlaufseintrag. Die Filtermaske hat drei
   Gruppen — Zeitraum mit den Vorgaben «Diese Woche», «Dieser Monat», «Letzter Monat», «Dieses Jahr»;

@@ -20,6 +20,7 @@ import {
   type TimesOf,
 } from '../lib/timetracking'
 import type { Page, TimeEntry } from '../lib/types'
+import { EntryTicket } from './EntryTicket'
 import { TimeEntryStateBadge } from './TimeEntryStateBadge'
 import { useReleaseFromDraft } from './useReleaseFromDraft'
 
@@ -81,9 +82,12 @@ export function TimeEntryTable({
             header: 'Projekt',
             hideBelow: 'sm',
             render: (entry: TimeEntry) => (
-              <span className={entry.projectId == null ? 'text-text-tertiary' : ''}>
-                {entryProjectText(entry)}
-              </span>
+              <>
+                <span className={entry.projectId == null ? 'text-text-tertiary' : ''}>
+                  {entryProjectText(entry)}
+                </span>
+                <EntryTicket entry={entry} origin={origin} />
+              </>
             ),
           } satisfies Column<TimeEntry>,
         ]
@@ -117,7 +121,11 @@ export function TimeEntryTable({
       header: 'Text',
       hideBelow: 'sm',
       render: (entry) => (
-        <MarkdownLine text={entry.description} className="text-text-secondary" />
+        <>
+          <MarkdownLine text={entry.description} className="text-text-secondary" />
+          {/* On a project there is no column «Projekt» for it to stand in. */}
+          {!showsProject && <EntryTicket entry={entry} origin={origin} />}
+        </>
       ),
     },
     {
