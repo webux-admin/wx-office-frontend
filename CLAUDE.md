@@ -209,7 +209,8 @@ Stand der Module (in dieser Reihenfolge gebaut):
   Projekt keine Zeit, sagt der Satz des Backends darunter, warum. Board und «Meine Tickets» starten über das
   Menü, und wo die **eigene** Uhr läuft, steht «läuft» — nie bei der einer Kollegin. Alles aus
   `useTicketClock`, eine Abfrage je Bildschirm. **Der Titel ist nur ein Vorschlag im Feld «Text»**: ein Start
-  mit einem Klick schickt keinen Text, angehalten wird im Feld der Stoppuhr, wo man ihn liest. Es fehlen
+  mit einem Klick schickt keinen Text, angehalten wird im Feld der Stoppuhr, wo man ihn liest, und wer die
+  Uhr einmal gespeichert hat, bekommt ihn nie wieder (`suggestsTitle`). Es fehlen
   Anhänge (ADR-0125 bis ADR-0130, Backend ADR-0213 bis ADR-0218)
 - **contract** — Vertragsliste und Vertragsmaske unter `/vertraege`, hinter dem Modulschalter
   `CONTRACT`. Der Kunde kommt aus dem Nachschlageweg des Vertragsmoduls, die Positionen werden

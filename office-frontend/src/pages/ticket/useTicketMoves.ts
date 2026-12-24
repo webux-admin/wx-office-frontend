@@ -15,7 +15,12 @@ import type {
 } from '../../lib/types'
 
 /** What the last step came to: done, or refused with the reason. */
-export type MoveNotice = { refused: boolean; text: string }
+export type MoveNotice = {
+  refused: boolean
+  text: string
+  /** The stopwatch the text says is running; it holds only as long as that one does. */
+  timerId?: number
+}
 
 /** A step to another status. */
 type Move = { ticket: TicketRow; to: TicketStatus }
@@ -83,7 +88,8 @@ export function useTicketMoves(tenantId: number) {
     moves,
     notice,
     /** Says what another step on the screen came to: done, unless `refused` says otherwise. */
-    say: (text: string, refused = false) => setNotice({ refused, text }),
+    say: (text: string, refused = false, timerId?: number) =>
+      setNotice({ refused, text, timerId }),
     /** Moves a ticket from where the screen shows it to another status. */
     move: (ticket: TicketRow, to: TicketStatus) => {
       setNotice(null)

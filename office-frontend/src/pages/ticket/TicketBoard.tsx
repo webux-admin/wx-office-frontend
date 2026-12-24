@@ -58,8 +58,9 @@ export function TicketBoard({
   onShowInList: (status: TicketStatus) => void
 }) {
   const mayWrite = useAuth().can(TICKET_RIGHTS.write)
-  const { board, error, notice, move, say } = useTicketBoard(tenantId, filter)
+  const { board, error, notice: last, move, say } = useTicketBoard(tenantId, filter)
   const clock = useTicketClock(tenantId, say)
+  const notice = clock.stillTrue(last)
   const surface = useRef<HTMLDivElement>(null)
   const movable = (ticket: TicketRow) => mayWrite && ticket.editable
   const { drag, lifted, onPointerDown } = useTicketDrag(surface, board, movable, move)

@@ -382,8 +382,10 @@ Stunden und das Ticket legt das Szenario über die REST-API an.
    und auf dem Board des Projekts sagt die Karte «Ihre Stoppuhr läuft auf diesem Ticket».
 3. **Anhalten vom Ticket aus** — das Feld der Stoppuhr zeigt den Titel als Text und die zuletzt benutzte
    Leistung. «Stopp»: `200`, die Summe ist «1:31 Std.».
-4. **Auf dem Projekt** — das Register «Zeiten» nennt beide Einträge mit dem Ticket, und der Link führt zurück.
-5. **Das Ticket bleibt** — «Löschen» wird abgewiesen: «nicht gelöscht, sondern verworfen».
+4. **Ein geleerter Titel bleibt weg** — neu starten, im Feld der Stoppuhr den Titel löschen, «Speichern», Seite
+   neu laden: das Feld ist leer. «Verwerfen», damit nichts dazukommt.
+5. **Auf dem Projekt** — das Register «Zeiten» nennt beide Einträge mit dem Ticket, und der Link führt zurück.
+6. **Das Ticket bleibt** — «Löschen» wird abgewiesen: «nicht gelöscht, sondern verworfen».
 
 Über Mitternacht, gleichzeitiges Löschen und was jemand ohne `TIME_READ` oder `TICKET_READ` sieht, steht in den
 Tests des Backends.

@@ -132,8 +132,8 @@ describe('«Zeit» on the mask', () => {
   /** The title is read in the field first; left standing, it goes out before the stop. */
   it('stopShowsTheSuggestedTextTest', async () => {
     stage.holds([LOGO])
-    stage.runsTimerOn(7)
     await openMask()
+    await stage.press('Zeit starten')
     await act(async () => button('Zeit anhalten')?.click())
     await stage.settle()
 
@@ -141,12 +141,109 @@ describe('«Zeit» on the mask', () => {
     expect(stage.dialog()?.textContent).toContain('So steht er auf der Rechnung.')
     await stage.press('Stopp')
 
-    expect(timePosts().map(({ method, body }) => [method, body])).toEqual([
+    expect(timePosts().slice(1).map(({ method, body }) => [method, body])).toEqual([
       ['PUT', expect.objectContaining({ ticketId: 7, description: 'Logo ersetzen' })],
       ['POST', {}],
     ])
     expect(stage.text()).toContain('1:00 Std.')
     expect(button('Zeit starten')).toBeDefined()
+  })
+
+  /** Cleared and saved is decided, also for the next opening. */
+  it('clearedTitleStaysAwayTest', async () => {
+    stage.holds([LOGO])
+    await openMask()
+    await stage.press('Zeit starten')
+    await act(async () => button('Zeit anhalten')?.click())
+    await stage.settle()
+    await stage.type('Text', '')
+    await stage.press('Speichern')
+    await stage.settle(500)
+    await act(async () => button('Zeit anhalten')?.click())
+    await stage.settle()
+
+    expect(stage.field('Text').textContent).toBe('')
+    await stage.press('Stopp')
+    expect(timePosts().at(-1)?.url).toContain('/timer/stop')
+    expect(timePosts().filter(({ body }) => JSON.stringify(body).includes('Logo ersetzen'))).toEqual([])
+  })
+
+  /** A stop refused after the change was saved fills the field anew, without the title. */
+  it('refusedStopBringsNoTitleBackTest', async () => {
+    stage.holds([LOGO])
+    await openMask()
+    await stage.press('Zeit starten')
+    await act(async () => button('Zeit anhalten')?.click())
+    await stage.settle()
+    await stage.type('Text', '')
+    await stage.type('Gestartet am', '2026-01-02')
+    stage.refuse(400, { detail: 'Das Ende fehlt.', errors: [{ field: 'correctedEnd', message: 'Das Ende fehlt.' }] }, 1)
+    await stage.press('Stopp')
+
+    expect(timePosts().map(({ method }) => method)).toEqual(['POST', 'PUT', 'POST'])
+    expect(stage.field('Text').textContent).toBe('')
+  })
+
+  /** Started elsewhere, nobody here knows whether its empty text was wanted. */
+  it('timerOfAnotherDeviceGetsNoTitleTest', async () => {
+    stage.holds([LOGO])
+    stage.runsTimerOn(7)
+    await openMask()
+    await act(async () => button('Zeit anhalten')?.click())
+    await stage.settle()
+
+    expect(stage.field('Text').textContent).toBe('')
+  })
+
+  it('startIsForgottenOnceItWasStoppedElsewhereTest', async () => {
+    stage.holds([LOGO])
+    await openMask()
+    await stage.press('Zeit starten')
+    expect(stage.text()).toContain('Stoppuhr läuft: T-00007')
+    stage.stopsTimerElsewhere()
+    await stage.comeBack()
+
+    expect(stage.text()).not.toContain('Stoppuhr läuft:')
+    expect(button('Zeit starten')).toBeDefined()
+  })
+
+  /** The title as it was saved, not the one from before, although an unsent comment keeps the mask. */
+  it('recordAfterRenamingTest', async () => {
+    stage.holds([LOGO])
+    await openMask()
+    await stage.type('Neuer Kommentar', 'Angefangen')
+    await stage.type('Titel', 'Logo für den Kunden')
+    await stage.press('Speichern')
+    await stage.press('Zeit erfassen')
+
+    expect(stage.field('Text').textContent).toBe('Logo für den Kunden')
+  })
+
+  it('timeAfterMovingToAnotherProjectTest', async () => {
+    stage.holds([{ ...LOGO, projectId: 3, projectNumber: 'P-00003', projectName: 'Altlast' }])
+    await openMask()
+    await stage.type('Neuer Kommentar', 'Angefangen')
+    stage.holdsTime({ takesTime: false, refusal: 'P-00012 ist noch offen.' })
+    await stage.choose('Projekt', 'Website')
+    await stage.press('Speichern')
+
+    expect(button('Zeit starten')?.disabled).toBe(true)
+    expect(stage.text()).toContain('P-00012 ist noch offen.')
+  })
+
+  /** The service last used is asked anew; what is cached from before is not taken for it. */
+  it('freshServiceIsSuggestedTest', async () => {
+    stage.keepsAnswers()
+    stage.holds([LOGO])
+    await openMask()
+    await stage.press('Zeit erfassen')
+    expect((stage.field('Leistung') as HTMLInputElement).value).toBe('Konzeption')
+    await stage.key('Escape')
+    await stage.settle(500)
+
+    stage.suggests({ productId: 32, productNumber: 'L-002', name: 'Support' })
+    await stage.press('Zeit erfassen')
+    expect((stage.field('Leistung') as HTMLInputElement).value).toBe('Support')
   })
 
   it('recordInTheDialogTest', async () => {
@@ -258,6 +355,30 @@ describe('board and «Meine Tickets»', () => {
 
     expect(await openMenu('T-00007')).not.toContain('Zeit starten')
     expect(timeRequests()).toEqual([])
+  })
+
+  /** Without projects every start would be refused, on the board and in «Meine Tickets». */
+  it('noStartWithoutProjectsTest', async () => {
+    const modules = ['TICKET', 'TIMETRACKING']
+    stage.holds([LOGO])
+    await board(TRACK, modules)
+    expect(await openMenu('T-00007')).not.toContain('Zeit starten')
+
+    stage.holdsMine([mineOf(LOGO)])
+    await stage.render(<MyTicketsPage />, '/meine-tickets', TRACK, modules)
+    expect(document.querySelector('[aria-label="Aktionen zu T-00007"]')).toBeNull()
+  })
+
+  it('noticeGoesWithTheTimerTest', async () => {
+    stage.holdsMine([mineOf(LOGO)])
+    await stage.render(<MyTicketsPage />, '/meine-tickets', TRACK, ALL_MODULES)
+    await openMenu('T-00007')
+    await choose('Zeit starten')
+    expect(stage.text()).toContain('Stoppuhr läuft: T-00007')
+    stage.stopsTimerElsewhere()
+    await stage.comeBack()
+
+    expect(stage.text()).not.toContain('Stoppuhr läuft:')
   })
 
   it('refusedStartIsToldTest', async () => {

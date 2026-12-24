@@ -8,6 +8,7 @@ import { chooseOption, typeIntoField } from '../../components/choiceTesting'
 import { fillRichText } from '../../components/richTextTesting'
 import { TICKET_STATUS_LABELS } from '../../lib/ticket'
 import { compareTickets } from '../../lib/ticketBoard'
+import { timerKey } from '../../lib/timetracking'
 import { withComment } from '../../lib/ticketTimeline'
 import type {
   ChecklistEntry,
@@ -25,6 +26,7 @@ import type {
   TicketRow,
   TicketTimeSum,
   TicketTimelineEntry,
+  TimeServiceChoice,
 } from '../../lib/types'
 import { TestAddress } from './TestAddress'
 
@@ -203,6 +205,9 @@ function ticketSession(permissions: string[], modules = ['TICKET', 'PROJECT']): 
   }
 }
 
+/** The service the time tracking suggests unless a test says otherwise. */
+const CONCEPTION: TimeServiceChoice = { productId: 31, productNumber: 'L-001', name: 'Konzeption' }
+
 /** Only looking. */
 export const READ = ['TICKET_READ']
 /** Working on them. */
@@ -237,6 +242,9 @@ export function ticketStage() {
   /** The stopwatch of the signed-in user, and what the time tracking says of every ticket. */
   let timer: RunningTimer | null = null
   let time: Partial<TicketTimeSum> = {}
+  let suggested: TimeServiceChoice = CONCEPTION
+  let client: QueryClient | null = null
+  let staleTime = 0
   /** What every write waits for, while a test holds the answers back. */
   let gate: Promise<void> | null = null
 
@@ -337,16 +345,16 @@ export function ticketStage() {
     const ofTicket = /^\/tickets\/(\d+)$/.exec(path)
     if (ofTicket !== null) return answer({ ...timeOf(Number(ofTicket[1])), ...time })
     if (path.startsWith('/mine/default-service')) {
-      return answer({ productId: 31, productNumber: 'L-001', name: 'Konzeption' })
+      return answer(suggested)
     }
     if (path.startsWith('/lookups/default-billable')) {
       return answer({ billable: true, locked: false, billingMode: 'BY_EFFORT' })
     }
     if (path === '/mine/recent') return answer([])
     if (method !== 'GET' && refusal !== null) {
-      const { status, body: refused } = refusal
-      refusal = null
-      return answer(refused, status)
+      const { status, body: refused, after } = refusal
+      refusal = after === 0 ? null : { ...refusal, after: after - 1 }
+      if (after === 0) return answer(refused, status)
     }
     if (path === '/mine/timer' && method === 'GET') {
       return timer === null ? Promise.resolve(new Response(null, { status: 204 })) : answer(timer)
@@ -356,7 +364,8 @@ export function ticketStage() {
       return answer({ timer, started: true, stoppedEntries: [] }, 201)
     }
     if (path === '/mine/timer' && timer !== null) {
-      timer = { ...timer, ...body, lockVersion: timer.lockVersion + 1 }
+      // A field left out is cleared, as on the server.
+      timer = { ...timer, description: null, ...body, lockVersion: timer.lockVersion + 1 }
       return answer(timer)
     }
     if (path === '/mine/timer/stop') {
@@ -509,6 +518,8 @@ export function ticketStage() {
     gate = null
     timer = null
     time = {}
+    suggested = CONCEPTION
+    staleTime = 0
     phases = []
     vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
       const method = init?.method ?? 'GET'
@@ -537,6 +548,7 @@ export function ticketStage() {
     container.remove()
     // The view chosen last belongs to the test that chose it.
     localStorage.clear()
+    sessionStorage.clear()
     vi.unstubAllGlobals()
   })
 
@@ -587,6 +599,23 @@ export function ticketStage() {
     runsTimerOn: (ticketId: number) => {
       timer = runningOn(ticketId)
     },
+    /** Ends the stopwatch behind the back of the screen, as another device would. */
+    stopsTimerElsewhere: () => {
+      timer = null
+    },
+    /** Reads the stopwatch anew, as coming back to the tab does. */
+    async comeBack() {
+      await act(async () => void (await client?.invalidateQueries({ queryKey: timerKey(TICKET_TENANT) })))
+      await settle()
+    },
+    /** Takes an answer for fresh as long as the application does, from the next render on. */
+    keepsAnswers: () => {
+      staleTime = 30_000
+    },
+    /** The service the time tracking suggests from now on. */
+    suggests: (service: TimeServiceChoice) => {
+      suggested = service
+    },
     /** What the time tracking says of a ticket. */
     holdsTime: (given: Partial<TicketTimeSum>) => {
       time = given
@@ -625,12 +654,14 @@ export function ticketStage() {
     },
 
     async render(screen: ReactNode, path: string, permissions = WRITE, modules?: string[]) {
-      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      const queries = { retry: false, staleTime }
+      const fresh = new QueryClient({ defaultOptions: { queries } })
+      client = fresh
       await act(async () => {
         root.render(
           <MemoryRouter initialEntries={[path]}>
             <AuthContext.Provider value={ticketSession(permissions, modules)}>
-              <QueryClientProvider client={client}>
+              <QueryClientProvider client={fresh}>
                 {screen}
                 <TestAddress />
               </QueryClientProvider>

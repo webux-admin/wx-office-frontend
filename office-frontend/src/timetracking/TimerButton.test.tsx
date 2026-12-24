@@ -415,6 +415,30 @@ describe('TimerButton', () => {
     expect(face().textContent).toContain('P-00012 Website · Konzeption')
   })
 
+  /** The chip of the ticket's own project changes the service and keeps the ticket. */
+  it('timerButtonKeepsTheTicketWithAChipTest', async () => {
+    running = timer({ ticketId: 42, ticketNumber: 'T-00042', ticketTitle: 'Startseite bauen', serviceName: 'Support', productId: 32 })
+    await render()
+    await click(face())
+    await click(button('P-00012 Website · Konzeption'))
+    expect(dialog()?.textContent).not.toContain('Nicht mehr auf')
+    await click(button('Speichern'))
+
+    expect(writes()[0].body).toMatchObject({ ticketId: 42, productId: 31 })
+  })
+
+  it('timerButtonSaysThatItLeavesTheTicketTest', async () => {
+    running = timer({
+      ticketId: 42, ticketNumber: 'T-00042', ticketTitle: 'Startseite bauen',
+      projectId: 13, projectNumber: 'P-00013', projectName: 'Wartung',
+    })
+    await render()
+    await click(face())
+    await click(button('P-00012 Website · Konzeption'))
+
+    expect(dialog()?.textContent).toContain('Nicht mehr auf T-00042.')
+  })
+
   /** A project, Enter on the hit, Enter again: the suggested service comes along. */
   it('timerButtonStartsWithEnterTest', async () => {
     await render()

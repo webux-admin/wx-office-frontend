@@ -20,6 +20,7 @@ import type { Ticket, TicketTimeSum } from '../../lib/types'
 import { useMinutesRunning } from '../../timetracking/useRunningTimer'
 import { TicketTimeDialog } from './TicketTimeDialog'
 import { useTicketClock } from './useTicketClock'
+import type { MoveNotice } from './useTicketMoves'
 
 /**
  * «Zeit» on the mask of a ticket: how much was recorded on it, and the two ways to add more (#194,
@@ -44,19 +45,24 @@ export function TicketTimePanel({ tenantId, ticket }: { tenantId: number; ticket
 }
 
 function TimeOnTicket({ tenantId, ticket }: { tenantId: number; ticket: Ticket }) {
-  const [told, setTold] = useState<{ text: string; refused: boolean } | null>(null)
-  const clock = useTicketClock(tenantId, (text, refused = false) => setTold({ text, refused }))
+  const [last, setTold] = useState<MoveNotice | null>(null)
+  const clock = useTicketClock(tenantId, (text, refused = false, timerId) =>
+    setTold({ text, refused, timerId }),
+  )
+  const told = clock.stillTrue(last)
   // Each opening is a new form; closing keeps it for the fade.
   const [recording, setRecording] = useState({ open: false, session: 0 })
   const reason = useId()
 
   const time = useQuery({
-    queryKey: ticketTimeKey(tenantId, ticket.id),
+    queryKey: ticketTimeKey(tenantId, ticket.id, ticket.projectId),
     queryFn: () => api.get<TicketTimeSum>(ticketTimeUrl(tenantId, ticket.id)),
   })
   const runsHere = clock.runsOn(ticket)
   const refusal = time.data?.takesTime === false ? (time.data.refusal ?? null) : null
-  const target = time.data?.target ?? null
+  // The title as the ticket has it now; the time was perhaps read before it was renamed.
+  const target =
+    time.data?.target == null ? null : { ...time.data.target, ticketTitle: ticket.title }
   const blocked = time.data === undefined || !time.data.takesTime
 
   return (

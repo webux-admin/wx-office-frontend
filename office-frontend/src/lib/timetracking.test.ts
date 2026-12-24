@@ -137,6 +137,9 @@ import {
   ticketTimeUrl,
   timerFormAsStored,
   toTicketTimerRequest,
+  leavesTicketHint,
+  rememberUntitledStart,
+  suggestsTitle,
 } from './timetracking'
 import type {
   Project,
@@ -846,6 +849,7 @@ describe('the quick line', () => {
       service: CONCEPT,
       servicePicked: true,
       suggestedText: '',
+      untitledTickets: [],
       duration: '08:00-10:30',
       description: 'Wireframes',
       billable: true,
@@ -1673,6 +1677,7 @@ describe('the stopwatch field', () => {
       service: CONCEPT,
       servicePicked: true,
       suggestedText: '',
+      untitledTickets: [],
       description: 'Wireframes',
       billable: true,
       startDate: '2026-11-25',
@@ -2552,7 +2557,7 @@ describe('time on a ticket (backend ADR-0218)', () => {
 
   it('ticketAddressesTest', () => {
     expect(ticketTimeUrl(1, 42)).toBe('/api/tenants/1/time-entries/tickets/42')
-    expect(ticketTimeKey(1, 42).slice(0, 2)).toEqual(timeEntriesKey(1))
+    expect(ticketTimeKey(1, 42, 12).slice(0, 2)).toEqual(timeEntriesKey(1))
   })
 
   it('withTargetSuggestsTheTitleTest', () => {
@@ -2621,13 +2626,104 @@ describe('time on a ticket (backend ADR-0218)', () => {
 
   it('toTimerFormOnATicketTest', () => {
     const running = timer({ ...ON_TICKET, description: null })
-    const opened = toTimerForm(running, true)
+    const opened = toTimerForm(running, true, true)
     const stored = timerFormAsStored(opened, running)
 
     expect(opened.description).toBe('Startseite bauen')
     expect(stored.description).toBe('')
     expect(timerChanged(opened, stored)).toBe(true)
-    expect(toTimerForm(timer({ ...ON_TICKET, description: 'Kopf' }), true).description).toBe('Kopf')
+    expect(toTimerForm(timer({ ...ON_TICKET, description: 'Kopf' }), true, true).description).toBe('Kopf')
+  })
+
+  /** Without a word that nobody has seen the title yet, an empty text is one somebody wanted. */
+  it('toTimerFormWithoutASuggestionTest', () => {
+    const opened = toTimerForm(timer({ ...ON_TICKET, description: null }), true)
+
+    expect(opened.description).toBe('')
+    // Choosing the same ticket again brings nothing back; another one may suggest its own.
+    expect(withTarget(opened, HOMEPAGE, true).description).toBe('')
+    expect(withTarget(opened, { ...SERVER, ticketTitle: 'Server' }, true).description).toBe('Server')
+  })
+
+  it('withTargetAfterTheTitleWasClearedTest', () => {
+    const cleared = { ...withTarget(form(), HOMEPAGE, true), description: '' }
+    const typing = withTargetTerm(cleared, 'T-0004')
+
+    expect(withTarget(typing, HOMEPAGE, true).description).toBe('')
+    const onTheOther = withTarget(typing, { ...SERVER, ticketTitle: 'Server' }, true)
+    expect(onTheOther.description).toBe('Server')
+    expect(withTarget(onTheOther, HOMEPAGE, true).description).toBe('')
+  })
+
+  /** A stored title is no more typed than a suggested one; entry and stopwatch treat it alike. */
+  it.each([
+    ['entry', toTimeEntryForm(entry({ ...ON_TICKET, description: 'Startseite bauen' }), true)],
+    ['stopwatch', toTimerForm(timer({ ...ON_TICKET, description: 'Startseite bauen' }), true)],
+  ])('withTargetReplacesAStoredTitleTest %s', (_, opened) => {
+    expect(withTarget(opened, { ...SERVER, ticketTitle: 'Server' }, true).description).toBe('Server')
+    expect(withTarget(opened, WEBSITE, true).description).toBe('')
+    const typed = { ...opened, description: 'Kopf' }
+    expect(withTarget(typed, SERVER, true).description).toBe('Kopf')
+  })
+
+  it('untitledStartTest', () => {
+    const kept = new Map<string, string>()
+    vi.stubGlobal('window', {
+      sessionStorage: {
+        getItem: (key: string) => kept.get(key) ?? null,
+        setItem: (key: string, value: string) => void kept.set(key, value),
+      },
+    })
+    const running = timer({ ...ON_TICKET, id: 9, description: null, lockVersion: 0 })
+    expect(suggestsTitle(1, running)).toBe(false)
+
+    rememberUntitledStart(1, running)
+    expect(suggestsTitle(1, running)).toBe(true)
+    expect(suggestsTitle(2, running)).toBe(false)
+    expect(suggestsTitle(1, { ...running, id: 10 })).toBe(false)
+    // Saved since, here or on another device: whoever saved it has decided about the text.
+    expect(suggestsTitle(1, { ...running, lockVersion: 1 })).toBe(false)
+    vi.unstubAllGlobals()
+  })
+
+  const CHIP = { projectId: 12, projectNumber: 'P-00012', projectName: 'Website', partnerId: 11,
+    customerName: 'Muster AG', productId: 32, serviceName: 'Support' }
+
+  it('withRecentTargetOfTheTicketsProjectTest', () => {
+    const picked = withRecentTarget(withTarget(form(), HOMEPAGE, true), CHIP, true)
+
+    expect(picked.target).toMatchObject({ kind: 'TICKET', ticketId: 42 })
+    expect(picked.targetTerm).toBe('T-00042 Startseite bauen · Website')
+    expect(picked.service?.productId).toBe(32)
+    expect(picked.description).toBe('Startseite bauen')
+  })
+
+  it('withRecentTargetOfAnotherProjectTest', () => {
+    const picked = withRecentTarget(
+      withTarget(form(), HOMEPAGE, true), { ...CHIP, projectId: 13, projectNumber: 'P-00013' }, true)
+
+    expect(picked.target).toMatchObject({ kind: 'PROJECT', projectId: 13 })
+    expect(picked.description).toBe('')
+  })
+
+  it('leavesTicketHintTest', () => {
+    const running = timer(ON_TICKET)
+    const opened = toTimerForm(running, true)
+
+    expect(leavesTicketHint(opened, running)).toBeUndefined()
+    expect(leavesTicketHint(withTarget(opened, WEBSITE, true), running)).toBe('Nicht mehr auf T-00042.')
+    expect(leavesTicketHint(withTarget(opened, SERVER, true), running)).toBe('Nicht mehr auf T-00042.')
+    expect(leavesTicketHint(withTargetTerm(opened, 'Must'), running)).toBeUndefined()
+    expect(leavesTicketHint(withTargetTerm(opened, ''), running)).toBe('Nicht mehr auf T-00042.')
+    expect(leavesTicketHint(withTarget(opened, SERVER, true), timer())).toBeUndefined()
+    expect(leavesTicketHint(opened, null)).toBeUndefined()
+  })
+
+  /** Both ask about the project, so a ticket that moved never gets the answers of its old one. */
+  it('suggestionKeysOfATicketTest', () => {
+    expect(defaultServiceKey(1, HOMEPAGE)).toEqual(defaultServiceKey(1, WEBSITE))
+    expect(billableDefaultKey(1, HOMEPAGE)).toEqual(billableDefaultKey(1, WEBSITE))
+    expect(ticketTimeKey(1, 42, 12)).not.toEqual(ticketTimeKey(1, 42, 13))
   })
 
   it('toTimerRequestOnATicketTest', () => {

@@ -427,6 +427,23 @@ test('I5 Zeit auf ein Ticket: erfassen, Stoppuhr starten und anhalten, und alles
     await expect(time.getByRole('button', { name: 'Zeit starten' })).toBeVisible()
   })
 
+  await test.step('Ein geleerter Titel kommt nach dem Speichern und Neuladen nicht zurück', async () => {
+    await time.getByRole('button', { name: 'Zeit starten' }).click()
+    await time.getByRole('button', { name: 'Zeit anhalten' }).click()
+    await expect(field(dialog, 'Text')).toHaveText(title)
+    await field(dialog, 'Text').fill('')
+    await dialog.getByRole('button', { name: 'Speichern' }).click()
+    await expect(dialog).toHaveCount(0)
+
+    await page.reload()
+    await time.getByRole('button', { name: 'Zeit anhalten' }).click()
+    await expect(field(dialog, 'Leistung')).toHaveValue(service)
+    await expect(field(dialog, 'Text')).toHaveText('')
+    await dialog.getByRole('button', { name: 'Verwerfen' }).click()
+    await dialog.getByRole('button', { name: 'Verwerfen' }).last().click()
+    await expect(time.getByRole('button', { name: 'Zeit starten' })).toBeVisible()
+  })
+
   await test.step('Beide Zeiten stehen auf dem Projekt des Tickets und führen zum Ticket zurück', async () => {
     await page.goto(`/projekte/${project}`)
     await page.getByRole('tab', { name: 'Zeiten' }).click()

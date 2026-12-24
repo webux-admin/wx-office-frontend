@@ -28,15 +28,30 @@ stehen bleibt. Wird die Uhr angehalten, weil eine andere startet, bleibt der Ein
 
 Solange der Vorschlag unverändert ist, steht darunter: «Vorschlag aus dem Titel des Tickets. So steht er auf
 der Rechnung.», ohne den zweiten Satz, wo die Zeit nicht verrechenbar ist. Ein anderes Ziel ersetzt oder
-leert einen unveränderten Vorschlag, einen getippten Text nie. Er gilt nicht als Eingabe: Escape fragt
+leert einen unveränderten Titel, einen getippten Text nie, und das gilt auch für einen Titel, der schon am
+Eintrag oder an der Uhr gespeichert ist. Der Vorschlag gilt nicht als Eingabe: Escape fragt
 seinetwegen nicht. Zeichen wie `*` im Titel werden maskiert (`fromPlainText`).
+
+**Ein geleerter Titel kommt nicht zurück.** Dem gespeicherten leeren Text sieht man nicht an, ob ihn jemand
+wollte. Darum schlägt das Feld der Stoppuhr den Titel nur vor, wenn beides gilt (`suggestsTitle`): die Uhr
+wurde **in diesem Tab mit einem Klick auf einem Ticket gestartet** — gemerkt wird ihre Id im `sessionStorage`,
+sie übersteht das Neuladen —, und sie wurde **seither nie gespeichert** (`lockVersion` 0), hier oder auf einem
+anderen Gerät. Jedes Speichern beendet den Vorschlag, auch eines vor einem abgewiesenen «Stopp». In jedem
+anderen Fall bleibt das Feld leer: lieber kein Vorschlag als einer, den jemand schon gelöscht hat. Auch
+innerhalb eines Formulars wird der Titel eines Tickets, dessen Text jemand geleert hat, kein zweites Mal
+vorgeschlagen.
 
 ### 2. Eine Uhr, ein Feld zum Anhalten
 
 `useTimerField` öffnet das Feld der Stoppuhr aus der Seitenleiste, vom Ticket und aus dem Menü einer Karte;
 «Zeit anhalten …» hält also nie blind an. `useTicketClock` ist die eine Schicht für Maske, Board und «Meine
 Tickets»: worauf die eigene Uhr läuft, der Start und die Einträge im Menü. Sie liest dieselbe Abfrage wie der
-Knopf der Seitenleiste, **eine je Bildschirm und keine je Ticket**.
+Knopf der Seitenleiste, **eine je Bildschirm und keine je Ticket**. «Stoppuhr läuft: …» steht nur, solange
+genau diese Uhr läuft; wird sie anderswo angehalten, geht der Satz weg. Ohne das Projektmodul bietet kein Menü
+«Zeit starten» an, weil der Server jeden Start abwiese; anhalten lässt sich, was läuft.
+
+Ein Chip «Zuletzt» nennt nie ein Ticket. Nennt er das Projekt des gewählten Tickets, bleibt das Ticket; mit
+einem anderen Ziel sagt das Feld der laufenden Uhr noch vor dem Speichern «Nicht mehr auf T-00042.».
 
 ### 3. Die Maske verliert nichts
 
@@ -44,6 +59,10 @@ Das Panel «Zeit» steht rechts unter «Stand und Zuständigkeit»: die Summe, d
 ist, darunter «Zeit starten» und «Zeit erfassen». «Zeit erfassen» ist ein **Dialog** und nicht der Weg nach
 «Meine Zeiten» wie beim Projekt, weil die Ticketmaske ein Formular ist. Nimmt das Projekt keine Zeit, stehen
 beide Knöpfe still, und der Satz des Backends steht darunter, für Screenreader mit ihnen verbunden.
+
+Der vorgeschlagene Titel ist der des gespeicherten Tickets. Was von seinem Projekt abhängt — ob es Zeit nimmt,
+Leistung, «verrechenbar» —, hängt im Zwischenspeicher am Projekt und wird nach dem Speichern der Maske neu
+gelesen. Die Leistung im Dialog wartet auf die frische Antwort und ersetzt nie eine gewählte.
 
 ### 4. Die Karte sagt «läuft»
 
@@ -67,6 +86,10 @@ Die Auswertung bekommt das Feld «Ticket», den Reiter «nach Ticket» und den P
 **Den Titel schon beim Start mitschicken.** Verworfen: die nächste gestartete Uhr schriebe ihn ungelesen in
 den Eintrag.
 
+**Am Server merken, dass jemand den Titel gelöscht hat.** Verworfen: eine Spalte und ein Feld in der
+Schnittstelle für einen Vorschlag. Der Preis ist klein: auf einem anderen Gerät als dem des Starts gibt es
+keinen.
+
 **«Zeit erfassen» führt nach «Meine Zeiten».** Verworfen: Getipptes auf der Maske ginge verloren, oder eine
 Rückfrage stünde vor jedem Erfassen.
 
@@ -80,4 +103,7 @@ müsste jede Minute neu gezeichnet werden.
 
 - Wer die Uhr wechselt, ohne sie zu öffnen, hat einen Eintrag ohne Text. Das Ticket steht daran, und der Text
   lässt sich nachtragen, solange er nicht abgerechnet ist.
+- Wer am Computer startet und am Telefon anhält, findet das Feld «Text» leer.
+- Wurde das Ticket umbenannt, gilt der alte Titel an einem gespeicherten Eintrag als eigener Text und bleibt
+  bei einem Wechsel des Tickets stehen.
 - Ein weiterer Bildschirm mit Tickets nimmt `useTicketClock` und zeigt dessen `dialog` einmal.

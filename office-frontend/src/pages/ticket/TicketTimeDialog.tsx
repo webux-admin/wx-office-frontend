@@ -65,14 +65,17 @@ export function TicketTimeDialog({
   const duration = useRef<HTMLInputElement>(null)
   const rule = useBillableDefault(tenantId, form.target, open)
 
-  // The service taken on this project last, else the user's default one, as in the quick line.
+  // The service taken on this project last, else the user's default one, as in the quick line. Asked
+  // anew for every opening, and only that answer counts: a cached one is from before the last entry.
   const suggested = useQuery({
     queryKey: defaultServiceKey(tenantId, target),
     queryFn: () => fetchSuggestedService(tenantId, target),
     enabled: open,
+    staleTime: 0,
   })
+  const answered = suggested.isSuccess && suggested.isFetchedAfterMount && !suggested.isFetching
   const [suggestionTaken, setSuggestionTaken] = useState(false)
-  if (!suggestionTaken && suggested.data !== undefined) {
+  if (!suggestionTaken && answered) {
     setSuggestionTaken(true)
     setForm((current) => withSuggestedService(current, target, suggested.data))
   }

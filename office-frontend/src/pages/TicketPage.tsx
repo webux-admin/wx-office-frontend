@@ -41,6 +41,7 @@ import {
   type TicketForm,
 } from '../lib/ticket'
 import { NO_TICKET_DRAFTS, hasTicketDrafts, type TicketDrafts } from '../lib/ticketDrafts'
+import { timeEntriesKey, timerKey } from '../lib/timetracking'
 import { ticketTimelineKey, ticketTimelineUrl } from '../lib/ticketTimeline'
 import type {
   Ticket,
@@ -190,6 +191,11 @@ function TicketMask({ tenantId, ticket }: { tenantId: number; ticket: Ticket }) 
     // started is neither sent unasked nor thrown away: it keeps the mask open.
     onSuccess: (saved, sent) => {
       refresh()
+      // Entries and the stopwatch name the ticket and its project, and what may be recorded on it
+      // follows the project.
+      for (const queryKey of [timeEntriesKey(tenantId), timerKey(tenantId)]) {
+        void queryClient.invalidateQueries({ queryKey })
+      }
       if (!unsent) {
         void navigate(origin.from, { replace: true })
         return

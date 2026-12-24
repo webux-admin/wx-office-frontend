@@ -54,8 +54,9 @@ export function MyTicketsPage() {
 
 function MyTickets({ tenantId }: { tenantId: number }) {
   const mayWrite = useAuth().can(TICKET_RIGHTS.write)
-  const { moves, notice, move, say } = useTicketMoves(tenantId)
+  const { moves, notice: last, move, say } = useTicketMoves(tenantId)
   const clock = useTicketClock(tenantId, say)
+  const notice = clock.stillTrue(last)
   const rowFocus = useRowFocus()
   const [page, setPage] = useState(0)
   const mine = useQuery({

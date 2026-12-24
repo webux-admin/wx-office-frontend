@@ -20,9 +20,11 @@ import {
   emptyTimerForm,
   isTimerTooLong,
   isToldByTimer,
+  leavesTicketHint,
   recentTargetsKey,
   recentTargetsUrl,
   suggestedTextHint,
+  suggestsTitle,
   startedText,
   stoppedText,
   timeEntriesKey,
@@ -115,11 +117,11 @@ export function TimerDialog({
   // saved a change first still needs it after a refusal.
   const basis = held === null ? null : `${held.id}:${held.lockVersion}`
   const [shownBasis, setShownBasis] = useState(basis)
-  const [initial, setInitial] = useState<TimerForm>(() => formOf(held, projectsOn))
+  const [initial, setInitial] = useState<TimerForm>(() => formOf(tenantId, held, projectsOn))
   const [form, setForm] = useState<TimerForm>(initial)
   const [intent, setIntent] = useState<TimerIntent>(held === null ? 'start' : 'stop')
   if (basis !== shownBasis) {
-    const next = formOf(held, projectsOn)
+    const next = formOf(tenantId, held, projectsOn)
     setShownBasis(basis)
     setInitial(next)
     setForm((current) =>
@@ -371,6 +373,9 @@ export function TimerDialog({
                   }
             }
           />
+          <p role="status" className="text-small text-text-secondary empty:hidden">
+            {leavesTicketHint(form, held)}
+          </p>
           <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
             <ServiceField tenantId={tenantId} form={form} onChange={setForm} error={errors.service} />
             {/* Without a label of its own the box starts where the input beside it does. */}
@@ -464,6 +469,7 @@ export function TimerDialog({
   )
 }
 
-function formOf(timer: RunningTimer | null, projectsOn: boolean): TimerForm {
-  return timer === null ? emptyTimerForm() : toTimerForm(timer, projectsOn)
+function formOf(tenantId: number, timer: RunningTimer | null, projectsOn: boolean): TimerForm {
+  if (timer === null) return emptyTimerForm()
+  return toTimerForm(timer, projectsOn, suggestsTitle(tenantId, timer))
 }

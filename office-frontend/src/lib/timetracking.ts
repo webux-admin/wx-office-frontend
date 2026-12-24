@@ -12,6 +12,7 @@ import {
 } from './format'
 import { fromPlainText } from './markdownLite'
 import { PAGE_SIZE, listQuery } from './paging'
+import { readSessionText, writeSessionText } from './preferences'
 import { addDays, dayTitle, isWeekend, mondayOf } from './week'
 import type {
   BillingMode,
@@ -333,7 +334,7 @@ export function defaultServiceKey(
   tenantId: number,
   target: TimeTargetChoice | null,
 ): readonly unknown[] {
-  return [...timeEntriesKey(tenantId), 'default-service', target === null ? 'internal' : targetKey(target)]
+  return [...timeEntriesKey(tenantId), 'default-service', decidingKey(target)]
 }
 
 /**
@@ -378,7 +379,13 @@ export function billableDefaultKey(
   tenantId: number,
   target: TimeTargetChoice | null,
 ): readonly unknown[] {
-  return [...timeTermsKey(tenantId), 'default-billable', target === null ? 'internal' : targetKey(target)]
+  return [...timeTermsKey(tenantId), 'default-billable', decidingKey(target)]
+}
+
+/** What the server looks at for a suggestion: of a ticket its project, so one that moved asks anew. */
+function decidingKey(target: TimeTargetChoice | null): string {
+  if (target === null) return 'internal'
+  return target.kind === 'TICKET' ? `project-${target.projectId}` : targetKey(target)
 }
 
 // --- words -------------------------------------------------------------------------
@@ -660,10 +667,13 @@ export type AssignmentForm = {
   servicePicked: boolean
   description: string
   /**
-   * The text the form suggested itself, the title of the ticket; empty for none. As long as
-   * `description` still is this, nobody typed anything, and another target replaces it.
+   * The title of the chosen ticket as a text; empty for none. As long as `description` is this,
+   * suggested here or stored before, nobody wrote a text of their own, and another target replaces
+   * it.
    */
   suggestedText: string
+  /** The tickets somebody left without a text; their title is not suggested in this form again. */
+  untitledTickets: readonly number[]
   /** `null` while the box follows the default: with a customer yes, without no. */
   billable: boolean | null
 }
@@ -698,6 +708,7 @@ export function emptyTimeEntryForm(): TimeEntryForm {
     duration: '',
     description: '',
     suggestedText: '',
+    untitledTickets: [],
     billable: null,
   }
 }
@@ -723,7 +734,7 @@ export function toTimeEntryForm(entry: TimeEntry, projectsOn: boolean): TimeEntr
  */
 export function withTargetTerm<F extends AssignmentForm>(form: F, term: string): F {
   if (form.target === null) return { ...form, targetTerm: term }
-  return withTextFor({ ...form, targetTerm: term, target: null, billable: null }, null)
+  return withTextFor({ ...form, targetTerm: term, target: null, billable: null }, form.target, null)
 }
 
 /**
@@ -742,21 +753,43 @@ export function withTarget<F extends AssignmentForm>(
 ): F {
   return withTextFor(
     { ...form, target, targetTerm: targetLabel(target, projectsOn), billable: null },
+    form.target,
     target,
   )
 }
 
 /**
- * Suggests the title of a ticket as the text, and takes the suggestion of the ticket before away.
+ * Suggests the title of a ticket as the text, and takes the title of the ticket before away. Who
+ * emptied the text of a ticket gets its title no second time in the same form.
  *
  * <p><b>Only ever into the field, where it can be read and changed before it is sent.</b> The text
  * reaches the customer on the invoice, and a title is written for the team; so nothing outside a
  * form sends it, and the server never sets it (frontend ADR-0130).
  */
-function withTextFor<F extends AssignmentForm>(form: F, target: TimeTargetChoice | null): F {
-  const suggestedText = target?.kind === 'TICKET' ? fromPlainText(target.ticketTitle ?? '') : ''
-  const untouched = form.description.trim() === '' || form.description === form.suggestedText
-  return { ...form, suggestedText, description: untouched ? suggestedText : form.description }
+function withTextFor<F extends AssignmentForm>(
+  form: F,
+  before: TimeTargetChoice | null,
+  target: TimeTargetChoice | null,
+): F {
+  const suggestedText = titleTextOf(target)
+  const empty = form.description.trim() === ''
+  const untitledTickets =
+    empty && before?.kind === 'TICKET' && before.ticketId != null
+      ? [...form.untitledTickets, before.ticketId]
+      : form.untitledTickets
+  const untouched = empty || form.description === form.suggestedText
+  const wanted = !untitledTickets.some((ticketId) => ticketId === target?.ticketId)
+  return {
+    ...form,
+    suggestedText,
+    untitledTickets,
+    description: untouched ? (wanted ? suggestedText : '') : form.description,
+  }
+}
+
+/** The title of a ticket as it would stand in the field «Text», empty for any other target. */
+function titleTextOf(target: TimeTargetChoice | null): string {
+  return target?.kind === 'TICKET' ? fromPlainText(target.ticketTitle ?? '') : ''
 }
 
 /**
@@ -828,7 +861,8 @@ export function suggestedTextHint(
 }
 
 /**
- * Fills the line from a chip «Zuletzt»: project or customer and service, as recorded lately.
+ * Fills the line from a chip «Zuletzt»: project or customer and service, as recorded lately. A
+ * chip names no ticket, so one of the ticket's own project leaves the ticket where it is.
  *
  * @param form the line or the stopwatch field
  * @param recent the chip
@@ -840,7 +874,11 @@ export function withRecentTarget<F extends AssignmentForm>(
   recent: TimeRecentTarget,
   projectsOn: boolean,
 ): F {
-  const target = targetOf(recent)
+  const named = targetOf(recent)
+  const chosen = form.target
+  const keepsTicket =
+    chosen?.kind === 'TICKET' && named?.kind === 'PROJECT' && named.projectId === chosen.projectId
+  const target = keepsTicket ? chosen : named
   const service = serviceOf(recent)
   const picked = {
     ...form,
@@ -851,7 +889,7 @@ export function withRecentTarget<F extends AssignmentForm>(
     servicePicked: service !== null,
     billable: null,
   }
-  return withTextFor(picked, target)
+  return withTextFor(picked, chosen, target)
 }
 
 /**
@@ -1275,6 +1313,7 @@ export function emptyTimerForm(): TimerForm {
     servicePicked: false,
     description: '',
     suggestedText: '',
+    untitledTickets: [],
     billable: null,
     startDate: '',
     startTime: '',
@@ -1288,15 +1327,25 @@ export function emptyTimerForm(): TimerForm {
  *
  * @param timer the stopwatch as the backend sent it
  * @param projectsOn whether the tenant runs the projects
+ * @param suggestTitle whether an empty text gets the title of the ticket, see
+ *   {@link suggestsTitle}; without it an empty text stays empty, because somebody may have wanted it
  * @returns the field; the start on the minute as this browser's clock reads it, the real end
- *          empty on the day of the start. A stopwatch on a ticket without a text gets the title of
- *          the ticket suggested, see {@link timerFormAsStored}
+ *          empty on the day of the start. A suggested title is not stored yet, see
+ *          {@link timerFormAsStored}
  */
-export function toTimerForm(timer: RunningTimer, projectsOn: boolean): TimerForm {
+export function toTimerForm(
+  timer: RunningTimer,
+  projectsOn: boolean,
+  suggestTitle = false,
+): TimerForm {
   const startDate = localDateOf(timer.startedAt)
   const assignment = assignmentFormOf(timer, projectsOn)
   return {
-    ...withTextFor(assignment, assignment.target),
+    ...assignment,
+    description:
+      suggestTitle && assignment.description.trim() === ''
+        ? assignment.suggestedText
+        : assignment.description,
     startDate,
     startTime: localTimeOf(timer.startedAt),
     endDate: startDate,
@@ -1569,7 +1618,8 @@ function assignmentFormOf(
     service,
     servicePicked: service !== null,
     description: source.description ?? '',
-    suggestedText: '',
+    suggestedText: titleTextOf(target),
+    untitledTickets: [],
     billable: source.billable,
   }
 }
@@ -1724,10 +1774,15 @@ export function ticketTimeUrl(tenantId: number, ticketId: number): string {
  *
  * @param tenantId the tenant
  * @param ticketId the ticket
+ * @param projectId its project, which decides whether it takes time: moved, it is asked anew
  * @returns key of the time on it
  */
-export function ticketTimeKey(tenantId: number, ticketId: number): readonly unknown[] {
-  return [...timeEntriesKey(tenantId), 'ticket', ticketId]
+export function ticketTimeKey(
+  tenantId: number,
+  ticketId: number,
+  projectId: number,
+): readonly unknown[] {
+  return [...timeEntriesKey(tenantId), 'ticket', ticketId, projectId]
 }
 
 /**
@@ -1777,9 +1832,56 @@ export function projectTargetOfTicket(ticket: Pick<TicketRow, 'projectId'>): Tim
  * @param after the entry as it was stored
  * @returns « Nicht mehr auf T-00042.», empty where the ticket stayed or there was none
  */
-export function leftTicketText(before: TimeEntry, after: TimeEntry): string {
+export function leftTicketText(
+  before: Pick<TimeEntry, 'ticketId' | 'ticketNumber'>,
+  after: Pick<TimeEntry, 'ticketId'>,
+): string {
   if (before.ticketId == null || before.ticketId === after.ticketId) return ''
   return ` Nicht mehr auf ${before.ticketNumber ?? 'dem Ticket'}.`
+}
+
+/**
+ * That saving would take the running stopwatch off its ticket, said while it can still be undone.
+ *
+ * @param form the field of the stopwatch
+ * @param timer the running stopwatch, `null` while none runs
+ * @returns «Nicht mehr auf T-00042.», `undefined` where the ticket stays, there is none, or the
+ *          name of the next target is still being typed
+ */
+export function leavesTicketHint(
+  form: AssignmentForm,
+  timer: RunningTimer | null,
+): string | undefined {
+  if (timer === null || (form.target === null && form.targetTerm.trim() !== '')) return undefined
+  const ticketId = form.target?.kind === 'TICKET' ? form.target.ticketId : null
+  return leftTicketText(timer, { ticketId }).trim() || undefined
+}
+
+/** Which stopwatch was started here with one press, per tenant; gone with the tab. */
+const untitledStartKey = (tenantId: number) => `timer.untitled.${tenantId}`
+
+/**
+ * Remembers a stopwatch that one press on a ticket started, without a field and so without anybody
+ * having seen the title. Only such a one gets it suggested, see {@link suggestsTitle}.
+ *
+ * @param tenantId the tenant
+ * @param timer the stopwatch as it was started
+ */
+export function rememberUntitledStart(tenantId: number, timer: RunningTimer): void {
+  writeSessionText(untitledStartKey(tenantId), String(timer.id))
+}
+
+/**
+ * Whether the field may suggest the title of the ticket for a running stopwatch: started here with
+ * one press, and never saved since. An empty text of any other stopwatch may be one that somebody
+ * emptied, and a title that comes back would reach the invoice; so rather none (frontend ADR-0130).
+ *
+ * @param tenantId the tenant
+ * @param timer the running stopwatch
+ * @returns true while nobody can have decided about its text
+ */
+export function suggestsTitle(tenantId: number, timer: RunningTimer): boolean {
+  return timer.lockVersion === 0 && readSessionText(untitledStartKey(tenantId)) === String(timer.id)
 }
 
 // --- the registers «Zeiten» ----------------------------------------------------------

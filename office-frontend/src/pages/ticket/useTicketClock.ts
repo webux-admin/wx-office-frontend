@@ -2,11 +2,13 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../auth/useAuth'
 import { api } from '../../lib/api'
 import { useRunsModule } from '../../lib/modules'
+import { PROJECT_MODULE } from '../../lib/project'
 import {
   TIMETRACKING_MODULE,
   TIMETRACKING_RIGHTS,
   fetchSuggestedService,
   projectTargetOfTicket,
+  rememberUntitledStart,
   startedText,
   timeEntriesKey,
   timerKey,
@@ -16,6 +18,7 @@ import {
 import type { TicketRow, TimerStart } from '../../lib/types'
 import { useRunningTimer } from '../../timetracking/useRunningTimer'
 import { useTimerField } from '../../timetracking/useTimerField'
+import type { MoveNotice } from './useTicketMoves'
 
 /** What the hook needs to know of a ticket. */
 type ClockedTicket = Pick<TicketRow, 'id' | 'projectId'>
@@ -33,13 +36,19 @@ type ClockedTicket = Pick<TicketRow, 'id' | 'projectId'>
  * becomes an entry, as everywhere. Stopping opens the field, where the text can be read first.
  *
  * @param tenantId the tenant
- * @param say receives what a step came to, and whether it was refused
+ * @param say receives what a step came to, whether it was refused, and after a start the stopwatch
+ *   it tells of, for `stillTrue`
  */
-export function useTicketClock(tenantId: number, say: (text: string, refused?: boolean) => void) {
+export function useTicketClock(
+  tenantId: number,
+  say: (text: string, refused?: boolean, timerId?: number) => void,
+) {
   const { can } = useAuth()
   const runs = useRunsModule()
   const queryClient = useQueryClient()
   const mayTrack = runs(TIMETRACKING_MODULE) && can(TIMETRACKING_RIGHTS.track)
+  // Without the projects the backend takes no time on a ticket (backend ADR-0218).
+  const mayStart = mayTrack && runs(PROJECT_MODULE)
   const timer = useRunningTimer(tenantId, mayTrack)
   const field = useTimerField(tenantId, timer, say)
 
@@ -52,9 +61,10 @@ export function useTicketClock(tenantId: number, say: (text: string, refused?: b
       return api.post<TimerStart>(timerUrl(tenantId), toTicketTimerRequest(ticket, service))
     },
     onSuccess: (answer) => {
+      if (answer.started) rememberUntitledStart(tenantId, answer.timer)
       queryClient.setQueryData(timerKey(tenantId), answer.timer)
       void queryClient.invalidateQueries({ queryKey: timeEntriesKey(tenantId) })
-      say(startedText(answer))
+      say(startedText(answer), false, answer.timer.id)
     },
     onError: (error) => {
       // Refused perhaps because the one that runs could not be stopped: read it anew.
@@ -79,13 +89,19 @@ export function useTicketClock(tenantId: number, say: (text: string, refused?: b
     openField: field.open,
     opening: field.opening,
     /** The entry for the menu of a ticket: start on it, or open the field to stop. None without the
-     * right, and none on a ticket that can only be read, because its project takes no time. */
+     * right, and none on a ticket that can only be read, because its project takes no time. Without
+     * the projects there is nothing to start, but what runs can still be stopped. */
     menuItems: (ticket: ClockedTicket & Pick<TicketRow, 'editable'>) =>
       !mayTrack || !ticket.editable
         ? []
         : runsOn(ticket)
           ? [{ label: 'Zeit anhalten …', onSelect: field.open }]
-          : [{ label: 'Zeit starten', onSelect: () => start(ticket) }],
+          : mayStart
+            ? [{ label: 'Zeit starten', onSelect: () => start(ticket) }]
+            : [],
+    /** A notice, or `null` once the stopwatch it says is running was stopped, here or elsewhere. */
+    stillTrue: (notice: MoveNotice | null) =>
+      notice?.timerId !== undefined && notice.timerId !== timer.data?.id ? null : notice,
     /** To be rendered once on the screen. */
     dialog: mayTrack ? field.dialog : null,
   }
