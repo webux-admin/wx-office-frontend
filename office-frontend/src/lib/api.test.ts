@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiError, UnauthorizedError } from './api'
 
 type Call = { url: string; init: RequestInit }
@@ -191,6 +191,106 @@ describe('api.upload', () => {
     ).rejects.toBeInstanceOf(ApiError)
   })
 })
+
+describe('api.uploadTracked', () => {
+  const PATH = '/api/tenants/1/tickets/7/attachments'
+  let sent: FakeRequest
+
+  /** What the client needs of XMLHttpRequest, answered by the test. */
+  class FakeRequest {
+    opened = ''
+    headers: Record<string, string> = {}
+    withCredentials = false
+    form?: FormData
+    aborted = false
+    status = 0
+    responseText = ''
+    upload: { onprogress?: (event: object) => void } = {}
+    onload?: () => void
+    onerror?: () => void
+    onabort?: () => void
+    constructor() {
+      // eslint-disable-next-line @typescript-eslint/no-this-alias
+      sent = this
+    }
+    open(method: string, path: string) {
+      this.opened = `${method} ${path}`
+    }
+    setRequestHeader(name: string, value: string) {
+      this.headers[name] = value
+    }
+    send(form: FormData) {
+      this.form = form
+    }
+    abort() {
+      this.aborted = true
+      this.onabort?.()
+    }
+    answer(status: number, body?: unknown) {
+      this.status = status
+      this.responseText = body === undefined ? '' : JSON.stringify(body)
+      this.onload?.()
+    }
+  }
+
+  const picture = () => new File(['x'], 'bild.png', { type: 'image/png' })
+
+  beforeEach(() => vi.stubGlobal('XMLHttpRequest', FakeRequest))
+
+  /** Cookie, token and no `Content-Type` of our own, as every other upload. */
+  it('uploadTrackedTest', async () => {
+    document.cookie = 'XSRF-TOKEN=abc-123'
+    const shares: number[] = []
+    const answer = api.uploadTracked(PATH, picture(), { onProgress: (share) => shares.push(share) })
+    sent.upload.onprogress?.({ lengthComputable: true, loaded: 50, total: 200 })
+    sent.upload.onprogress?.({ lengthComputable: false, loaded: 60, total: 0 })
+    sent.answer(201, { id: 9 })
+
+    await expect(answer).resolves.toEqual({ id: 9 })
+    expect(sent.opened).toBe(`POST ${PATH}`)
+    expect(sent.withCredentials).toBe(true)
+    expect(sent.headers).toEqual({ 'X-XSRF-TOKEN': 'abc-123' })
+    expect((sent.form?.get('file') as File).name).toBe('bild.png')
+    expect(shares).toEqual([0.25])
+  })
+
+  it('uploadTrackedRefusedTest', async () => {
+    const answer = api.uploadTracked(PATH, picture())
+    sent.answer(400, { detail: '«bild.png» ist kein PNG-Bild.' })
+    await expect(answer).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 400,
+      message: '«bild.png» ist kein PNG-Bild.',
+    })
+  })
+
+  it('uploadTrackedWithoutASessionTest', async () => {
+    const answer = api.uploadTracked(PATH, picture())
+    sent.answer(401)
+    await expect(answer).rejects.toBeInstanceOf(UnauthorizedError)
+  })
+
+  it('uploadTrackedWithoutAConnectionTest', async () => {
+    const answer = api.uploadTracked(PATH, picture())
+    sent.onerror?.()
+    await expect(answer).rejects.toThrow('Die Verbindung ist abgebrochen. Die Datei kam nicht an.')
+  })
+
+  it('uploadTrackedStoppedTest', async () => {
+    const stop = new AbortController()
+    const answer = api.uploadTracked(PATH, picture(), { signal: stop.signal })
+    stop.abort()
+    await expect(answer).rejects.toMatchObject({ name: 'AbortError' })
+    expect(sent.aborted).toBe(true)
+
+    // Stopped before its turn, it is never sent.
+    await expect(
+      api.uploadTracked(PATH, picture(), { signal: stop.signal }),
+    ).rejects.toMatchObject({ name: 'AbortError' })
+    expect(sent.form).toBeUndefined()
+  })
+})
+
 describe('api.file', () => {
   function pdf(status: number, disposition?: string): Response {
     const headers: Record<string, string> = { 'Content-Type': 'application/pdf' }

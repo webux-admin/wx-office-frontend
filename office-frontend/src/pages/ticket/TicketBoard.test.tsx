@@ -127,9 +127,9 @@ describe('the board', () => {
   })
 
   /** «3/5» and a number for the eye, the whole sentence for whoever hears the card. */
-  it('ticketBoardCardWithAChecklistAndCommentsTest', async () => {
+  it('ticketBoardCardWithWhatHangsOnATicketTest', async () => {
     stage.holds([
-      { ...PLAIN, checklistDone: 3, checklistTotal: 5, commentCount: 2 },
+      { ...PLAIN, checklistDone: 3, checklistTotal: 5, commentCount: 2, attachmentCount: 4 },
       { ...LOGO, commentCount: 1 },
     ])
     await render('/tickets', READ)
@@ -142,6 +142,7 @@ describe('the board', () => {
     expect(marks(PLAIN.id)).toEqual([
       ['3/5', 'Checkliste: 3 von 5 erledigt'],
       ['2', '2 Kommentare'],
+      ['4', '4 Anhänge'],
     ])
     expect(marks(LOGO.id)).toEqual([['1', '1 Kommentar']])
     const facts = document.getElementById(link(PLAIN.id).getAttribute('aria-describedby') ?? '')

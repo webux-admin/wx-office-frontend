@@ -149,6 +149,11 @@ describe('ticketHistoryText', () => {
     expect(did('DUE_DATE', early, null)).toBe('den Termin vom 15.01.2027 entfernt')
   })
 
+  it('ticketHistoryTextOfAFileTest', () => {
+    expect(did('ATTACHMENT', null, value('bild.png'))).toBe('«bild.png» angehängt')
+    expect(did('ATTACHMENT', value('bild.png'), null)).toBe('den Anhang «bild.png» gelöscht')
+  })
+
   it('ticketHistoryTextOfAProjectTest', () => {
     expect(did('PROJECT', value('12', 'P-00012 Website'), value('3', 'P-00003 Altlast'))).toBe(
       'das Ticket aus dem Projekt P-00012 Website ins Projekt P-00003 Altlast verschoben',

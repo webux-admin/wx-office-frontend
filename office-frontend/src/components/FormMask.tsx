@@ -23,6 +23,11 @@ type FormMaskProps<Id extends string> = {
   /** Whether leaving would throw away changes, which makes Escape and the back link ask. */
   dirty: boolean
   /**
+   * Runs when somebody chose to throw the changes away, before the mask leaves: for what is still on
+   * its way and would arrive all the same, such as a file being sent.
+   */
+  onDiscard?: () => void
+  /**
    * The primary action, bound to Ctrl+S and Ctrl+Enter. `undefined` while there is nothing
    * to save: no write permission, or a request already running.
    */
@@ -50,13 +55,17 @@ export function FormMask<Id extends string>({
   summary,
   tabs,
   dirty,
+  onDiscard,
   onSubmit,
   children,
 }: FormMaskProps<Id>) {
   const navigate = useNavigate()
 
   useSubmitShortcut(onSubmit)
-  const { onBack, question } = useLeaveGuard(dirty, () => void navigate(back.to))
+  const { onBack, question } = useLeaveGuard(dirty, () => {
+    onDiscard?.()
+    void navigate(back.to)
+  })
 
   return (
     <>

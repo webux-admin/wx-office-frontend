@@ -18,6 +18,7 @@ import type {
   RunningTimer,
   Ticket,
   TicketAssignee,
+  TicketAttachment,
   TicketBoard,
   TicketComment,
   TicketPhaseChoice,
@@ -83,6 +84,7 @@ export const LOGO: TicketRow = {
   checklistDone: 0,
   checklistTotal: 0,
   commentCount: 0,
+  attachmentCount: 0,
   lockVersion: 3,
 }
 
@@ -140,6 +142,25 @@ export function commentOf(
     at: `2026-11-21T09:${String(id).padStart(2, '0')}:00Z`,
     by: { userId: by.userId, name: by.name, active: by.active },
     comment: { id, body, lockVersion: 0, ...more },
+  }
+}
+
+/** A file on a ticket, added by this person; a picture unless its name says otherwise. */
+export function attachmentOf(
+  id: number,
+  by: TicketAssignee,
+  fileName: string,
+  more: Partial<TicketAttachment> = {},
+): TicketAttachment {
+  return {
+    id,
+    fileName,
+    mediaType: fileName.endsWith('.png') ? 'image/png' : 'application/pdf',
+    sizeBytes: 131_072,
+    uploadedByUserId: by.userId,
+    uploadedByName: by.name,
+    uploadedAt: '2026-11-21T09:00:00Z',
+    ...more,
   }
 }
 
@@ -216,8 +237,55 @@ export const WRITE = ['TICKET_READ', 'TICKET_WRITE']
 /** What a write says that was made to an older state of the ticket. */
 const OVERTAKEN = 'Das Ticket wurde inzwischen geändert.'
 
+/** An upload a screen started: what `XMLHttpRequest` is to it, and the hands of the test on it. */
+export type SentUpload = {
+  url: string
+  file: File
+  /** Lets this share of the file leave the browser. */
+  progress: (share: number) => Promise<void>
+  /** Answers with this status; without one the file is stored. */
+  answer: (status?: number, body?: unknown) => Promise<void>
+  /** Cuts the connection. */
+  cut: () => Promise<void>
+  aborted: boolean
+}
+
 /** One request a screen sent. */
 type SentRequest = { method: string; url: string; body: unknown }
+
+/** What an upload needs of `XMLHttpRequest`, without a network behind it. */
+class FakeUploadRequest {
+  url = ''
+  status = 0
+  responseText = ''
+  withCredentials = false
+  headers: Record<string, string> = {}
+  upload: { onprogress?: (event: object) => void } = {}
+  onload?: () => void
+  onerror?: () => void
+  onabort?: () => void
+  onloadend?: () => void
+  onAbort = () => {}
+  open(_method: string, url: string) {
+    this.url = url
+  }
+  setRequestHeader(name: string, value: string) {
+    this.headers[name] = value
+  }
+  abort() {
+    this.onAbort()
+    this.end(this.onabort)
+  }
+  respond(status: number, body: unknown) {
+    this.status = status
+    this.responseText = JSON.stringify(body)
+    this.end(this.onload)
+  }
+  end(how?: () => void) {
+    how?.()
+    this.onloadend?.()
+  }
+}
 
 /**
  * For tests: a ticket screen on a page of its own, with a server that keeps the tickets it is
@@ -236,6 +304,9 @@ export function ticketStage() {
   let own = new Map<number, Pick<MyTicket, 'group' | 'isNew'>>()
   /** The timeline of the ticket on the mask, without the entry that it was written down. */
   let timeline: TicketTimelineEntry[] = []
+  /** The files of the ticket on the mask, and the uploads that were started. */
+  let attachments: TicketAttachment[] = []
+  let uploads: SentUpload[] = []
   let refusal: { status: number; body: unknown; after: number } | null = null
   /** The phases of {@link WEBSITE}; none unless a test gives it some. */
   let phases: TicketPhaseChoice[] = []
@@ -303,6 +374,12 @@ export function ticketStage() {
     if (name === 'timeline') {
       const by = { userId: ticket.reporterUserId, name: ticket.reporterName, active: true }
       return answer([{ kind: 'CREATED', at: ticket.createdAt, by }, ...timeline])
+    }
+    if (name === 'attachments') {
+      if (itemId === undefined) return answer(attachments)
+      if (method === 'GET') return Promise.resolve(new Response(`bytes ${itemId}`))
+      attachments = attachments.filter(({ id }) => id !== Number(itemId))
+      return Promise.resolve(new Response(null, { status: 204 }))
     }
     if (name === 'checklist' && itemId === undefined) {
       if (body.lockVersion !== ticket.lockVersion) return answer({ detail: OVERTAKEN }, 409)
@@ -488,7 +565,7 @@ export function ticketStage() {
     const stored = tickets.find((ticket) => ticket.id === id)
     if (stored === undefined) return Promise.resolve(new Response(null, { status: 404 }))
     const part = path.split('/').slice(2)
-    if (/^(timeline|comments|checklist)$/.test(part[0] ?? '')) {
+    if (/^(timeline|comments|checklist|attachments)$/.test(part[0] ?? '')) {
       return handlePart(method, stored, part, body)
     }
     if (method === 'GET') return answer(stored)
@@ -514,6 +591,8 @@ export function ticketStage() {
     total = undefined
     own = new Map()
     timeline = []
+    attachments = []
+    uploads = []
     refusal = null
     gate = null
     timer = null
@@ -537,6 +616,34 @@ export function ticketStage() {
         )
       const waits = method !== 'GET' && !url.endsWith('/seen')
       return waits && gate !== null ? gate.then(answered) : answered()
+    })
+    vi.stubGlobal('XMLHttpRequest', class extends FakeUploadRequest {
+      send(form: FormData) {
+        const file = form.get('file') as File
+        const settled = async (respond: () => void) => {
+          await act(async () => respond())
+          await settle()
+        }
+        const upload: SentUpload = {
+          url: this.url,
+          file,
+          aborted: false,
+          progress: (share) =>
+            settled(() =>
+              this.upload.onprogress?.({ lengthComputable: true, loaded: share * 100, total: 100 })),
+          answer: (status = 201, body) =>
+            settled(() => {
+              const stored = attachmentOf(900 + uploads.length, ME, file.name, { sizeBytes: file.size })
+              if (status === 201) attachments = [...attachments, stored]
+              this.respond(status, body ?? stored)
+            }),
+          cut: () => settled(() => this.end(this.onerror)),
+        }
+        this.onAbort = () => {
+          upload.aborted = true
+        }
+        uploads.push(upload)
+      }
     })
     container = document.createElement('div')
     document.body.appendChild(container)
@@ -628,6 +735,12 @@ export function ticketStage() {
     holdsTimeline: (entries: TicketTimelineEntry[]) => {
       timeline = entries
     },
+    /** The files of the ticket on the mask. */
+    holdsAttachments: (given: TicketAttachment[]) => {
+      attachments = given
+    },
+    /** The uploads that were started, in their order; each waits for the test to answer it. */
+    uploads: () => uploads,
     /** Holds tickets of the signed-in user, in the order the server gives them. */
     holdsMine: (entries: MyTicket[]) => {
       tickets = entries.map(({ ticket }) => ticketOf(ticket))

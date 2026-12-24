@@ -92,6 +92,7 @@ const LOGO: Ticket = {
   checklistDone: 0,
   checklistTotal: 0,
   commentCount: 0,
+  attachmentCount: 0,
   lockVersion: 3,
 }
 

@@ -160,7 +160,7 @@ Stand der Module (in dieser Reihenfolge gebaut):
   eingeschränkt auf Projekt und Phase (`ticketPhaseBoardPath`); sonst wird nichts zu Tickets gefragt. Wer
   eine Phase mit offenen Tickets abschliesst, liest, wie viele es sind. Die Liste zeigt die Spalte «Phase»
   nur, wo ein Projekt der Seite Phasen hat (ADR-0129, Backend ADR-0217)
-- **ticket** — Tickets hinter dem Modulschalter `TICKET`, im Bau: «Alle Tickets» (`/tickets`) im
+- **ticket** — Tickets hinter dem Modulschalter `TICKET`: «Alle Tickets» (`/tickets`) im
   Ordner «Tickets» nach «Projekte», die Maske `/tickets/:id` und das Register «Tickets» am Projekt,
   das nur `TICKET_READ` braucht und nicht die Zeiterfassung (`?register=tickets` öffnet es). Liste und
   Register sind **dieselbe** `TicketTable` mit `TicketFilters`; der Filter von «Alle Tickets» steht in
@@ -210,8 +210,15 @@ Stand der Module (in dieser Reihenfolge gebaut):
   Menü, und wo die **eigene** Uhr läuft, steht «läuft» — nie bei der einer Kollegin. Alles aus
   `useTicketClock`, eine Abfrage je Bildschirm. **Der Titel ist nur ein Vorschlag im Feld «Text»**: ein Start
   mit einem Klick schickt keinen Text, angehalten wird im Feld der Stoppuhr, wo man ihn liest, und wer die
-  Uhr einmal gespeichert hat, bekommt ihn nie wieder (`suggestsTitle`). Es fehlen
-  Anhänge (ADR-0125 bis ADR-0130, Backend ADR-0213 bis ADR-0218)
+  Uhr einmal gespeichert hat, bekommt ihn nie wieder (`suggestsTitle`). Dazu die
+  **Anhänge** (#195, `TicketAttachments`, `useTicketUploads`): hineinziehen, wählen oder einen Screenshot
+  irgendwo auf der Maske mit Strg+V einfügen (`useFilePaste`) — liegt in einem Textfeld auch Text in der
+  Zwischenablage, bleibt es ein gewöhnliches Einfügen. Jede Datei geht **sofort** hinaus, nacheinander und mit
+  Fortschritt (`api.uploadTracked`); was unterwegs oder gescheitert ist, gilt als ungespeichert, und «Verwerfen»
+  bricht es ab (`FormMask.onDiscard`). **Nichts öffnet sich als Seite**: Bilder werden aus ihren Bytes in ein
+  `<img>` gezeichnet, von selbst nur bis zusammen 10 MB, alles andere wird heruntergeladen. Die Bytes liegen
+  im Cache nicht unter `ticketsKey`. Karte und Liste zeigen die Büroklammer mit der Zahl (ADR-0125 bis
+  ADR-0131, Backend ADR-0213 bis ADR-0219)
 - **contract** — Vertragsliste und Vertragsmaske unter `/vertraege`, hinter dem Modulschalter
   `CONTRACT`. Der Kunde kommt aus dem Nachschlageweg des Vertragsmoduls, die Positionen werden
   in einem Dialog erfasst und mit dem Vertrag gespeichert. Ein Produkt aus dem Katalog ist nur

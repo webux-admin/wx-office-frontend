@@ -7879,7 +7879,23 @@ export type TicketRow = {
   checklistDone: number
   checklistTotal: number
   commentCount: number
+  /** How many files hang on it. */
+  attachmentCount: number
   lockVersion: number
+}
+
+/** A file on a ticket, without its bytes (`TicketAttachmentDto`, backend ADR-0219). */
+export type TicketAttachment = {
+  id: number
+  fileName: string
+  /** What the backend found in the bytes, never what a browser said. */
+  mediaType: string
+  sizeBytes: number
+  uploadedByUserId: number
+  /** Absent once the user is gone. */
+  uploadedByName?: string | null
+  /** ISO instant. */
+  uploadedAt: string
 }
 
 /** One ticket as its own mask shows it (`TicketDto`). */
@@ -7939,12 +7955,18 @@ export type TicketTimelinePerson = {
   active: boolean
 }
 
-/** A field whose changes the history of a ticket keeps (`TicketField`). */
-export type TicketField = 'STATUS' | 'ASSIGNEE' | 'PRIORITY' | 'DUE_DATE' | 'PROJECT'
+/** What the history of a ticket keeps: five fields, and the files (`TicketField`). */
+export type TicketField =
+  | 'STATUS'
+  | 'ASSIGNEE'
+  | 'PRIORITY'
+  | 'DUE_DATE'
+  | 'PROJECT'
+  | 'ATTACHMENT'
 
 /** A value the history kept. */
 export type TicketFieldValue = {
-  /** A status, a priority, an ISO date, or the id of a person or a project. */
+  /** A status, a priority, an ISO date, the name of a file, or the id of a person or a project. */
   code: string
   /** What that person or project is called; absent when it is gone and for the other fields. */
   name?: string | null
@@ -7952,7 +7974,7 @@ export type TicketFieldValue = {
   active: boolean
 }
 
-/** What changed; a side that is absent stands for nobody, or for no date. */
+/** What changed; a side that is absent stands for nobody, for no date, or for no file. */
 export type TicketFieldChange = {
   field: TicketField
   from?: TicketFieldValue | null

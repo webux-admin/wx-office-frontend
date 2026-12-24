@@ -2,7 +2,7 @@
 import { act, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter, Route, Routes } from 'react-router'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FormMask } from './FormMask'
 import { useChangeTracker } from './useChangeTracker'
 
@@ -24,7 +24,7 @@ afterEach(() => {
 })
 
 /** A mask with one field, tracked the way the partner mask tracks its form. */
-function Mask({ onSaved }: { onSaved?: () => void }) {
+function Mask({ onSaved, onDiscard }: { onSaved?: () => void; onDiscard?: () => void }) {
   const [value, setValue] = useState('')
   const { changed, track } = useChangeTracker()
   return (
@@ -32,6 +32,7 @@ function Mask({ onSaved }: { onSaved?: () => void }) {
       title="Neuer Kunde"
       back={{ to: '/kunden', label: 'Kunden' }}
       dirty={changed}
+      onDiscard={onDiscard}
       onSubmit={onSaved}
     >
       <div {...track}>
@@ -96,12 +97,15 @@ describe('FormMask', () => {
   })
 
   it('formMaskLeavesOnceTheChangesAreDiscardedTest', async () => {
-    await render()
+    const discarded = vi.fn()
+    await render(<Mask onDiscard={discarded} />)
     type(container.querySelector('input') as HTMLInputElement, 'Muster AG')
     press('Escape')
+    expect(discarded).not.toHaveBeenCalled()
 
     act(() => button('Verwerfen').click())
 
+    expect(discarded).toHaveBeenCalledOnce()
     expect(container.textContent).toContain('Kundenliste')
   })
 

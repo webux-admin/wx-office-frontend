@@ -61,13 +61,13 @@ describe('the list', () => {
   })
 
   /** Behind the title, and only where there are any: no column of their own. */
-  it('ticketListPageWithAChecklistAndCommentsTest', async () => {
-    stage.holds([LOGO, { ...TEXTS, checklistDone: 3, checklistTotal: 5, commentCount: 2 }])
+  it('ticketListPageWithWhatHangsOnATicketTest', async () => {
+    stage.holds([LOGO, { ...TEXTS, checklistDone: 3, checklistTotal: 5, commentCount: 2, attachmentCount: 4 }])
     await render('/tickets', READ)
 
     expect(stage.cells().map((row) => row[1])).toEqual([
       'Logo ersetzen',
-      'Texte prüfen3/5Checkliste: 3 von 5 erledigt22 Kommentare',
+      'Texte prüfen3/5Checkliste: 3 von 5 erledigt22 Kommentare44 Anhänge',
     ])
   })
 

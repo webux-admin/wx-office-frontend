@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { Api } from './support/api'
 import { BACKEND_URL, FRONTEND_URL } from './support/environment.mjs'
@@ -460,6 +461,113 @@ test('I5 Zeit auf ein Ticket: erfassen, Stoppuhr starten und anhalten, und alles
     await expect(dialog).toContainText('nicht gelöscht, sondern verworfen')
   })
 })
+
+test('I6 Ein Screenshot kommt mit Strg+V aufs Ticket, die Kollegin sieht und lädt ihn', async ({
+  page,
+  context,
+  browser,
+}) => {
+  const title = unique('Knopf verschoben')
+  const { users } = world()
+  const id = await writeTicket(
+    await Api.signIn(BACKEND_URL, users.admin.username, users.admin.password),
+    title,
+  )
+  const files = panel(page, 'Anhänge')
+  const pictures = files.getByRole('list', { name: 'Bilder' })
+  let size = 0
+  let name = ''
+
+  await test.step('Strg+V in der Beschreibung hängt das Bild an und lässt den Text stehen', async () => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: FRONTEND_URL })
+    await page.goto(`/tickets/${id}`)
+    await expect(files).toContainText('Rechnungen und Verträge gehören nicht hierher')
+    await field(page, 'Beschreibung').click()
+    await page.keyboard.type('Siehe Bild.')
+    size = await copyPicture(page)
+    await page.keyboard.press('ControlOrMeta+V')
+
+    await expect(pictures.getByRole('listitem')).toHaveCount(1)
+    await expect(field(page, 'Beschreibung')).toHaveText('Siehe Bild.')
+    name = (await pictures.locator('span[title]').textContent()) ?? ''
+    expect(name).toMatch(/^Screenshot \d{4}-\d\d-\d\d \d\d-\d\d-\d\d\.png$/)
+    await expect.poll(() => drawnWidth(pictures)).toBe(320)
+  })
+
+  await test.step('Kopierter Text landet weiterhin im Feld', async () => {
+    await page.evaluate(() => navigator.clipboard.writeText(' Und Text.'))
+    await page.keyboard.press('ControlOrMeta+V')
+    await expect(field(page, 'Beschreibung')).toHaveText('Siehe Bild. Und Text.')
+    await expect(pictures.getByRole('listitem')).toHaveCount(1)
+  })
+
+  await test.step('Eine HTML-Datei namens bild.png wird abgewiesen, die Datei daneben nicht', async () => {
+    await files.locator('input[type="file"]').setInputFiles([
+      { name: 'bild.png', mimeType: 'image/png', buffer: Buffer.from('<html><script>1</script></html>') },
+      { name: 'Notiz.txt', mimeType: 'text/plain', buffer: Buffer.from('Grüsse') },
+    ])
+    await expect(files.getByRole('alert')).toContainText('«bild.png» ist kein PNG-Bild')
+    await expect(files.getByRole('list', { name: 'Dateien' }).getByRole('listitem')).toHaveCount(1)
+    await expect(pictures.getByRole('listitem')).toHaveCount(1)
+  })
+
+  await test.step('Speichern, und die Karte zählt zwei Anhänge', async () => {
+    await files.getByRole('button', { name: 'Meldung zu «bild.png» schliessen' }).click()
+    await page.getByRole('button', { name: 'Speichern' }).click()
+    await page.goto(`/tickets?ansicht=board&suche=${encodeURIComponent(title)}`)
+    await expect(card(page, 'Offen', title)).toContainText('2 Anhänge')
+  })
+
+  await test.step('Die Kollegin mit Leserecht sieht, vergrössert und lädt das Bild', async () => {
+    const other = await browser.newContext({
+      baseURL: FRONTEND_URL,
+      storageState: sessionFile('reader'),
+      locale: 'de-CH',
+      timezoneId: 'Europe/Zurich',
+    })
+    const colleague = await other.newPage()
+    await colleague.goto(`/tickets/${id}`)
+    const seen = panel(colleague, 'Anhänge')
+    await expect(seen.locator('input[type="file"]')).toHaveCount(0)
+    await expect(panel(colleague, 'Kommentare und Verlauf')).toContainText(`hat «${name}» angehängt`)
+
+    await seen.getByRole('button', { name: `«${name}» vergrössern` }).press('Enter')
+    const dialog = colleague.getByRole('dialog', { name })
+    await expect.poll(() => drawnWidth(dialog)).toBe(320)
+    const download = colleague.waitForEvent('download')
+    await dialog.getByRole('button', { name: 'Herunterladen' }).click()
+    const saved = await download
+    expect(saved.suggestedFilename()).toBe(name)
+    expect((await readFile(await saved.path())).length).toBe(size)
+    await other.close()
+  })
+})
+
+/**
+ * Puts a picture on the clipboard, as a screenshot tool does.
+ *
+ * @returns its size in bytes, as the browser hands it out again
+ */
+async function copyPicture(page: Page): Promise<number> {
+  return page.evaluate(async () => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 320
+    canvas.height = 200
+    const pen = canvas.getContext('2d')
+    if (pen === null) throw new Error('no canvas')
+    pen.fillStyle = 'teal'
+    pen.fillRect(40, 40, 240, 120)
+    const blob = await new Promise<Blob>((resolve) => canvas.toBlob((made) => resolve(made as Blob)))
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+    const [item] = await navigator.clipboard.read()
+    return (await item.getType('image/png')).size
+  })
+}
+
+/** How wide the picture really is that the browser draws; 0 while it draws none. */
+async function drawnWidth(within: Locator): Promise<number> {
+  return within.locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth)
+}
 
 /** Switches projects, tickets and what else is named on, where they are not. */
 async function switchOn(api: Api, more: string[] = []): Promise<void> {

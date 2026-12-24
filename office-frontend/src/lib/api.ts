@@ -68,7 +68,10 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 }
 
 async function readPayload(response: Response): Promise<unknown> {
-  const text = await response.text()
+  return parsePayload(await response.text())
+}
+
+function parsePayload(text: string): unknown {
   if (!text) return null
   try {
     return JSON.parse(text)
@@ -196,6 +199,63 @@ async function upload<T>(path: string, file: File, field = 'file'): Promise<T> {
   }
   return payload as T
 }
+
+/** What a caller of {@link uploadTracked} may listen to and do while the file travels. */
+export type UploadProgress = {
+  /** How much of the file has left the browser, from 0 to 1. */
+  onProgress?: (share: number) => void
+  /** Stops the upload; the promise then rejects with an `AbortError`. */
+  signal?: AbortSignal
+}
+
+/**
+ * Sends a file like {@link upload} and says how far it is.
+ *
+ * <p>Through `XMLHttpRequest`, because `fetch` does not report how much of a body was sent.
+ * Session cookie, CSRF token, the expired session and the sentence of a refusal are the same as
+ * everywhere else in this client.
+ *
+ * @param path the endpoint that takes the file
+ * @param file what to send
+ * @param progress who is told how far it is, and who may stop it
+ * @returns what the backend answered
+ */
+function uploadTracked<T>(path: string, file: File, progress: UploadProgress = {}): Promise<T> {
+  const { onProgress, signal } = progress
+  return new Promise<T>((resolve, reject) => {
+    const form = new FormData()
+    form.append('file', file)
+
+    const request = new XMLHttpRequest()
+    request.open('POST', path)
+    request.withCredentials = true
+    const csrfToken = readCookie('XSRF-TOKEN')
+    if (csrfToken) request.setRequestHeader('X-XSRF-TOKEN', decodeURIComponent(csrfToken))
+
+    const stop = () => request.abort()
+    request.upload.onprogress = (event) => {
+      if (event.lengthComputable) onProgress?.(event.loaded / event.total)
+    }
+    request.onload = () => {
+      const payload = parsePayload(request.responseText)
+      if (request.status === 401) reject(new UnauthorizedError())
+      else if (request.status >= 200 && request.status < 300) resolve(payload as T)
+      else reject(new ApiError(request.status, messageFor(request.status, payload), payload))
+    }
+    request.onerror = () =>
+      reject(new Error('Die Verbindung ist abgebrochen. Die Datei kam nicht an.'))
+    request.onabort = () => reject(new DOMException('Upload abgebrochen', 'AbortError'))
+    request.onloadend = () => signal?.removeEventListener('abort', stop)
+
+    if (signal?.aborted) {
+      reject(new DOMException('Upload abgebrochen', 'AbortError'))
+      return
+    }
+    signal?.addEventListener('abort', stop)
+    request.send(form)
+  })
+}
+
 /**
  * Reads the file name out of the `Content-Disposition` header.
  *
@@ -215,6 +275,8 @@ export const api = {
   file: (path: string, body?: unknown) => requestFile(path, body),
   post: <T,>(path: string, body?: unknown) => request<T>(path, { method: 'POST', body }),
   upload: <T,>(path: string, file: File, field?: string) => upload<T>(path, file, field),
+  uploadTracked: <T,>(path: string, file: File, progress?: UploadProgress) =>
+    uploadTracked<T>(path, file, progress),
   put: <T,>(path: string, body?: unknown) => request<T>(path, { method: 'PUT', body }),
   delete: <T,>(path: string) => request<T>(path, { method: 'DELETE' }),
 }

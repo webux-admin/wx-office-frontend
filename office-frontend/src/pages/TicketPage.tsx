@@ -42,14 +42,17 @@ import {
 } from '../lib/ticket'
 import { NO_TICKET_DRAFTS, hasTicketDrafts, type TicketDrafts } from '../lib/ticketDrafts'
 import { timeEntriesKey, timerKey } from '../lib/timetracking'
+import { ticketAttachmentsKey, ticketAttachmentsUrl } from '../lib/ticketAttachments'
 import { ticketTimelineKey, ticketTimelineUrl } from '../lib/ticketTimeline'
 import type {
   Ticket,
   TicketAssignmentRequest,
+  TicketAttachment,
   TicketRow,
   TicketTimelineEntry,
 } from '../lib/types'
 import { focusDraft } from './ticket/draftFocus'
+import { TicketAttachments } from './ticket/TicketAttachments'
 import { TicketChecklist } from './ticket/TicketChecklist'
 import {
   TicketAssigneeField,
@@ -65,17 +68,18 @@ import { TicketTimePanel } from './ticket/TicketTimePanel'
 import { TicketTimeline } from './ticket/TicketTimeline'
 import { useTicketPhases } from './ticket/useTicketPhases'
 import { useTicketSeen } from './ticket/useTicketSeen'
+import { useTicketUploads } from './ticket/useTicketUploads'
 
 /**
  * One ticket: what is to be done on the left, where it stands and who does it on the right, and
- * below its checklist, its comments and its history.
+ * below its checklist, its files, its comments and its history.
  *
  * <p>«Speichern» sends what was changed and leads back to where the ticket was opened from. The
  * status goes as a step of its own, naming where the ticket stood, so two people moving it at
  * once are told instead of overwriting each other. «Mir zuweisen» is the one thing that saves at
- * once, with a single press, and keeps the mask open with everything typed in it. The checklist
- * and the comments save on their own as well: they are steps in the work and no field of the
- * ticket. So does the time beside them, for whoever tracks or reads it.
+ * once, with a single press, and keeps the mask open with everything typed in it. The checklist,
+ * the files and the comments save on their own as well: they are steps in the work and no field of
+ * the ticket. So does the time beside them, for whoever tracks or reads it.
  *
  * <p>With `TICKET_READ` alone, and on an archived project, everything stands there to be read.
  */
@@ -131,10 +135,16 @@ function TicketMask({ tenantId, ticket }: { tenantId: number; ticket: Ticket }) 
     queryKey: ticketTimelineKey(tenantId, ticket.id),
     queryFn: () => api.get<TicketTimelineEntry[]>(ticketTimelineUrl(tenantId, ticket.id)),
   })
+  const attachments = useQuery({
+    queryKey: ticketAttachmentsKey(tenantId, ticket.id),
+    queryFn: () => api.get<TicketAttachment[]>(ticketAttachmentsUrl(tenantId, ticket.id)),
+  })
+  const uploads = useTicketUploads(tenantId, ticket.id, attachments.data?.length ?? 0)
   // What is typed below the fields of the ticket and goes out on its own. Kept here, so leaving
   // the mask asks one question for everything on it.
   const [drafts, setDrafts] = useState(NO_TICKET_DRAFTS)
-  const unsent = hasTicketDrafts(drafts, ticket.checklist, timeline.data ?? [])
+  const typed = hasTicketDrafts(drafts, ticket.checklist, timeline.data ?? [])
+  const unsent = typed || uploads.open
   // Said at the field that kept the mask open after «Speichern», until somebody types on.
   const [reminded, setReminded] = useState(false)
   const changeDrafts = (next: (drafts: TicketDrafts) => TicketDrafts) => {
@@ -143,7 +153,8 @@ function TicketMask({ tenantId, ticket }: { tenantId: number; ticket: Ticket }) 
   }
   const stay = () => {
     setReminded(true)
-    focusDraft()
+    if (typed) focusDraft()
+    else document.querySelector<HTMLElement>('[data-uploads]')?.focus()
   }
 
   const change = (part: Partial<TicketForm>) =>
@@ -222,10 +233,11 @@ function TicketMask({ tenantId, ticket }: { tenantId: number; ticket: Ticket }) 
   const remove = useMutation({
     mutationFn: () => api.delete<void>(ticketUrl(tenantId, ticket.id)),
     onSuccess: () => {
+      uploads.stopAll()
       void navigate(origin.from, { replace: true })
       refresh()
     },
-    // Somebody commented on it meanwhile, and it cannot be deleted any more.
+    // Somebody commented on it or added a file meanwhile, and it cannot be deleted any more.
     onError: refresh,
   })
 
@@ -248,6 +260,10 @@ function TicketMask({ tenantId, ticket }: { tenantId: number; ticket: Ticket }) 
     save.error !== null && !isToldByFields(save.error, shownFields) ? save.error : take.error
   const outdated = save.error instanceof ApiError && save.error.status === 409
   const signedIn = user?.userId
+  // A file of somebody else keeps a ticket from being deleted; the ticket itself does not say so.
+  const deletable =
+    ticket.deletable &&
+    (attachments.data ?? []).every(({ uploadedByUserId }) => uploadedByUserId === signedIn)
   const mayTake = editable && signedIn !== undefined && basis.assigneeUserId !== signedIn
   const fields = { form, onChange: change, errors, disabled: !editable }
   const below = {
@@ -272,7 +288,7 @@ function TicketMask({ tenantId, ticket }: { tenantId: number; ticket: Ticket }) 
       actions={
         editable && (
           <>
-            {ticket.deletable && (
+            {deletable && (
               <Button variant="secondary" onClick={() => setDeleting(true)}>
                 Löschen
               </Button>
@@ -284,6 +300,7 @@ function TicketMask({ tenantId, ticket }: { tenantId: number; ticket: Ticket }) 
         )
       }
       dirty={editable && (isTicketFormChanged(form, before) || unsent)}
+      onDiscard={uploads.stopAll}
       onSubmit={editable && !save.isPending ? submit : undefined}
     >
       {failure !== null && (
@@ -310,7 +327,7 @@ function TicketMask({ tenantId, ticket }: { tenantId: number; ticket: Ticket }) 
       )}
 
       {/* The right column runs beside everything on the left; the last row takes what it is longer. */}
-      <div className="grid items-start gap-6 lg:grid-cols-3 lg:grid-rows-[auto_auto_1fr]">
+      <div className="grid items-start gap-6 lg:grid-cols-3 lg:grid-rows-[auto_auto_auto_1fr]">
         <Panel title="Was zu tun ist" className="lg:col-span-2">
           <div className="grid gap-4">
             <TicketTitleField {...fields} />
@@ -329,7 +346,7 @@ function TicketMask({ tenantId, ticket }: { tenantId: number; ticket: Ticket }) 
           </div>
         </Panel>
 
-        <div className="grid gap-6 lg:col-start-3 lg:row-span-3 lg:row-start-1">
+        <div className="grid gap-6 lg:col-start-3 lg:row-span-4 lg:row-start-1">
           <Panel title="Stand und Zuständigkeit">
             <div className="grid gap-4">
               <SelectField
@@ -400,6 +417,16 @@ function TicketMask({ tenantId, ticket }: { tenantId: number; ticket: Ticket }) 
         {(editable || ticket.checklist.length > 0) && (
           <TicketChecklist {...below} ticket={ticket} className="lg:col-span-2" />
         )}
+        <TicketAttachments
+          tenantId={tenantId}
+          ticketId={ticket.id}
+          attachments={attachments.data}
+          failure={attachments.error}
+          uploads={uploads}
+          editable={editable}
+          reminder={reminded ? 'Das Ticket ist gespeichert, diese Datei noch nicht.' : undefined}
+          className="lg:col-span-2"
+        />
         <TicketTimeline
           {...below}
           ticketId={ticket.id}
@@ -422,7 +449,7 @@ function TicketMask({ tenantId, ticket }: { tenantId: number; ticket: Ticket }) 
         busy={remove.isPending}
         error={remove.error}
       >
-        Das Ticket verschwindet ganz. Seine Nummer wird nicht wieder vergeben.
+        Das Ticket verschwindet ganz{attachments.data?.length ? ', mit seinen Anhängen' : ''}. Seine Nummer wird nicht wieder vergeben.
       </ConfirmDialog>
     </FormMask>
   )

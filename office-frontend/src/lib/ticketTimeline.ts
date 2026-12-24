@@ -17,8 +17,8 @@ import type {
 } from './types'
 
 /**
- * The timeline of a ticket: its comments and the history of its fields (#192, backend ADR-0216,
- * frontend ADR-0128).
+ * The timeline of a ticket: its comments and the history of its fields and files (#192, #195,
+ * backend ADR-0216 and ADR-0219, frontend ADR-0128).
  *
  * <p>The backend keeps codes and ids and names what they stand for; the sentences are made here.
  */
@@ -133,6 +133,8 @@ function changeText(change: TicketFieldChange, byUserId: number): string {
       return dueDateText(from, to)
     case 'PROJECT':
       return `das Ticket ${projectText(from, 'aus dem', 'aus einem gelöschten')} ${projectText(to, 'ins', 'in ein gelöschtes')} verschoben`
+    case 'ATTACHMENT':
+      return to == null ? `den Anhang «${from?.code}» gelöscht` : `«${to.code}» angehängt`
   }
 }
 

@@ -4,6 +4,7 @@ import {
   ChevronsUp,
   Equal,
   MessageSquare,
+  Paperclip,
   SquareCheck,
   Timer,
   TriangleAlert,
@@ -17,6 +18,7 @@ import {
   TICKET_STATUS_TONES,
   ticketPersonName,
 } from '../../lib/ticket'
+import { ticketAttachmentCountText } from '../../lib/ticketAttachments'
 import { checklistProgressText } from '../../lib/ticketChecklist'
 import { ticketCommentCountText } from '../../lib/ticketTimeline'
 import type {
@@ -179,15 +181,16 @@ export function TicketTimerMark() {
 }
 
 /**
- * How far the checklist of a ticket is and how many comments it has, «3/5» and «2», side by side.
+ * How far the checklist of a ticket is and how many comments and files it has, «3/5», «2» and «1»,
+ * side by side.
  * Each stands there only when there is something to count.
  */
 export function TicketCountMarks({
-  ticket: { checklistDone: done, checklistTotal: total, commentCount },
+  ticket: { checklistDone: done, checklistTotal: total, commentCount, attachmentCount },
 }: {
-  ticket: Pick<TicketRow, 'checklistDone' | 'checklistTotal' | 'commentCount'>
+  ticket: Pick<TicketRow, 'checklistDone' | 'checklistTotal' | 'commentCount' | 'attachmentCount'>
 }) {
-  if (total === 0 && commentCount === 0) return null
+  if (total === 0 && commentCount === 0 && attachmentCount === 0) return null
   return (
     <span className="inline-flex items-center gap-x-2.5">
       {total > 0 && (
@@ -202,6 +205,13 @@ export function TicketCountMarks({
           icon={MessageSquare}
           short={formatCount(commentCount)}
           said={ticketCommentCountText(commentCount)}
+        />
+      )}
+      {attachmentCount > 0 && (
+        <CountMark
+          icon={Paperclip}
+          short={formatCount(attachmentCount)}
+          said={ticketAttachmentCountText(attachmentCount)}
         />
       )}
     </span>

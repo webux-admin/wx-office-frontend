@@ -390,6 +390,24 @@ Stunden und das Ticket legt das Szenario über die REST-API an.
 Über Mitternacht, gleichzeitiges Löschen und was jemand ohne `TIME_READ` oder `TICKET_READ` sieht, steht in den
 Tests des Backends.
 
+### I6 Ein Screenshot kommt mit Strg+V aufs Ticket, die Kollegin sieht und lädt ihn
+
+Als Administrator des Laufs, die Kollegin mit der Rolle, die nur liest. Module, Projekt und Ticket legt das
+Szenario über die REST-API an.
+
+1. **Strg+V in der Beschreibung** — Text tippen, ein Bild in die Zwischenablage legen, einfügen: unter «Bilder»
+   steht eines, «Screenshot …» mit Datum und Zeit, und der Browser zeichnet es wirklich. Der Text steht
+   unverändert im Feld.
+2. **Kopierter Text** — landet weiterhin im Feld, und es bleibt bei einem Bild.
+3. **HTML namens `bild.png`** — wird abgewiesen: «bild.png» ist kein PNG-Bild. Die Textdatei, die im selben Griff
+   mitkam, hängt am Ticket.
+4. **Speichern und Board** — die Karte nennt «2 Anhänge».
+5. **Die Kollegin** — sieht kein Feld zum Hochladen, liest im Verlauf, wer das Bild angehängt hat, öffnet es mit
+   Enter und lädt es herunter: gleicher Name, gleich viele Bytes.
+
+Die Prüfung jeder Art, die Kopfzeilen beim Ausliefern, der zwanzigste Platz und fremde Mandanten stehen in den
+Tests des Backends; Fortschritt, Abbrechen, Hineinziehen und Löschen in den Tests des Frontends.
+
 ## Noch nicht abgedeckt
 
 Bewusst offen, als Kandidaten für die nächsten Szenarien:
