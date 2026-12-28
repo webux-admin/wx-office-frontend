@@ -2,7 +2,7 @@ import { useId, type ReactNode } from 'react'
 import { GripVertical, Lock } from 'lucide-react'
 import { Link } from 'react-router'
 import type { OriginState } from '../../lib/origin'
-import { TICKET_PATH, TICKET_TYPE_LABELS } from '../../lib/ticket'
+import { TICKET_PATH, TICKET_TYPE_LABELS, ticketTargetText } from '../../lib/ticket'
 import type { TicketRow } from '../../lib/types'
 import {
   TicketAssigneeInitials,
@@ -139,7 +139,7 @@ function CardContent({
       <div className="flex min-h-icon-button items-center gap-2 pr-6 text-small text-text-secondary lg:any-pointer-coarse:pr-12">
         <span className="shrink-0 font-mono">{ticket.ticketNumber}</span>
         {showsProject && (
-          <span className="min-w-0 truncate">{ticket.projectName ?? ticket.projectNumber}</span>
+          <span className="min-w-0 truncate">{ticketTargetText(ticket)}</span>
         )}
       </div>
       <p className="mb-2 mt-0.5 line-clamp-3 font-medium wrap-anywhere">{title}</p>

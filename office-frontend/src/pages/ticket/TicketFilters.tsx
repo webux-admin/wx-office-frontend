@@ -26,6 +26,7 @@ import {
   type TicketFilter,
   type TicketView,
 } from '../../lib/ticket'
+import { TicketCustomerField } from './TicketCustomerField'
 import { TicketProjectField } from './TicketProjectField'
 import { useTicketAssignees } from './useTicketAssignees'
 import { useTicketPhases } from './useTicketPhases'
@@ -34,7 +35,9 @@ import { useTicketPhases } from './useTicketPhases'
 const LIST_COLUMNS: Record<number, string> = {
   5: 'xl:grid-cols-5',
   6: 'xl:grid-cols-6',
-  7: 'xl:grid-cols-7',
+  // Two rows of four: more in one row leave no room for a name.
+  7: 'xl:grid-cols-4',
+  8: 'xl:grid-cols-4',
 }
 
 /**
@@ -42,11 +45,14 @@ const LIST_COLUMNS: Record<number, string> = {
  * nothing waits for a button.
  *
  * <p>Without a filter the list shows what is not closed. «Alle Tickets» keeps the filter in the
- * address, the register of a project keeps it for itself and has no field «Projekt».
+ * address, the register of a project keeps it for itself and has neither «Kunde» nor «Projekt».
  *
  * <p>«Phase» stands where a project is chosen or given and has phases, in the list and on the
  * board, with «Ohne Phase» as well: a phase belongs to one project. Another project starts without
  * it (backend ADR-0217).
+ *
+ * <p>«Kunde» finds the tickets on the projects of that customer and those without one (backend
+ * ADR-0222), and «Projekt» then offers their projects only. Another customer gives the project up.
  *
  * <p>The board has the four quick filters only: search, person, «Nur meine» and priority. Its
  * columns are the status, so that field is gone. The others show where they narrow already, and
@@ -55,7 +61,7 @@ const LIST_COLUMNS: Record<number, string> = {
  *
  * @param filter the filter as on screen, the search as typed
  * @param view what the filter stands above
- * @param showsProject off where the project is given
+ * @param showsProject whether customer and project are filters; off where the project is given
  * @param projectId the project that is given, whose phases the filter offers; absent where the
  *   filter chooses it
  * @param onChange takes the whole filter after a change
@@ -80,15 +86,17 @@ export function TicketFilters({
 }) {
   const { user } = useAuth()
   const onBoard = view === 'board'
-  const [kept, setKept] = useState({ view, project: false, type: false, overdue: false })
+  const [kept, setKept] = useState({ view, customer: false, project: false, type: false, overdue: false })
   const shows = {
     view,
+    customer: filter.partnerId !== null || (kept.view === view && kept.customer),
     project: filter.projectId !== null || (kept.view === view && kept.project),
     type: filter.type !== '' || (kept.view === view && kept.type),
     overdue: filter.overdue || (kept.view === view && kept.overdue),
   }
   if (
     shows.view !== kept.view ||
+    shows.customer !== kept.customer ||
     shows.project !== kept.project ||
     shows.type !== kept.type ||
     shows.overdue !== kept.overdue
@@ -127,10 +135,25 @@ export function TicketFilters({
       placeholder="Alle"
     />
   )
+  const customer = (
+    <TicketCustomerField
+      tenantId={tenantId}
+      partnerId={filter.partnerId}
+      onChange={(partnerId) =>
+        onChange(
+          partnerId === null
+            ? { ...filter, partnerId }
+            : { ...filter, partnerId, projectId: null, phase: null },
+        )
+      }
+      placeholder="Alle"
+    />
+  )
   const project = (
     <TicketProjectField
       tenantId={tenantId}
       projectId={filter.projectId}
+      partnerId={filter.partnerId}
       takingNew={false}
       // A phase belongs to the project it was chosen with.
       onChange={(projectId) => onChange({ ...filter, projectId, phase: null })}
@@ -209,6 +232,7 @@ export function TicketFilters({
         {[
           search,
           person,
+          showsProject && shows.customer && customer,
           showsProject && shows.project && project,
           showsPhase && phase,
           priority,
@@ -248,7 +272,7 @@ export function TicketFilters({
     >
       <div
         className={`grid gap-x-4 gap-y-3 sm:grid-cols-2 lg:grid-cols-3 ${
-          LIST_COLUMNS[5 + Number(showsProject) + Number(showsPhase)]
+          LIST_COLUMNS[5 + 2 * Number(showsProject) + Number(showsPhase)]
         }`}
       >
         {search}
@@ -268,6 +292,7 @@ export function TicketFilters({
           <option value={ticketStatusFilterValue('ALL')}>Alle</option>
         </SelectField>
         {person}
+        {showsProject && customer}
         {showsProject && project}
         {showsPhase && phase}
         {priority}

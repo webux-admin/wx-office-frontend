@@ -131,7 +131,11 @@ function changeText(change: TicketFieldChange, byUserId: number): string {
       return assignmentText(from, to, String(byUserId))
     case 'DUE_DATE':
       return dueDateText(from, to)
+    case 'CUSTOMER':
+      return customerText(from, to)
     case 'PROJECT':
+      if (to == null) return `das Ticket ${projectText(from, 'aus dem', 'aus einem gelöschten')} genommen`
+      if (from == null) return `das Ticket ${projectText(to, 'ins', 'in ein gelöschtes')} verschoben`
       return `das Ticket ${projectText(from, 'aus dem', 'aus einem gelöschten')} ${projectText(to, 'ins', 'in ein gelöschtes')} verschoben`
     case 'ATTACHMENT':
       return to == null ? `den Anhang «${from?.code}» gelöscht` : `«${to.code}» angehängt`
@@ -162,6 +166,18 @@ function dueDateText(from: Side, to: Side): string {
   if (to == null) return `den Termin vom ${formatDate(from?.code)} entfernt`
   if (from == null) return `den Termin auf den ${formatDate(to.code)} gesetzt`
   return `den Termin vom ${formatDate(from.code)} auf den ${formatDate(to.code)} verschoben`
+}
+
+/** Whom the ticket is for, before and after; no customer is an internal project. */
+function customerText(from: Side, to: Side): string {
+  if (to == null) return `den Kunden ${customerName(from)} entfernt`
+  if (from == null) return `den Kunden ${customerName(to)} gesetzt`
+  return `den Kunden von ${customerName(from)} auf ${customerName(to)} geändert`
+}
+
+/** «Muster AG», or that the customer is gone. */
+function customerName(customer: Side): string {
+  return customer?.name ?? '(gelöscht)'
 }
 
 function assigneeName({ code, name, active }: TicketFieldValue): string {

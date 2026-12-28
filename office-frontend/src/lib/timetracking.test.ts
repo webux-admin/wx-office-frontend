@@ -129,7 +129,7 @@ import {
   type TimerForm,
   isSuggestedText,
   leftTicketText,
-  projectTargetOfTicket,
+  targetOfTicket,
   suggestedTextHint,
   ticketText,
   ticketTimeKey,
@@ -2557,7 +2557,9 @@ describe('time on a ticket (backend ADR-0218)', () => {
 
   it('ticketAddressesTest', () => {
     expect(ticketTimeUrl(1, 42)).toBe('/api/tenants/1/time-entries/tickets/42')
-    expect(ticketTimeKey(1, 42, 12).slice(0, 2)).toEqual(timeEntriesKey(1))
+    expect(ticketTimeKey(1, { id: 42, projectId: 12, partnerId: 7 }).slice(0, 2)).toEqual(
+      timeEntriesKey(1),
+    )
   })
 
   it('withTargetSuggestsTheTitleTest', () => {
@@ -2706,6 +2708,42 @@ describe('time on a ticket (backend ADR-0218)', () => {
     expect(picked.description).toBe('')
   })
 
+  /** Without a project the customer decides what is suggested, and is named beside the ticket. */
+  it('ticketWithoutAProjectTest', () => {
+    const phone: TimeTargetChoice = {
+      kind: 'TICKET', partnerId: 11, customerName: 'Muster AG',
+      ticketId: 44, ticketNumber: 'T-00044', ticketTitle: 'Rückruf', ticketClosed: false,
+    }
+    const muster: TimeTargetChoice = { kind: 'CUSTOMER', partnerId: 11, customerName: 'Muster AG' }
+
+    expect(targetLabel(phone, true)).toBe('T-00044 Rückruf · Muster AG')
+    expect(projectIdOf(phone)).toBeNull()
+    expect(isInternalProjectTarget(phone)).toBe(false)
+    expect(billableDefaultUrl(1, phone)).toBe(billableDefaultUrl(1, muster))
+    expect(defaultServiceKey(1, phone)).toEqual(defaultServiceKey(1, muster))
+    expect(toTimerRequest(withTarget(timerForm(), phone, true))).toMatchObject({ ticketId: 44 })
+    expect(targetOfTicket({ projectId: null, partnerId: 11 })).toEqual({ kind: 'CUSTOMER', partnerId: 11 })
+
+    const chip = { partnerId: 11, customerName: 'Muster AG', productId: 32, serviceName: 'Support' }
+    expect(withRecentTarget(withTarget(form(), phone, true), chip, true).target).toMatchObject({
+      kind: 'TICKET', ticketId: 44,
+    })
+    expect(
+      withRecentTarget(withTarget(form(), phone, true), { ...chip, partnerId: 12 }, true).target,
+    ).toMatchObject({ kind: 'CUSTOMER', partnerId: 12 })
+  })
+
+  it('timerOnATicketWithoutAProjectTest', () => {
+    const running = timer({
+      ...ON_TICKET, projectId: null, projectNumber: null, projectName: null,
+      partnerId: 11, customerName: 'Muster AG',
+    })
+
+    expect(toTimerForm(running, true).target).toMatchObject({
+      kind: 'TICKET', ticketId: 42, partnerId: 11,
+    })
+  })
+
   it('leavesTicketHintTest', () => {
     const running = timer(ON_TICKET)
     const opened = toTimerForm(running, true)
@@ -2723,7 +2761,9 @@ describe('time on a ticket (backend ADR-0218)', () => {
   it('suggestionKeysOfATicketTest', () => {
     expect(defaultServiceKey(1, HOMEPAGE)).toEqual(defaultServiceKey(1, WEBSITE))
     expect(billableDefaultKey(1, HOMEPAGE)).toEqual(billableDefaultKey(1, WEBSITE))
-    expect(ticketTimeKey(1, 42, 12)).not.toEqual(ticketTimeKey(1, 42, 13))
+    expect(ticketTimeKey(1, { id: 42, projectId: 12 })).not.toEqual(
+      ticketTimeKey(1, { id: 42, projectId: 13 }),
+    )
   })
 
   it('toTimerRequestOnATicketTest', () => {
@@ -2737,7 +2777,7 @@ describe('time on a ticket (backend ADR-0218)', () => {
   it('toTicketTimerRequestTest', () => {
     expect(toTicketTimerRequest({ id: 42 }, CONCEPT)).toEqual({ ticketId: 42, productId: 31 })
     expect(toTicketTimerRequest({ id: 42 }, null)).toEqual({ ticketId: 42 })
-    expect(projectTargetOfTicket({ projectId: 12 })).toMatchObject({ kind: 'PROJECT', projectId: 12 })
+    expect(targetOfTicket({ projectId: 12 })).toMatchObject({ kind: 'PROJECT', projectId: 12 })
   })
 
   it('ticketWordsTest', () => {

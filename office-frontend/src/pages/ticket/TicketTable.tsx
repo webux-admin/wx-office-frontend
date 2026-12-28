@@ -13,7 +13,6 @@ import {
   TICKET_PATH,
   TICKET_RIGHTS,
   ticketCountText,
-  ticketProjectLabel,
   ticketsAssignedText,
   ticketsKey,
   ticketsMovedText,
@@ -30,6 +29,7 @@ import {
   TicketDueDate,
   TicketPriorityMark,
   TicketStatusBadge,
+  TicketTarget,
 } from './TicketMarks'
 import { useTicketPhases } from './useTicketPhases'
 
@@ -41,7 +41,7 @@ import { useTicketPhases } from './useTicketPhases'
  * «Zuweisen an …», all of them or none. A ticket of an archived project has no box.
  *
  * <p>Narrowed to a project with phases, the same rows go into one phase with «In Phase verschieben
- * …». The phase of a row stands below its project, or, where no project is shown, in a column of
+ * …». The phase of a row stands below customer and project, or, where no project is shown, in a column of
  * its own while a row of the page has one (backend ADR-0217).
  *
  * @param filter the filter as the backend is asked, the search settled
@@ -104,11 +104,11 @@ export function TicketTable({
 
   const projectColumn: Column<TicketRow> = {
     key: 'project',
-    header: 'Projekt',
+    header: 'Kunde und Projekt',
     hideBelow: 'sm',
     render: (ticket) => (
       <span className="text-text-secondary">
-        {ticketProjectLabel({ projectNumber: ticket.projectNumber, name: ticket.projectName })}
+        <TicketTarget ticket={ticket} />
         {ticket.phaseName && (
           <span className="block text-small text-text-tertiary">{ticket.phaseName}</span>
         )}
@@ -142,6 +142,8 @@ export function TicketTable({
     {
       key: 'title',
       header: 'Titel',
+      // Not squeezed by a long customer beside it.
+      width: 'w-1/4',
       render: (ticket) => (
         <span className="inline-flex flex-wrap items-center gap-x-2.5 text-small">
           <span className="text-body font-medium break-words">{ticket.title}</span>

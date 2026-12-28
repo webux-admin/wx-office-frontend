@@ -5,9 +5,7 @@ import { Panel } from '../components/Panel'
 import { useDebouncedValue } from '../components/useDebouncedValue'
 import { useAuth } from '../auth/useAuth'
 import { RequireTenant } from '../layout/RequireTenant'
-import { useRunsModule } from '../lib/modules'
 import { originState } from '../lib/origin'
-import { PROJECT_MODULE } from '../lib/project'
 import { TICKET_MODULE, TICKET_RIGHTS, isTicketFilterNarrowed } from '../lib/ticket'
 import { TicketBoard } from './ticket/TicketBoard'
 import { TicketEmptyState } from './ticket/TicketEmptyState'
@@ -18,11 +16,11 @@ import { useNewTicket } from './ticket/useNewTicket'
 import { useTicketAddress } from './ticket/useTicketAddress'
 
 /**
- * «Alle Tickets»: the tickets of every project, the most urgent first, on a board or in a list.
+ * «Alle Tickets»: the tickets of every customer and project, the most urgent first, on a board or in a list.
  *
  * <p>With `TICKET_READ` everybody sees all of them. «Neues Ticket», the boxes of the rows,
- * «Zuweisen an …» and moving a card stand only with `TICKET_WRITE`, and a new ticket needs the
- * project module as well. The filter and the view live in the address, so what is on screen goes on
+ * «Zuweisen an …» and moving a card stand only with `TICKET_WRITE`. A new ticket needs a customer and
+ * no project, so it is written with the project module off as well (backend ADR-0222). The filter and the view live in the address, so what is on screen goes on
  * as a link, and a ticket opened from here leads back to it.
  */
 export function TicketListPage() {
@@ -36,8 +34,7 @@ export function TicketListPage() {
 
 function TicketList({ tenantId }: { tenantId: number }) {
   const { can } = useAuth()
-  // Without the project module nothing takes a new ticket; those that are there still move.
-  const mayCreate = useRunsModule()(PROJECT_MODULE) && can(TICKET_RIGHTS.write)
+  const mayCreate = can(TICKET_RIGHTS.write)
   const { filter, setFilter, setSearch, view, setView, showInList, path } = useTicketAddress()
   // Everything but the search goes out at once; the search waits until the typing stops.
   const asked = { ...filter, search: useDebouncedValue(filter.search.trim()) }
@@ -46,7 +43,7 @@ function TicketList({ tenantId }: { tenantId: number }) {
 
   return (
     <>
-      <PageHeader title="Alle Tickets" subtitle="Was zu tun ist, über alle Projekte. Dringendes steht zuerst.">
+      <PageHeader title="Alle Tickets" subtitle="Was zu tun ist, über alle Kunden und Projekte. Dringendes steht zuerst.">
         {mayCreate && newTicket.note}
         <TicketViewSwitch view={view} onChange={setView} />
         {mayCreate && (

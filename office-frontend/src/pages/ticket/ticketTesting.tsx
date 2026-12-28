@@ -16,6 +16,7 @@ import type {
   MyTicket,
   Page,
   RunningTimer,
+  TicketCustomerChoice,
   Ticket,
   TicketAssignee,
   TicketAttachment,
@@ -50,7 +51,35 @@ export const WEBSITE: TicketProjectChoice = {
   projectId: 12,
   projectNumber: 'P-00012',
   name: 'Website',
+  partnerId: 11,
+  customerName: 'Muster AG',
   takesTickets: true,
+}
+
+/** Without a customer. */
+export const BOOKKEEPING: TicketProjectChoice = {
+  projectId: 31,
+  projectNumber: 'P-00031',
+  name: 'Jahresabschluss',
+  partnerId: null,
+  customerName: null,
+  takesTickets: true,
+}
+
+/** The customer of {@link WEBSITE}. */
+export const MUSTER: TicketCustomerChoice = {
+  partnerId: 11,
+  partnerNumber: 'K-00011',
+  name: 'Muster AG',
+  active: true,
+}
+
+/** A customer without a project. */
+export const BEISPIEL: TicketCustomerChoice = {
+  partnerId: 14,
+  partnerNumber: 'K-00014',
+  name: 'Beispiel GmbH',
+  active: true,
 }
 
 /** The phases of {@link WEBSITE}, for a test that gives it some: done, current, still to come. */
@@ -71,6 +100,8 @@ export const LOGO: TicketRow = {
   type: 'BUG',
   status: 'OPEN',
   priority: 'URGENT',
+  partnerId: 11,
+  customerName: 'Muster AG',
   projectId: 12,
   projectNumber: 'P-00012',
   projectName: 'Website',
@@ -466,8 +497,8 @@ export function ticketStage() {
         projectId: row?.projectId,
         projectNumber: row?.projectNumber,
         projectName: row?.projectName,
-        partnerId: 11,
-        customerName: 'Muster AG',
+        partnerId: row?.partnerId ?? null,
+        customerName: row?.customerName,
         ticketId,
         ticketNumber: row?.ticketNumber,
         ticketTitle: row?.title,
@@ -501,6 +532,19 @@ export function ticketStage() {
     }
   }
 
+  /** Customer and project by name, as the server reads them back: with a project the customer is its. */
+  function placeOf(body: Record<string, unknown>) {
+    const project = [WEBSITE, BOOKKEEPING].find(({ projectId }) => projectId === body.projectId)
+    const customer = [MUSTER, BEISPIEL].find(({ partnerId }) => partnerId === body.partnerId)
+    return {
+      partnerId: project === undefined ? customer?.partnerId : project.partnerId,
+      customerName: project === undefined ? customer?.name : project.customerName,
+      projectId: project?.projectId,
+      projectNumber: project?.projectNumber,
+      projectName: project?.name,
+    }
+  }
+
   function handle(method: string, path: string, body: Record<string, unknown>) {
     if (path === '/mine/count') {
       const all = mine()
@@ -528,8 +572,18 @@ export function ticketStage() {
     if (path === '/board' || path.startsWith('/board?')) return answer(ticketBoard(tickets, total))
     if (path === '/lookups/assignees') return answer([ANNA, BEAT, ME])
     if (path === '/lookups/projects/12') return answer(WEBSITE)
+    if (path === '/lookups/projects/31') return answer(BOOKKEEPING)
+    const customer = [MUSTER, BEISPIEL].find(({ partnerId }) => path === `/lookups/customers/${partnerId}`)
+    if (customer !== undefined) return answer(customer)
+    if (path.startsWith('/lookups/customers/')) return answer({ detail: 'Nicht gefunden.' }, 404)
+    if (path.startsWith('/lookups/customers')) return answer([MUSTER, BEISPIEL])
     if (path.startsWith('/lookups/projects/')) return answer({ detail: 'Nicht gefunden.' }, 404)
-    if (path.startsWith('/lookups/projects')) return answer([WEBSITE])
+    if (path.startsWith('/lookups/projects')) {
+      const of = new URLSearchParams(path.split('?')[1]).get('partnerId')
+      return answer(
+        [WEBSITE, BOOKKEEPING].filter(({ partnerId }) => of === null || String(partnerId) === of),
+      )
+    }
     if (path === `/lookups/phases?projectId=${WEBSITE.projectId}`) return answer(phases)
     if (path.startsWith('/lookups/phases')) return answer({ detail: 'Nicht gefunden.' }, 404)
     if (path.startsWith('/totals/by/phase')) return answer(phaseTotals())
@@ -556,7 +610,7 @@ export function ticketStage() {
       if (method === 'GET') return answer(ticketPage(tickets, total))
       const id = 20 + requests.filter((request) => request.method === 'POST').length
       const created = ticketOf(
-        { ...LOGO, ...body, id, ticketNumber: `T-000${id}`, status: 'OPEN', overdue: false },
+        { ...LOGO, ...body, ...placeOf(body), id, ticketNumber: `T-000${id}`, status: 'OPEN', overdue: false },
       )
       tickets = [...tickets, created]
       return answer(created, 201)
@@ -571,7 +625,7 @@ export function ticketStage() {
     if (method === 'GET') return answer(stored)
     if (method === 'PUT') {
       if (body.lockVersion !== stored.lockVersion) return answer({ detail: OVERTAKEN }, 409)
-      return answer(store(id, body))
+      return answer(store(id, { ...body, ...placeOf(body) }))
     }
     if (method === 'DELETE') {
       tickets = tickets.filter((ticket) => ticket.id !== id)

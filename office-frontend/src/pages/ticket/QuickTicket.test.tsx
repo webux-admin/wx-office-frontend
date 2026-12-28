@@ -74,20 +74,36 @@ describe('QuickTicket', () => {
     ])
   })
 
-  /** Across all projects the project is asked for first. */
-  it('quickTicketWithoutAProjectTest', async () => {
+  /** Across everything the customer is asked for first. */
+  it('quickTicketWithoutACustomerTest', async () => {
     await open('/tickets')
-    const project = stage.field('Projekt')
-    expect(document.activeElement).toBe(project)
+    const customer = stage.field('Kunde')
+    expect(document.activeElement).toBe(customer)
 
     await stage.type('Titel', 'Favicon fehlt')
     await press('Enter')
     expect(stage.written()).toEqual([])
-    expect(project.getAttribute('aria-invalid')).toBe('true')
+    expect(customer.getAttribute('aria-invalid')).toBe('true')
 
+    await stage.choose('Kunde', 'Muster AG')
+    await press('Enter')
+    expect(stage.written()[0].body).toMatchObject({
+      partnerId: 11,
+      projectId: null,
+      title: 'Favicon fehlt',
+    })
+  })
+
+  /** The board of one customer says whom the ticket is for. */
+  it('quickTicketOnTheBoardOfACustomerTest', async () => {
+    await open('/tickets?kunde=11')
+    expect(document.activeElement).toBe(title())
+
+    await stage.type('Titel', 'Rückruf')
     await stage.choose('Projekt', 'P-00012 Website')
     await press('Enter')
-    expect(stage.written()[0].body).toMatchObject({ projectId: 12, title: 'Favicon fehlt' })
+
+    expect(stage.written()[0].body).toMatchObject({ partnerId: null, projectId: 12 })
   })
 
   it('quickTicketWithoutATitleTest', async () => {

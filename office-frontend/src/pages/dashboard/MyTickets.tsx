@@ -2,7 +2,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { listRowsThatFit } from '../../dashboard/listRows'
 import { formatCount } from '../../lib/format'
 import { MY_TICKETS_PATH, myTicketsQuery } from '../../lib/myTickets'
-import { TICKET_PATH } from '../../lib/ticket'
+import { TICKET_PATH, ticketTargetText } from '../../lib/ticket'
 import { TicketDueDate, TicketNewMark, TicketPriorityMark } from '../ticket/TicketMarks'
 import { ORIGIN } from './origin'
 import { WidgetList, WidgetRow } from './WidgetList'
@@ -40,9 +40,9 @@ export function MyTickets({ tenantId, height }: { tenantId: number; height: numb
           <span className="relative flex min-w-0 flex-1 text-body">
             {isNew && <TicketNewMark />}
             <span className={`truncate ${isNew ? 'font-medium' : ''}`}>{ticket.title}</span>
-            {/* A long title gives way first, or most rows would not say which project it is. */}
+            {/* A long title gives way first, or most rows would not say whom it is for. */}
             <span className="max-w-[40%] shrink-0 truncate whitespace-pre text-text-secondary">
-              {` · ${ticket.projectName ?? ticket.projectNumber ?? '-'}`}
+              {` · ${ticketTargetText(ticket)}`}
             </span>
           </span>
           {ticket.dueDate && (

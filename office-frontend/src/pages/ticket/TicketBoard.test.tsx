@@ -115,10 +115,10 @@ describe('the board', () => {
     await render('/tickets', READ)
 
     expect(card(7).textContent).toBe(
-      'T-00007WebsiteLogo ersetzenDringendFehler01.12.2026überfälligNiemandem zugewiesen',
+      'T-00007Muster AG · WebsiteLogo ersetzenDringendFehler01.12.2026überfälligNiemandem zugewiesen',
     )
     expect(card(8).textContent).toBe(
-      'T-00008WebsiteTexte prüfenNormalAufgabe15.02.2027BKZugewiesen an Beat Keller (deaktiviert)',
+      'T-00008Muster AG · WebsiteTexte prüfenNormalAufgabe15.02.2027BKZugewiesen an Beat Keller (deaktiviert)',
     )
     expect(link(7).getAttribute('href')).toBe('/tickets/7')
     expect(link(7).getAttribute('aria-label')).toBe('T-00007 Logo ersetzen')
@@ -243,7 +243,7 @@ describe('board or list', () => {
 describe('the filter of the board', () => {
   it('ticketBoardFilterTest', async () => {
     await render()
-    for (const label of ['Status', 'Projekt', 'Art', 'Nur überfällige']) {
+    for (const label of ['Status', 'Kunde', 'Projekt', 'Art', 'Nur überfällige']) {
       expect(() => stage.field(label)).toThrow()
     }
 

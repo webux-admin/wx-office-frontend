@@ -543,6 +543,50 @@ test('I6 Ein Screenshot kommt mit Strg+V aufs Ticket, die Kollegin sieht und lä
   })
 })
 
+test('I7 Ein Ticket nur für einen Kunden, danach auf einem seiner Projekte', async ({ page }) => {
+  const { users, customer } = world()
+  const title = unique('Rückruf wegen Lieferung')
+  const name = unique('Umbau')
+  const api = await Api.signIn(BACKEND_URL, users.admin.username, users.admin.password)
+  await customerProject(api, name, customer.id)
+  await api.dispose()
+  const dialog = page.getByRole('dialog', { name: 'Neues Ticket' })
+  const row = page.getByRole('row').filter({ hasText: title })
+  const ofCustomer = `/tickets?ansicht=liste&kunde=${customer.id}`
+
+  await test.step('Ohne Kunde geht es nicht, das Projekt darf fehlen', async () => {
+    await page.goto(ofCustomer)
+    await page.getByRole('button', { name: 'Neues Ticket' }).first().click()
+    await field(dialog, 'Titel').fill(title)
+    await dialog.getByRole('button', { name: 'Speichern', exact: true }).click()
+    await expect(dialog).toContainText('Ein Ticket braucht einen Kunden oder ein internes Projekt.')
+
+    // The hits float over the dialog, in the page; the filter behind it has the same label.
+    await field(dialog, 'Kunde').fill(customer.name)
+    await page.getByRole('option', { name: literal(customer.name) }).click()
+    await dialog.getByRole('button', { name: 'Speichern', exact: true }).click()
+    await expect(dialog).toBeHidden()
+  })
+
+  await test.step('Die Liste des Kunden zeigt es mit seinem Namen', async () => {
+    await expect(field(page, 'Kunde')).toHaveValue(customer.name)
+    await expect(row).toContainText(customer.name)
+  })
+
+  await test.step('In der Maske kommt es auf ein Projekt dieses Kunden', async () => {
+    await row.getByRole('link', { name: /^T-\d+$/ }).click()
+    // The filter of the list has the same two fields: wait for the mask.
+    await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible()
+    await expect(field(page, 'Kunde')).toHaveValue(customer.name)
+    await expect(field(page, 'Projekt')).toHaveValue('')
+    await choose(page, 'Projekt', name, literal(name))
+    await page.getByRole('button', { name: 'Speichern' }).click()
+
+    await expect(row).toContainText(name)
+    await expect(row).toContainText(customer.name)
+  })
+})
+
 /**
  * Puts a picture on the clipboard, as a screenshot tool does.
  *

@@ -32,8 +32,8 @@ describe('the list', () => {
 
     expect(stage.listAsked()).toBe('page=0&size=50')
     expect(stage.cells()).toEqual([
-      ['T-00007', 'Logo ersetzen', 'P-00012 Website', 'Offen', 'Dringend', 'Niemand', '01.12.2026überfällig'],
-      ['T-00008', 'Texte prüfen', 'P-00012 Website', 'Zu prüfen', 'Normal', 'Beat Keller (deaktiviert)', '15.02.2027'],
+      ['T-00007', 'Logo ersetzen', 'Muster AGP-00012 Website', 'Offen', 'Dringend', 'Niemand', '01.12.2026überfällig'],
+      ['T-00008', 'Texte prüfen', 'Muster AGP-00012 Website', 'Zu prüfen', 'Normal', 'Beat Keller (deaktiviert)', '15.02.2027'],
     ])
     expect(stage.text()).toContain('2 Tickets')
   })
@@ -106,19 +106,24 @@ describe('the list', () => {
     expect(document.querySelectorAll('tbody input[type="checkbox"]')).toHaveLength(0)
   })
 
-  /** The backend takes no new ticket then, and moves those that are there. */
+  /** A ticket needs a customer and no project; without the module the field is gone. */
   it('ticketListPageWithoutTheProjectModuleTest', async () => {
     stage.holds([LOGO])
     await render('/tickets', WRITE, ['TICKET'])
-    expect(stage.buttons()).not.toContain('Neues Ticket')
     expect(document.querySelectorAll('tbody input[type="checkbox"]')).toHaveLength(1)
+
+    await stage.press('Neues Ticket')
+    const dialog = stage.dialog()?.textContent ?? ''
+    expect(dialog).toContain('Kunde')
+    expect(dialog).not.toContain('Projekt')
+
   })
 
   it('ticketListPageOnTheBoardWithoutTheProjectModuleTest', async () => {
     stage.holds([LOGO])
     await render('/tickets?ansicht=board', WRITE, ['TICKET'])
-    expect(stage.buttons()).not.toContain('Neues Ticket')
-    expect(document.querySelector('[aria-label="Ticket direkt erfassen"]')).toBeNull()
+    expect(stage.buttons()).toContain('Neues Ticket')
+    expect(document.querySelector('[aria-label="Ticket direkt erfassen"]')).not.toBeNull()
     expect(document.querySelector('[aria-label="Aktionen zu T-00007"]')).not.toBeNull()
   })
 
@@ -188,6 +193,25 @@ describe('the filter', () => {
     expect((stage.field('Suchen') as HTMLInputElement).value).toBe('')
     expect(stage.listAsked()).toBe('page=0&size=50')
     expect(stage.buttons()).not.toContain('Filter zurücksetzen')
+  })
+
+  /** A customer narrows the projects too, and gives a project of somebody else up. */
+  it('ticketListPageFiltersByCustomerTest', async () => {
+    await render('/tickets?projekt=12')
+
+    await stage.choose('Kunde', 'Beispiel GmbH')
+
+    expect(stage.address()).toBe('/tickets?kunde=14')
+    expect(stage.listAsked()).toContain('partnerId=14')
+    expect(stage.listAsked()).not.toContain('projectId')
+    await stage.type('Kunde', '')
+    expect(stage.address()).toBe('/tickets')
+  })
+
+  it('ticketListPageWithACustomerGoneTest', async () => {
+    await render('/tickets?kunde=99')
+
+    expect((stage.field('Kunde') as HTMLInputElement).value).toBe('Kunde 99')
   })
 
   /** Emptying the field is the way back to every project. */
@@ -346,6 +370,7 @@ describe('«Neues Ticket»', () => {
         method: 'POST',
         url: '/api/tenants/1/tickets',
         body: {
+          partnerId: null,
           projectId: 12,
           phaseId: null,
           title: 'Favicon fehlt',
@@ -363,6 +388,64 @@ describe('«Neues Ticket»', () => {
     const link = [...document.querySelectorAll('[role="status"] a')].at(0)
     expect(link?.textContent).toBe('T-00021 «Favicon fehlt»')
     expect(link?.getAttribute('href')).toBe('/tickets/21')
+  })
+
+  /** The customer is enough. */
+  it('newTicketWithoutAProjectTest', async () => {
+    await render()
+    await stage.press('Neues Ticket')
+    await stage.type('Titel', 'Rückruf')
+    await stage.choose('Kunde', 'Beispiel GmbH')
+    await stage.press('Speichern')
+
+    expect(stage.written()[0].body).toMatchObject({ partnerId: 14, projectId: null })
+    expect(stage.cells()[0]).toContain('Beispiel GmbH')
+  })
+
+  /** A project says whose it is, and with a customer only their projects are offered. */
+  it('newTicketFillsInTheCustomerOfTheProjectTest', async () => {
+    await render()
+    await stage.press('Neues Ticket')
+    const value = (label: string) => (stage.field(label) as HTMLInputElement).value
+
+    await stage.choose('Projekt', 'P-00012 Website')
+    await stage.settle()
+    expect(value('Kunde')).toBe('Muster AG')
+
+    await stage.choose('Kunde', 'Beispiel GmbH')
+    expect(value('Projekt')).toBe('')
+    await stage.type('Projekt', 'x')
+    await stage.settle()
+    expect(
+      stage.requests().some(({ url }) => url.includes('/lookups/projects?') && url.includes('partnerId=14')),
+    ).toBe(true)
+  })
+
+  it('newTicketOnAnInternalProjectTest', async () => {
+    await render()
+    await stage.press('Neues Ticket')
+    await stage.type('Titel', 'Bilanz')
+    await stage.choose('Projekt', 'P-00031 Jahresabschluss')
+    await stage.settle()
+    const customer = stage.field('Kunde') as HTMLInputElement
+    expect(customer.value).toBe('')
+    expect(customer.placeholder).toBe('Internes Projekt, kein Kunde')
+
+    await stage.press('Speichern')
+    expect(stage.written()[0].body).toMatchObject({ partnerId: null, projectId: 31 })
+  })
+
+  it('newTicketRefusedAtTheCustomerTest', async () => {
+    await render()
+    await stage.press('Neues Ticket')
+    await stage.type('Titel', 'Rückruf')
+    await stage.choose('Kunde', 'Beispiel GmbH')
+    const message = 'Der Kunde ist nicht mehr aktiv.'
+    stage.refuse(400, { detail: message, errors: [{ field: 'partnerId', message }] })
+    await stage.press('Speichern')
+
+    expect(stage.dialog()?.textContent).toContain(message)
+    expect(document.activeElement).toBe(stage.field('Kunde'))
   })
 
   /** Three tickets in a row on one project: the project and the person are chosen once. */
@@ -415,7 +498,7 @@ describe('«Neues Ticket»', () => {
     expect(stage.text()).toContain('Änderungen verwerfen?')
   })
 
-  it('newTicketWithoutTitleAndProjectTest', async () => {
+  it('newTicketWithoutTitleAndCustomerTest', async () => {
     await render()
     await stage.press('Neues Ticket')
 
@@ -423,7 +506,7 @@ describe('«Neues Ticket»', () => {
 
     expect(stage.written()).toEqual([])
     expect(stage.dialog()?.textContent).toContain('Ein Ticket braucht einen Titel.')
-    expect(stage.dialog()?.textContent).toContain('Ein Ticket braucht ein Projekt.')
+    expect(stage.dialog()?.textContent).toContain('Ein Ticket braucht einen Kunden oder ein internes Projekt.')
     expect(document.activeElement).toBe(stage.field('Titel'))
   })
 

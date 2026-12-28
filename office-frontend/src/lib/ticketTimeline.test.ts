@@ -160,6 +160,23 @@ describe('ticketHistoryText', () => {
     )
   })
 
+  it('ticketHistoryTextWithoutAProjectTest', () => {
+    expect(did('PROJECT', null, value('12', 'P-00012 Website'))).toBe(
+      'das Ticket ins Projekt P-00012 Website verschoben',
+    )
+    expect(did('PROJECT', value('12', 'P-00012 Website'), null)).toBe(
+      'das Ticket aus dem Projekt P-00012 Website genommen',
+    )
+  })
+
+  it('ticketHistoryTextOfACustomerTest', () => {
+    expect(did('CUSTOMER', value('7', 'Muster AG'), value('8', 'Beispiel GmbH'))).toBe(
+      'den Kunden von Muster AG auf Beispiel GmbH geändert',
+    )
+    expect(did('CUSTOMER', value('7', 'Muster AG'), null)).toBe('den Kunden Muster AG entfernt')
+    expect(did('CUSTOMER', null, value('7'))).toBe('den Kunden (gelöscht) gesetzt')
+  })
+
   /** Whoever or whatever is gone has no name any more, and the sentence still reads. */
   it('ticketHistoryTextOfWhatIsGoneTest', () => {
     expect(did('PROJECT', value('12'), value('3', 'P-00003 Altlast'))).toBe(

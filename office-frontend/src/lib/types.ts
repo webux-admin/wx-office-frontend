@@ -6927,7 +6927,7 @@ export type TimeEntryRequest = {
  */
 export type TimeTargetChoice = {
   kind: 'PROJECT' | 'CUSTOMER' | 'TICKET'
-  /** Absent for a customer. */
+  /** Absent for a customer, and for a ticket without a project. */
   projectId?: number | null
   projectNumber?: string | null
   projectName?: string | null
@@ -7855,7 +7855,11 @@ export type TicketRow = {
   type: TicketType
   status: TicketStatus
   priority: TicketPriority
-  projectId: number
+  /** Whom it is for: the customer of its project, or its own; absent on an internal project. */
+  partnerId?: number | null
+  customerName?: string | null
+  /** Absent for a ticket without one (backend ADR-0222). */
+  projectId?: number | null
   /** Absent once the project is gone. */
   projectNumber?: string | null
   projectName?: string | null
@@ -7955,26 +7959,28 @@ export type TicketTimelinePerson = {
   active: boolean
 }
 
-/** What the history of a ticket keeps: five fields, and the files (`TicketField`). */
+/** What the history of a ticket keeps: six fields, and the files (`TicketField`). */
 export type TicketField =
   | 'STATUS'
   | 'ASSIGNEE'
   | 'PRIORITY'
   | 'DUE_DATE'
+  | 'CUSTOMER'
   | 'PROJECT'
   | 'ATTACHMENT'
 
 /** A value the history kept. */
 export type TicketFieldValue = {
-  /** A status, a priority, an ISO date, the name of a file, or the id of a person or a project. */
+  /** A status, a priority, an ISO date, the name of a file, or the id of a person, a customer or a
+   *  project. */
   code: string
-  /** What that person or project is called; absent when it is gone and for the other fields. */
+  /** What that person, customer or project is called; absent when it is gone and for the other fields. */
   name?: string | null
   /** `false` for a person who was deactivated. */
   active: boolean
 }
 
-/** What changed; a side that is absent stands for nobody, for no date, or for no file. */
+/** What changed; a side that is absent stands for nobody, for none, for no date, or for no file. */
 export type TicketFieldChange = {
   field: TicketField
   from?: TicketFieldValue | null
@@ -8029,7 +8035,9 @@ export type TicketStatusRequest = {
 
 /** What the ticket form sends, for a `POST` as well as for a `PUT` (`TicketRequest`). */
 export type TicketRequest = {
-  projectId: number
+  /** Only without a project: with one it is the customer of the project (backend ADR-0222). */
+  partnerId: number | null
+  projectId: number | null
   /** A phase of that project, `null` for none; a completed one is refused unless it stays. */
   phaseId: number | null
   title: string
@@ -8053,8 +8061,20 @@ export type TicketProjectChoice = {
   projectId: number
   projectNumber: string
   name: string
+  /** Whose it is; absent for an internal project. */
+  partnerId?: number | null
+  customerName?: string | null
   /** `false` for a completed or archived project, which takes no new ticket. */
   takesTickets: boolean
+}
+
+/** A customer a ticket can be for (`CustomerChoice` of the ticket module). */
+export type TicketCustomerChoice = {
+  partnerId: number
+  partnerNumber: string
+  name: string
+  /** `false` for one who was deactivated and gets no new ticket. */
+  active: boolean
 }
 
 /** A phase a ticket can stand in, or be looked for in (`PhaseChoice`). */

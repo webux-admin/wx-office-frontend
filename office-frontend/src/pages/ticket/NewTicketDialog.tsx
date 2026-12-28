@@ -31,13 +31,14 @@ import {
   TicketTypeField,
 } from './TicketFields'
 import { TicketPhaseField } from './TicketPhaseField'
-import { TicketProjectField, type NamedProject } from './TicketProjectField'
+import type { NamedProject } from './TicketProjectField'
+import { TicketTargetFields } from './TicketTargetFields'
 import { useTicketPhases } from './useTicketPhases'
 
 /**
  * «Neues Ticket»: the title first, then what decides who does it and when.
  *
- * <p>«Speichern und nächstes» stays open for the next one. Project, phase and person stay,
+ * <p>«Speichern und nächstes» stays open for the next one. Customer, project, phase and person stay,
  * everything else starts over, and the focus is back in the title — so three tickets on one
  * project are three titles and three presses.
  *
@@ -62,7 +63,7 @@ export function NewTicketDialog({
 }) {
   const queryClient = useQueryClient()
   const title = useRef<HTMLInputElement>(null)
-  // What the form started from: a ticket kept project and person from is no change to lose.
+  // What the form started from: a ticket kept customer, project and person from is no change to lose.
   const [start, setStart] = useState<TicketForm>(() =>
     newTicketForm({ projectId: project?.projectId }),
   )
@@ -109,11 +110,12 @@ export function NewTicketDialog({
     if (checks.check()) save.mutate(next)
   }
 
-  // A refusal of the project has no field to stand at where the dialog only names it, and one of
-  // the phase none where the project has no phases.
+  // A refusal of customer or project has no field to stand at where the dialog only names it, and
+  // one of the phase none where the project has no phases.
   const shown = TICKET_FORM_FIELDS.filter(
     (field) =>
-      (field !== 'projectId' || project === undefined) && (field !== 'phaseId' || phases.length > 0),
+      ((field !== 'projectId' && field !== 'partnerId') || project === undefined) &&
+      (field !== 'phaseId' || phases.length > 0),
   )
   const fields = { form, onChange: change, errors: checks.errors }
   return (
@@ -155,14 +157,11 @@ export function NewTicketDialog({
         <TicketTitleField {...fields} inputRef={title} />
         <div className="grid gap-4 sm:grid-cols-2">
           {project === undefined && (
-            <TicketProjectField
+            <TicketTargetFields
               tenantId={tenantId}
-              projectId={form.projectId}
-              takingNew
-              // A phase belongs to the project it was chosen with.
-              onChange={(projectId) => change({ projectId, phaseId: null })}
-              error={checks.errors.projectId}
-              required
+              form={form}
+              onChange={change}
+              errors={checks.errors}
             />
           )}
           <TicketPhaseField

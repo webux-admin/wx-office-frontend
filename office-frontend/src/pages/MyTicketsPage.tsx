@@ -17,7 +17,6 @@ import {
   TICKET_PATH,
   TICKET_RIGHTS,
   ticketCountText,
-  ticketProjectLabel,
 } from '../lib/ticket'
 import type { MyTicket } from '../lib/types'
 import {
@@ -26,6 +25,7 @@ import {
   TicketPriorityMark,
   TicketStatusBadge,
   TicketTimerMark,
+  TicketTarget,
 } from './ticket/TicketMarks'
 import { TicketStatusMenu } from './ticket/TicketStatusMenu'
 import { useRowFocus } from './ticket/useRowFocus'
@@ -116,11 +116,11 @@ function MyTickets({ tenantId }: { tenantId: number }) {
     },
     {
       key: 'project',
-      header: 'Projekt',
+      header: 'Kunde und Projekt',
       hideBelow: 'sm',
       render: ({ ticket }) => (
         <span className="text-text-secondary">
-          {ticketProjectLabel({ projectNumber: ticket.projectNumber, name: ticket.projectName })}
+          <TicketTarget ticket={ticket} />
         </span>
       ),
     },

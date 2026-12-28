@@ -31,7 +31,7 @@ import type { MoveNotice } from './useTicketMoves'
  * runs — only one's own.
  *
  * <p>Both ways leave the mask where it is, with everything typed on it: the stopwatch starts beside
- * it, and «Zeit erfassen» is a dialog. Where the project takes no time, the buttons stand still and
+ * it, and «Zeit erfassen» is a dialog. Where the project or the customer takes no time, the buttons stand still and
  * the sentence of the backend says why.
  *
  * <p>Nothing at all without the time tracking or without a right to it.
@@ -55,7 +55,7 @@ function TimeOnTicket({ tenantId, ticket }: { tenantId: number; ticket: Ticket }
   const reason = useId()
 
   const time = useQuery({
-    queryKey: ticketTimeKey(tenantId, ticket.id, ticket.projectId),
+    queryKey: ticketTimeKey(tenantId, ticket),
     queryFn: () => api.get<TicketTimeSum>(ticketTimeUrl(tenantId, ticket.id)),
   })
   const runsHere = clock.runsOn(ticket)

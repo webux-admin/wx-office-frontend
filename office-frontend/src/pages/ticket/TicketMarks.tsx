@@ -33,6 +33,22 @@ import type {
  * that runs down a column.
  */
 
+/**
+ * Whom a ticket is for, and below it the project the work belongs to. An internal project has no
+ * customer and then stands alone.
+ */
+export function TicketTarget({ ticket }: { ticket: TicketRow }) {
+  const project = [ticket.projectNumber, ticket.projectName].filter(Boolean).join(' ')
+  return (
+    <>
+      {ticket.customerName ?? (project || '-')}
+      {ticket.customerName && project !== '' && (
+        <span className="block text-small text-text-tertiary">{project}</span>
+      )}
+    </>
+  )
+}
+
 /** Where a ticket stands. */
 export function TicketStatusBadge({ status }: { status: TicketStatus }) {
   return <Badge tone={TICKET_STATUS_TONES[status]}>{TICKET_STATUS_LABELS[status]}</Badge>

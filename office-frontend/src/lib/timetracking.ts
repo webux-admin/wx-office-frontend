@@ -216,11 +216,14 @@ export function billableDefaultUrl(tenantId: number, target: TimeTargetChoice | 
   return `${timeEntriesUrl(tenantId)}/lookups/default-billable${targetQuery(target)}`
 }
 
-/** `?projectId=` for a project and for a ticket, whose project decides, `?partnerId=` for a customer, nothing for internal time. */
+/**
+ * `?projectId=` for a project and for a ticket on one, which decides, `?partnerId=` for a customer and
+ * a ticket without a project, nothing for internal time.
+ */
 function targetQuery(target: TimeTargetChoice | null): string {
   if (target === null) return ''
   const query =
-    target.kind === 'CUSTOMER'
+    target.projectId == null
       ? listQuery({ partnerId: target.partnerId })
       : listQuery({ projectId: target.projectId })
   return query === '' ? '' : `?${query}`
@@ -261,7 +264,7 @@ export function serviceLookupUrl(
 
 /**
  * @param target what the time goes on
- * @returns the project of it, for a ticket its own one; `null` for a customer without project or
+ * @returns the project of it, for a ticket its own one; `null` for a customer or ticket without project or
  *          for internal time
  */
 export function projectIdOf(target: TimeTargetChoice | null): number | null {
@@ -382,10 +385,14 @@ export function billableDefaultKey(
   return [...timeTermsKey(tenantId), 'default-billable', decidingKey(target)]
 }
 
-/** What the server looks at for a suggestion: of a ticket its project, so one that moved asks anew. */
+/**
+ * What the server looks at for a suggestion: of a ticket its project, or without one its customer, so
+ * one that moved asks anew.
+ */
 function decidingKey(target: TimeTargetChoice | null): string {
   if (target === null) return 'internal'
-  return target.kind === 'TICKET' ? `project-${target.projectId}` : targetKey(target)
+  if (target.kind !== 'TICKET') return targetKey(target)
+  return target.projectId == null ? `customer-${target.partnerId}` : `project-${target.projectId}`
 }
 
 // --- words -------------------------------------------------------------------------
@@ -428,12 +435,14 @@ export function sameTarget(first: TimeTargetChoice | null, second: TimeTargetCho
  * @param target the project or customer taken from the list
  * @param projectsOn whether the tenant runs the projects
  * @returns «P-00012 Website · Muster AG», «P-00031 Jahresabschluss» for an internal project,
- *          «T-00042 Startseite bauen · Website» for a ticket, «Muster AG (ohne Projekt)», or
+ *          «T-00042 Startseite bauen · Website» for a ticket, with its customer where it has no
+ *          project, «Muster AG (ohne Projekt)», or
  *          «Muster AG» with the projects off
  */
 export function targetLabel(target: TimeTargetChoice, projectsOn: boolean): string {
   if (target.kind === 'TICKET') {
-    return [ticketText(target), target.projectName].filter(Boolean).join(' · ')
+    const place = target.projectId == null ? target.customerName : target.projectName
+    return [ticketText(target), place].filter(Boolean).join(' · ')
   }
   if (target.kind === 'PROJECT') {
     return projectText(target.projectNumber, target.projectName, target.customerName)
@@ -862,7 +871,7 @@ export function suggestedTextHint(
 
 /**
  * Fills the line from a chip «Zuletzt»: project or customer and service, as recorded lately. A
- * chip names no ticket, so one of the ticket's own project leaves the ticket where it is.
+ * chip names no ticket, so one of the ticket's own project or customer leaves the ticket where it is.
  *
  * @param form the line or the stopwatch field
  * @param recent the chip
@@ -877,7 +886,7 @@ export function withRecentTarget<F extends AssignmentForm>(
   const named = targetOf(recent)
   const chosen = form.target
   const keepsTicket =
-    chosen?.kind === 'TICKET' && named?.kind === 'PROJECT' && named.projectId === chosen.projectId
+    chosen?.kind === 'TICKET' && named !== null && decidingKey(named) === decidingKey(chosen)
   const target = keepsTicket ? chosen : named
   const service = serviceOf(recent)
   const picked = {
@@ -1572,25 +1581,22 @@ type Assignment = Pick<
  * and customer the time is internal.
  */
 function targetOf(source: Assignment): TimeTargetChoice | null {
-  if (source.projectId != null) {
-    const ticket =
-      source.ticketId == null
-        ? ({ kind: 'PROJECT' } as const)
-        : ({
-            kind: 'TICKET',
-            ticketId: source.ticketId,
-            ticketNumber: source.ticketNumber,
-            ticketTitle: source.ticketTitle,
-          } as const)
-    return {
-      ...ticket,
-      projectId: source.projectId,
-      projectNumber: source.projectNumber,
-      projectName: source.projectName,
-      partnerId: source.partnerId ?? null,
-      customerName: source.partnerId == null ? null : source.customerName,
-    }
+  const customer = {
+    partnerId: source.partnerId ?? null,
+    customerName: source.partnerId == null ? null : source.customerName,
   }
+  const project = {
+    projectId: source.projectId,
+    projectNumber: source.projectNumber,
+    projectName: source.projectName,
+  }
+  if (source.ticketId != null) {
+    const { ticketId, ticketNumber, ticketTitle } = source
+    // Without a project the ticket is for a customer (backend ADR-0222).
+    const place = source.projectId == null ? customer : { ...project, ...customer }
+    return { kind: 'TICKET', ticketId, ticketNumber, ticketTitle, ...place }
+  }
+  if (source.projectId != null) return { kind: 'PROJECT', ...project, ...customer }
   if (source.partnerId == null) return null
   return { kind: 'CUSTOMER', partnerId: source.partnerId, customerName: source.customerName }
 }
@@ -1773,16 +1779,21 @@ export function ticketTimeUrl(tenantId: number, ticketId: number): string {
  * Under {@link timeEntriesKey}, so a recorded, changed or stopped entry refreshes the sum.
  *
  * @param tenantId the tenant
- * @param ticketId the ticket
- * @param projectId its project, which decides whether it takes time: moved, it is asked anew
+ * @param ticket the ticket; its project or customer decides whether it takes time, so one that moved
+ *   is asked anew
  * @returns key of the time on it
  */
 export function ticketTimeKey(
   tenantId: number,
-  ticketId: number,
-  projectId: number,
+  ticket: Pick<TicketRow, 'id' | 'projectId' | 'partnerId'>,
 ): readonly unknown[] {
-  return [...timeEntriesKey(tenantId), 'ticket', ticketId, projectId]
+  return [
+    ...timeEntriesKey(tenantId),
+    'ticket',
+    ticket.id,
+    ticket.projectId ?? null,
+    ticket.partnerId ?? null,
+  ]
 }
 
 /**
@@ -1815,13 +1826,18 @@ export function toTicketTimerRequest(
 }
 
 /**
- * The project of a ticket as a target, to ask what the server suggests for it.
+ * The project of a ticket, or without one its customer, as a target to ask what the server suggests for it.
  *
  * @param ticket the ticket
- * @returns the project; its customer is not known here and stands empty
+ * @returns the project or the customer
  */
-export function projectTargetOfTicket(ticket: Pick<TicketRow, 'projectId'>): TimeTargetChoice {
-  return { kind: 'PROJECT', projectId: ticket.projectId, partnerId: null }
+export function targetOfTicket(
+  ticket: Pick<TicketRow, 'projectId' | 'partnerId'>,
+): TimeTargetChoice {
+  const partnerId = ticket.partnerId ?? null
+  return ticket.projectId == null
+    ? { kind: 'CUSTOMER', partnerId }
+    : { kind: 'PROJECT', projectId: ticket.projectId, partnerId }
 }
 
 /**

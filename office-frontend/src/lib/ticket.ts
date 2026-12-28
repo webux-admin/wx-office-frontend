@@ -35,8 +35,8 @@ export const TICKET_PATH = '/tickets'
 /**
  * The two rights of the module.
  *
- * <p>`read` opens every ticket of the tenant, with the number and the name of its project and
- * without `PROJECT_READ`. Handing a ticket to somebody comes with `write`: in a small team
+ * <p>`read` opens every ticket of the tenant, with its customer and its project by name and
+ * without `PARTNER_READ` or `PROJECT_READ`. Handing a ticket to somebody comes with `write`: in a small team
  * everybody passes work on and takes some, so no third right separates it.
  */
 export const TICKET_RIGHTS = {
@@ -166,6 +166,28 @@ export function ticketAssignmentsUrl(tenantId: number): string {
 }
 
 /**
+ * The customers a ticket can be for, narrowed by what was typed. Asks the ticket module, so no
+ * `PARTNER_READ` is needed to choose one (backend ADR-0222).
+ *
+ * @param tenantId the tenant
+ * @param search part of a number or a name, empty for the first ones
+ * @returns address of the customer lookup
+ */
+export function ticketCustomersUrl(tenantId: number, search: string): string {
+  const query = listQuery({ search })
+  return `${ticketsUrl(tenantId)}/lookups/customers${query === '' ? '' : `?${query}`}`
+}
+
+/**
+ * @param tenantId the tenant
+ * @param partnerId the customer
+ * @returns address of one customer, for showing the one already chosen
+ */
+export function ticketCustomerUrl(tenantId: number, partnerId: number): string {
+  return `${ticketsUrl(tenantId)}/lookups/customers/${partnerId}`
+}
+
+/**
  * The projects a ticket can stand on, narrowed by what was typed.
  *
  * <p>Asks the ticket module and not the project module: whoever works on tickets needs no
@@ -174,10 +196,16 @@ export function ticketAssignmentsUrl(tenantId: number): string {
  * @param tenantId the tenant
  * @param search part of a number or a name, empty for the newest ones
  * @param takingNew only projects that take a new ticket; all of them for a filter
+ * @param partnerId only the projects of this customer, `null` for those of everybody
  * @returns address of the project lookup
  */
-export function ticketProjectsUrl(tenantId: number, search: string, takingNew: boolean): string {
-  const query = listQuery({ search, takesTickets: takingNew ? true : undefined })
+export function ticketProjectsUrl(
+  tenantId: number,
+  search: string,
+  takingNew: boolean,
+  partnerId: number | null = null,
+): string {
+  const query = listQuery({ search, partnerId, takesTickets: takingNew ? true : undefined })
   return `${ticketsUrl(tenantId)}/lookups/projects${query === '' ? '' : `?${query}`}`
 }
 
@@ -282,6 +310,15 @@ export function ticketProjectKey(tenantId: number, projectId: number | null): re
   return [...ticketsKey(tenantId), 'project', projectId]
 }
 
+/**
+ * @param tenantId the tenant
+ * @param partnerId the customer
+ * @returns cache key of one customer of the lookup, by which a field shows the one it holds
+ */
+export function ticketCustomerKey(tenantId: number, partnerId: number | null): readonly unknown[] {
+  return [...ticketsKey(tenantId), 'customer', partnerId]
+}
+
 // --- the filter and the address --------------------------------------------------------
 
 /** What the filter «Status» holds: one status, all of them, or the default «nicht abgeschlossen». */
@@ -304,6 +341,8 @@ export type TicketFilter = {
   assignee: TicketAssigneeFilter
   priority: TicketPriority | ''
   type: TicketType | ''
+  /** Whose tickets, on their projects and without one. */
+  partnerId: number | null
   projectId: number | null
   /** Asked only while a project is chosen; another project starts without it. */
   phase: TicketPhaseFilter
@@ -318,6 +357,7 @@ export const NO_TICKET_FILTER: TicketFilter = {
   assignee: null,
   priority: '',
   type: '',
+  partnerId: null,
   projectId: null,
   phase: null,
   overdue: false,
@@ -335,6 +375,7 @@ const PARAM = {
   assignee: 'person',
   priority: 'prioritaet',
   type: 'art',
+  customer: 'kunde',
   project: 'projekt',
   phase: 'phase',
   overdue: 'ueberfaellig',
@@ -372,6 +413,7 @@ export function ticketFilterOf(params: URLSearchParams): TicketFilter {
     assignee: ticketAssigneeFilterOf(params.get(PARAM.assignee) ?? ''),
     priority: isTicketPriority(priority) ? priority : '',
     type: isTicketType(type) ? type : '',
+    partnerId: idOf(params.get(PARAM.customer)),
     projectId,
     // Without a project the backend refuses a phase; such an address shows every phase.
     phase: projectId === null ? null : ticketPhaseFilterOf(params.get(PARAM.phase) ?? ''),
@@ -393,6 +435,7 @@ export function ticketSearchOf(filter: TicketFilter, view: TicketView | null = n
   setUnlessEmpty(params, PARAM.assignee, ticketAssigneeFilterValue(filter.assignee))
   setUnlessEmpty(params, PARAM.priority, filter.priority)
   setUnlessEmpty(params, PARAM.type, filter.type)
+  if (filter.partnerId !== null) params.set(PARAM.customer, String(filter.partnerId))
   if (filter.projectId !== null) {
     params.set(PARAM.project, String(filter.projectId))
     setUnlessEmpty(params, PARAM.phase, ticketPhaseFilterValue(filter.phase))
@@ -502,6 +545,7 @@ export function isTicketFilterNarrowed(filter: TicketFilter): boolean {
  */
 export function ticketsQuery(filter: TicketFilter, page: number): string {
   return listQuery({
+    partnerId: filter.partnerId,
     projectId: filter.projectId,
     // Without a status the backend leaves out what is closed, so «alle» has to name them all.
     status: filter.status === 'ALL' ? Object.keys(TICKET_STATUS_LABELS) : [filter.status],
@@ -519,7 +563,11 @@ export function ticketsQuery(filter: TicketFilter, page: number): string {
  * @returns the query string, without `?`; empty for the whole board
  */
 export function ticketBoardQuery(filter: TicketFilter): string {
-  return listQuery({ projectId: filter.projectId, ...narrowing(filter) })
+  return listQuery({
+    partnerId: filter.partnerId,
+    projectId: filter.projectId,
+    ...narrowing(filter),
+  })
 }
 
 /** What list and board are narrowed by in the same way. */
@@ -622,6 +670,19 @@ export function ticketProjectLabel(project: {
 }): string {
   const label = [project.projectNumber, project.name].filter(Boolean).join(' ')
   return label === '' ? '-' : label
+}
+
+/**
+ * What a ticket belongs to, on one line: its customer first, then its project.
+ *
+ * @param ticket the ticket
+ * @returns «Muster AG · Website», «Muster AG» without a project, «Website» on an internal one
+ */
+export function ticketTargetText(
+  ticket: Pick<TicketRow, 'customerName' | 'projectNumber' | 'projectName'>,
+): string {
+  const project = ticket.projectName ?? ticket.projectNumber
+  return [ticket.customerName, project].filter(Boolean).join(' · ') || '-'
 }
 
 /**
@@ -781,6 +842,8 @@ function personChoice(person: TicketAssignee): Choice {
  */
 export type TicketForm = {
   title: string
+  /** The customer of a ticket without a project; with one it is the customer of the project. */
+  partnerId: number | null
   projectId: number | null
   /** A phase of the project, `null` for none; another project leaves it behind. */
   phaseId: number | null
@@ -801,6 +864,7 @@ export type TicketForm = {
  */
 export const TICKET_FORM_FIELDS: readonly string[] = [
   'title',
+  'partnerId',
   'projectId',
   'phaseId',
   'assigneeUserId',
@@ -813,15 +877,16 @@ export const TICKET_FORM_FIELDS: readonly string[] = [
 /**
  * The form of a new ticket.
  *
- * @param kept project, phase and person of the ticket written down just before, which «Speichern
+ * @param kept customer, project, phase and person of the ticket written down just before, which «Speichern
  *   und nächstes» carries on; nothing for the first one
  * @returns the form with everything else at its default
  */
 export function newTicketForm(
-  kept: Partial<Pick<TicketForm, 'projectId' | 'phaseId' | 'assigneeUserId'>> = {},
+  kept: Partial<Pick<TicketForm, 'partnerId' | 'projectId' | 'phaseId' | 'assigneeUserId'>> = {},
 ): TicketForm {
   return {
     title: '',
+    partnerId: kept.partnerId ?? null,
     projectId: kept.projectId ?? null,
     phaseId: kept.phaseId ?? null,
     assigneeUserId: kept.assigneeUserId ?? '',
@@ -840,7 +905,8 @@ export function newTicketForm(
 export function toTicketForm(ticket: Ticket): TicketForm {
   return {
     title: ticket.title,
-    projectId: ticket.projectId,
+    partnerId: ticket.projectId == null ? (ticket.partnerId ?? null) : null,
+    projectId: ticket.projectId ?? null,
     phaseId: ticket.phaseId ?? null,
     assigneeUserId: ticket.assigneeUserId == null ? '' : String(ticket.assigneeUserId),
     priority: ticket.priority,
@@ -863,7 +929,9 @@ export function toTicketForm(ticket: Ticket): TicketForm {
 export function ticketComplaints(form: TicketForm): FieldErrors {
   return {
     ...(form.title.trim() === '' ? { title: 'Ein Ticket braucht einen Titel.' } : {}),
-    ...(form.projectId === null ? { projectId: 'Ein Ticket braucht ein Projekt.' } : {}),
+    ...(form.partnerId === null && form.projectId === null
+      ? { partnerId: 'Ein Ticket braucht einen Kunden oder ein internes Projekt.' }
+      : {}),
   }
 }
 
@@ -877,7 +945,8 @@ export function ticketComplaints(form: TicketForm): FieldErrors {
 export function toTicketRequest(form: TicketForm, lockVersion: number | null): TicketRequest {
   const description = form.description.trim()
   return {
-    projectId: Number(form.projectId),
+    partnerId: form.projectId === null ? form.partnerId : null,
+    projectId: form.projectId,
     phaseId: form.phaseId,
     title: form.title.trim(),
     description: description === '' ? null : description,
@@ -922,7 +991,8 @@ function changedFields(form: TicketForm, before: TicketForm) {
  * <p>«Mir zuweisen» saves at once while a title is half typed, and somebody else may have changed
  * the ticket in between. What nobody typed here follows the new state; what was typed stays. Only
  * when the same field was changed on both sides does the form stay on its old state: saving then
- * answers 409 instead of overwriting the other change without a word.
+ * answers 409 instead of overwriting the other change without a word. Customer and project count as
+ * one field.
  *
  * @param form the form as it stands
  * @param basis the ticket it was filled from
@@ -939,7 +1009,9 @@ export function rebaseTicketForm(
   const typed = changedFields(form, before)
   const elsewhere = new Map<string, unknown>(changedFields(after, before))
   const clash = typed.some(([field, value]) => elsewhere.has(field) && elsewhere.get(field) !== value)
-  if (clash) return { form, basis }
+  // Customer and project are one answer in two fields: taken from both sides they would be mixed.
+  const places = [form, before, after].map((state) => `${state.partnerId}/${state.projectId}`)
+  if (clash || new Set(places).size === 3) return { form, basis }
   return { form: { ...after, ...Object.fromEntries(typed) }, basis: next }
 }
 

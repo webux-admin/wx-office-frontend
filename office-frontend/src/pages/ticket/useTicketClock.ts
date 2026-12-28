@@ -7,9 +7,9 @@ import {
   TIMETRACKING_MODULE,
   TIMETRACKING_RIGHTS,
   fetchSuggestedService,
-  projectTargetOfTicket,
   rememberUntitledStart,
   startedText,
+  targetOfTicket,
   timeEntriesKey,
   timerKey,
   timerUrl,
@@ -21,7 +21,7 @@ import { useTimerField } from '../../timetracking/useTimerField'
 import type { MoveNotice } from './useTicketMoves'
 
 /** What the hook needs to know of a ticket. */
-type ClockedTicket = Pick<TicketRow, 'id' | 'projectId'>
+type ClockedTicket = Pick<TicketRow, 'id' | 'projectId' | 'partnerId'>
 
 /**
  * The stopwatch of the signed-in user where tickets are: on which one it runs, and the ways to
@@ -32,7 +32,7 @@ type ClockedTicket = Pick<TicketRow, 'id' | 'projectId'>
  * nothing is offered.
  *
  * <p>A start is one press: the server settles project, customer and «verrechenbar», and the service
- * is the one it suggests on that project. A stopwatch that runs elsewhere is stopped by it and
+ * is the one it suggests on that project or for that customer. A stopwatch that runs elsewhere is stopped by it and
  * becomes an entry, as everywhere. Stopping opens the field, where the text can be read first.
  *
  * @param tenantId the tenant
@@ -47,15 +47,15 @@ export function useTicketClock(
   const runs = useRunsModule()
   const queryClient = useQueryClient()
   const mayTrack = runs(TIMETRACKING_MODULE) && can(TIMETRACKING_RIGHTS.track)
-  // Without the projects the backend takes no time on a ticket (backend ADR-0218).
-  const mayStart = mayTrack && runs(PROJECT_MODULE)
+  // With the projects off the backend takes no time on a project, and so none on a ticket of one.
+  const takesTime = (ticket: ClockedTicket) => ticket.projectId == null || runs(PROJECT_MODULE)
   const timer = useRunningTimer(tenantId, mayTrack)
   const field = useTimerField(tenantId, timer, say)
 
   const starting = useMutation({
     mutationFn: async (ticket: ClockedTicket) => {
       // Without a suggestion the stopwatch runs all the same, and the stop asks for the service.
-      const service = await fetchSuggestedService(tenantId, projectTargetOfTicket(ticket)).catch(
+      const service = await fetchSuggestedService(tenantId, targetOfTicket(ticket)).catch(
         () => null,
       )
       return api.post<TimerStart>(timerUrl(tenantId), toTicketTimerRequest(ticket, service))
@@ -90,13 +90,13 @@ export function useTicketClock(
     opening: field.opening,
     /** The entry for the menu of a ticket: start on it, or open the field to stop. None without the
      * right, and none on a ticket that can only be read, because its project takes no time. Without
-     * the projects there is nothing to start, but what runs can still be stopped. */
+     * the projects there is nothing to start on a ticket of one, but what runs can still be stopped. */
     menuItems: (ticket: ClockedTicket & Pick<TicketRow, 'editable'>) =>
       !mayTrack || !ticket.editable
         ? []
         : runsOn(ticket)
           ? [{ label: 'Zeit anhalten …', onSelect: field.open }]
-          : mayStart
+          : takesTime(ticket)
             ? [{ label: 'Zeit starten', onSelect: () => start(ticket) }]
             : [],
     /** A notice, or `null` once the stopwatch it says is running was stopped, here or elsewhere. */

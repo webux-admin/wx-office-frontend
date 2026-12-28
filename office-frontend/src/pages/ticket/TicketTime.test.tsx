@@ -357,7 +357,19 @@ describe('board and «Meine Tickets»', () => {
     expect(timeRequests()).toEqual([])
   })
 
-  /** Without projects every start would be refused, on the board and in «Meine Tickets». */
+  /** A ticket without a project takes time with the projects off: its customer is enough. */
+  it('startWithoutAProjectTest', async () => {
+    stage.holds([{ ...LOGO, projectId: null, projectNumber: null, projectName: null }])
+    await board(TRACK, ['TICKET', 'TIMETRACKING'])
+
+    expect(await openMenu('T-00007')).toContain('Zeit starten')
+    await choose('Zeit starten')
+
+    expect(timeRequests().some(({ url }) => url.includes('partnerId=11'))).toBe(true)
+    expect(stage.text()).toContain('Stoppuhr läuft: T-00007')
+  })
+
+  /** Without projects every start would be refused on a project, on the board and in «Meine Tickets». */
   it('noStartWithoutProjectsTest', async () => {
     const modules = ['TICKET', 'TIMETRACKING']
     stage.holds([LOGO])

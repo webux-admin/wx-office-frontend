@@ -229,6 +229,7 @@ export function TicketBoard({
             {column.status === 'OPEN' && writing && writes && (
               <QuickTicket
                 tenantId={tenantId}
+                partnerId={filter.partnerId}
                 projectId={filter.projectId}
                 asksProject={showsProject}
                 phase={phase}

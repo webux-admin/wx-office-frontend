@@ -104,6 +104,7 @@ describe('TicketPage', () => {
     expect(value('Priorität')).toBe('URGENT')
     expect(value('Termin')).toBe('2026-12-01')
     expect(value('Art')).toBe('BUG')
+    expect(value('Kunde')).toBe('Muster AG')
     expect(value('Projekt')).toBe('P-00012 Website')
     expect(stage.text()).toContain('von Mara Muster')
   })
@@ -123,6 +124,7 @@ describe('TicketPage', () => {
         method: 'PUT',
         url: '/api/tenants/1/tickets/7',
         body: {
+          partnerId: null,
           projectId: 12,
           phaseId: null,
           title: 'Logo tauschen',
@@ -136,6 +138,49 @@ describe('TicketPage', () => {
       },
     ])
     expect(stage.address()).toBe('/tickets')
+  })
+
+  /** Another customer gives the project up, which is not theirs. */
+  it('ticketPageOfAnotherCustomerTest', async () => {
+    stage.holds([LOGO])
+    await render()
+
+    await stage.choose('Kunde', 'Beispiel GmbH')
+    expect(value('Projekt')).toBe('')
+    await stage.press('Speichern')
+
+    expect(stage.written()).toHaveLength(1)
+    expect(stage.written()[0].body).toMatchObject({ partnerId: 14, projectId: null, phaseId: null })
+  })
+
+  /** Without its project the ticket stays with the customer it was for. */
+  it('ticketPageLeavesTheProjectTest', async () => {
+    stage.holds([LOGO])
+    await render()
+
+    await stage.type('Projekt', '')
+    expect(value('Kunde')).toBe('Muster AG')
+    await stage.press('Speichern')
+
+    expect(stage.written()[0].body).toMatchObject({ partnerId: 11, projectId: null })
+  })
+
+  it('ticketPageOfAnInternalProjectTest', async () => {
+    stage.holds([
+      {
+        ...LOGO,
+        partnerId: null,
+        customerName: null,
+        projectId: 31,
+        projectNumber: 'P-00031',
+        projectName: 'Jahresabschluss',
+      },
+    ])
+    await render()
+
+    expect(value('Projekt')).toBe('P-00031 Jahresabschluss')
+    expect(value('Kunde')).toBe('')
+    expect((stage.field('Kunde') as HTMLInputElement).placeholder).toBe('Internes Projekt, kein Kunde')
   })
 
   /** The status is a step of its own and says where the ticket stood. */
@@ -335,7 +380,7 @@ describe('to be read only', () => {
     stage.holds([ticketOf(LOGO, { description: 'Das **neue** Logo' })])
     await render('/tickets/7', READ)
 
-    for (const label of ['Titel', 'Status', 'Zugewiesen', 'Priorität', 'Termin', 'Art', 'Projekt']) {
+    for (const label of ['Titel', 'Status', 'Zugewiesen', 'Priorität', 'Termin', 'Art', 'Kunde', 'Projekt']) {
       expect((stage.field(label) as HTMLInputElement).disabled, label).toBe(true)
     }
     expect(document.querySelector('strong')?.textContent).toBe('neue')

@@ -408,6 +408,18 @@ Szenario über die REST-API an.
 Die Prüfung jeder Art, die Kopfzeilen beim Ausliefern, der zwanzigste Platz und fremde Mandanten stehen in den
 Tests des Backends; Fortschritt, Abbrechen, Hineinziehen und Löschen in den Tests des Frontends.
 
+### I7 Ein Ticket nur für einen Kunden, danach auf einem seiner Projekte
+
+Als Administrator des Laufs. Module und ein Projekt des Kunden legt das Szenario über die REST-API an.
+
+1. **Ohne Kunde geht es nicht** — «Neues Ticket», Titel, «Speichern»: am Feld «Kunde» steht, was fehlt.
+2. **Der Kunde genügt** — den Kunden wählen und speichern: die Liste, auf diesen Kunden gefiltert, zeigt das
+   Ticket mit seinem Namen.
+3. **Auf ein Projekt** — in der Maske bietet «Projekt» das Projekt des Kunden an. Speichern: in der Zeile
+   stehen Kunde und Projekt, und der Filter «Kunde» findet das Ticket weiterhin.
+
+Was ein internes Projekt, ein deaktivierter und ein fremder Kunde bewirken, steht in den Tests des Backends.
+
 ## Noch nicht abgedeckt
 
 Bewusst offen, als Kandidaten für die nächsten Szenarien:

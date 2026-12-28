@@ -164,10 +164,10 @@ Stand der Module (in dieser Reihenfolge gebaut):
   Ordner «Tickets» nach «Projekte», die Maske `/tickets/:id` und das Register «Tickets» am Projekt,
   das nur `TICKET_READ` braucht und nicht die Zeiterfassung (`?register=tickets` öffnet es). Liste und
   Register sind **dieselbe** `TicketTable` mit `TicketFilters`; der Filter von «Alle Tickets» steht in
-  der Adresse, die Namen (`suche`, `status`, `person`, `prioritaet`, `art`, `projekt`, `phase`,
+  der Adresse, die Namen (`suche`, `status`, `person`, `prioritaet`, `art`, `kunde`, `projekt`, `phase`,
   `ueberfaellig`) sind ein Vertrag. Reihenfolge und **«überfällig» kommen vom Server** und werden hier
   nie gerechnet; Priorität und Status stehen als Wort. «Neues Ticket» ist ein Dialog aus
-  `useNewTicket`, «Speichern und nächstes» behält Projekt und Person. Angekreuzte Zeilen gehen mit
+  `useNewTicket`, «Speichern und nächstes» behält Kunde, Projekt und Person. Angekreuzte Zeilen gehen mit
   «Zuweisen an …» an eine Person, alle oder keine. Auf der Maske speichert «Speichern» auch den
   **Status**, als eigenen Schritt mit `from` und `to`; nur «Mir zuweisen» speichert sofort. Ein neuerer
   Stand wird um das Getippte gelegt (`rebaseTicketForm`). Jede Abfrage beginnt mit
@@ -202,7 +202,7 @@ Stand der Module (in dieser Reihenfolge gebaut):
   sagt es, auf einer abgeschlossenen gibt es keines. Maske und Dialog zeigen «Phase» nur bei einem Projekt
   mit Phasen (`TicketPhaseField`, `useTicketPhases`), eine abgeschlossene nur, wo das Ticket schon steht.
   Angekreuzte Zeilen eines Projekts gehen mit «In Phase verschieben …» in eine Phase, alle oder keine. Die
-  Karte bleibt, wie sie war; die Liste nennt die Phase unter dem Projekt oder in einer Spalte, solange eine
+  Karte bleibt, wie sie war; die Liste nennt die Phase unter Kunde und Projekt oder in einer Spalte, solange eine
   Zeile eine hat. Dazu die **Zeit** (#194), nur mit dem
   Modul `TIMETRACKING`: das Panel «Zeit» auf der Maske (`TicketTimePanel`) mit der Summe und in Worten, wessen
   Zeit sie ist, «Zeit starten» und «Zeit erfassen» als Dialog, damit Getipptes stehen bleibt; nimmt das
@@ -217,8 +217,11 @@ Stand der Module (in dieser Reihenfolge gebaut):
   Fortschritt (`api.uploadTracked`); was unterwegs oder gescheitert ist, gilt als ungespeichert, und «Verwerfen»
   bricht es ab (`FormMask.onDiscard`). **Nichts öffnet sich als Seite**: Bilder werden aus ihren Bytes in ein
   `<img>` gezeichnet, von selbst nur bis zusammen 10 MB, alles andere wird heruntergeladen. Die Bytes liegen
-  im Cache nicht unter `ticketsKey`. Karte und Liste zeigen die Büroklammer mit der Zahl (ADR-0125 bis
-  ADR-0131, Backend ADR-0213 bis ADR-0219)
+  im Cache nicht unter `ticketsKey`. Karte und Liste zeigen die Büroklammer mit der Zahl. Dazu **Kunde und
+  Projekt** (#199, `TicketTargetFields` für Dialog, Schnellzeile und Maske): der Kunde ist Pflicht, das Projekt
+  freiwillig, und das Formular hält **entweder** den Kunden **oder** das Projekt, dessen Kunde dann gezeigt
+  wird. Ein anderer Kunde leert das Projekt, ein internes Projekt braucht keinen, und ohne Projektmodul fehlt
+  nur das Feld «Projekt» (ADR-0125 bis ADR-0132, Backend ADR-0213 bis ADR-0219 und ADR-0222)
 - **contract** — Vertragsliste und Vertragsmaske unter `/vertraege`, hinter dem Modulschalter
   `CONTRACT`. Der Kunde kommt aus dem Nachschlageweg des Vertragsmoduls, die Positionen werden
   in einem Dialog erfasst und mit dem Vertrag gespeichert. Ein Produkt aus dem Katalog ist nur

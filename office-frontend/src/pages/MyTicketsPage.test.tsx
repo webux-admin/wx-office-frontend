@@ -100,7 +100,7 @@ describe('«Meine Tickets»', () => {
     expect(cells()).toContainEqual([
       'T-00007',
       'Neu: Logo ersetzen',
-      'P-00012 Website',
+      'Muster AGP-00012 Website',
       'Offen',
       'Dringend',
       '01.12.2026überfällig',
@@ -108,7 +108,7 @@ describe('«Meine Tickets»', () => {
     expect(cells()).toContainEqual([
       'T-00008',
       'Texte prüfen',
-      'P-00012 Website',
+      'Muster AGP-00012 Website',
       'Zu prüfen',
       'Normal',
       '15.02.2027',
@@ -240,7 +240,7 @@ describe('the status in the row', () => {
     ])
     // It stays in its place, and whoever works on it has seen it.
     expect(lines()[1]).toBe('T-00007')
-    expect(cells()[0].slice(1, 4)).toEqual(['Logo ersetzen', 'P-00012 Website', 'In Arbeit'])
+    expect(cells()[0].slice(1, 4)).toEqual(['Logo ersetzen', 'Muster AGP-00012 Website', 'In Arbeit'])
     expect(said()).toBe('T-00007 steht jetzt auf «In Arbeit».')
     expect(document.activeElement).toBe(statusButton('T-00007'))
   })

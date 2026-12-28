@@ -31,7 +31,6 @@ import {
   ticketChangerName,
   ticketComplaints,
   ticketKey,
-  ticketProjectLabel,
   ticketStatusUrl,
   ticketUrl,
   ticketWriteScope,
@@ -63,7 +62,7 @@ import {
 } from './ticket/TicketFields'
 import { TicketDueDate, TicketStatusBadge, TicketTime } from './ticket/TicketMarks'
 import { TicketPhaseField } from './ticket/TicketPhaseField'
-import { TicketProjectField } from './ticket/TicketProjectField'
+import { TicketTargetFields } from './ticket/TicketTargetFields'
 import { TicketTimePanel } from './ticket/TicketTimePanel'
 import { TicketTimeline } from './ticket/TicketTimeline'
 import { useTicketPhases } from './ticket/useTicketPhases'
@@ -202,8 +201,8 @@ function TicketMask({ tenantId, ticket }: { tenantId: number; ticket: Ticket }) 
     // started is neither sent unasked nor thrown away: it keeps the mask open.
     onSuccess: (saved, sent) => {
       refresh()
-      // Entries and the stopwatch name the ticket and its project, and what may be recorded on it
-      // follows the project.
+      // Entries and the stopwatch name the ticket, its customer and its project, and what may be
+      // recorded on it follows both.
       for (const queryKey of [timeEntriesKey(tenantId), timerKey(tenantId)]) {
         void queryClient.invalidateQueries({ queryKey })
       }
@@ -384,26 +383,11 @@ function TicketMask({ tenantId, ticket }: { tenantId: number; ticket: Ticket }) 
               <TicketPriorityField {...fields} />
               <TicketDueDateField {...fields} />
               <TicketTypeField {...fields} />
-              <TicketProjectField
-                tenantId={tenantId}
-                projectId={form.projectId}
-                known={{
-                  projectId: basis.projectId,
-                  label: ticketProjectLabel({
-                    projectNumber: basis.projectNumber,
-                    name: basis.projectName,
-                  }),
-                }}
-                takingNew
-                // Another project leaves the phase behind, unless one of its own is chosen.
-                onChange={(projectId) => change({ projectId, phaseId: null })}
-                error={errors.projectId}
-                disabled={!editable}
-                required
-              />
+              {/* Another project leaves the phase behind, unless one of its own is chosen. */}
+              <TicketTargetFields {...fields} tenantId={tenantId} known={basis} />
               <TicketPhaseField
                 phases={phases}
-                keptPhaseId={form.projectId === basis.projectId ? (basis.phaseId ?? null) : null}
+                keptPhaseId={form.projectId === (basis.projectId ?? null) ? (basis.phaseId ?? null) : null}
                 form={form}
                 onChange={(phaseId) => change({ phaseId })}
                 error={errors.phaseId}

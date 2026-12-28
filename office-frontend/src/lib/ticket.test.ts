@@ -50,11 +50,15 @@ import {
   ticketProjectKey,
   ticketProjectLabel,
   ticketProjectUrl,
+  ticketCustomerKey,
+  ticketCustomerUrl,
+  ticketCustomersUrl,
   ticketProjectsUrl,
   ticketSearchOf,
   ticketStatusFilterOf,
   ticketStatusFilterValue,
   ticketStatusUrl,
+  ticketTargetText,
   ticketUrl,
   ticketViewOf,
   ticketsAssignedText,
@@ -76,6 +80,8 @@ const LOGO: Ticket = {
   type: 'TASK',
   status: 'OPEN',
   priority: 'HIGH',
+  partnerId: 7,
+  customerName: 'Muster AG',
   projectId: 12,
   projectNumber: 'P-00012',
   projectName: 'Website',
@@ -108,6 +114,7 @@ const NARROWED: TicketFilter = {
   assignee: 31,
   priority: 'URGENT',
   type: 'BUG',
+  partnerId: 7,
   projectId: 12,
   phase: null,
   overdue: true,
@@ -174,6 +181,28 @@ describe('addresses', () => {
     expect(ticketProjectsUrl(1, '', false)).toBe('/api/tenants/1/tickets/lookups/projects')
   })
 
+  it('ticketProjectsUrlOfACustomerTest', () => {
+    expect(ticketProjectsUrl(1, '', true, 7)).toBe(
+      '/api/tenants/1/tickets/lookups/projects?partnerId=7&takesTickets=true',
+    )
+  })
+
+  it('ticketCustomersUrlTest', () => {
+    expect(ticketCustomersUrl(1, 'web & co')).toBe(
+      '/api/tenants/1/tickets/lookups/customers?search=web+%26+co',
+    )
+    expect(ticketCustomersUrl(1, '')).toBe('/api/tenants/1/tickets/lookups/customers')
+    expect(ticketCustomerUrl(1, 7)).toBe('/api/tenants/1/tickets/lookups/customers/7')
+    expect(ticketCustomerKey(1, 7)).not.toEqual(ticketCustomerKey(1, 8))
+  })
+
+  it('ticketTargetTextTest', () => {
+    expect(ticketTargetText(LOGO)).toBe('Muster AG · Website')
+    expect(ticketTargetText({ customerName: 'Muster AG' })).toBe('Muster AG')
+    expect(ticketTargetText({ projectNumber: 'P-00031', projectName: null })).toBe('P-00031')
+    expect(ticketTargetText({})).toBe('-')
+  })
+
   it('ticketWriteScopeTest', () => {
     expect(ticketWriteScope(7)).toEqual(ticketWriteScope(7))
     expect(ticketWriteScope(7)).not.toEqual(ticketWriteScope(8))
@@ -193,7 +222,7 @@ describe('the filter in the address', () => {
     const search = ticketSearchOf(NARROWED)
 
     expect(search).toBe(
-      'suche=logo&status=IN_REVIEW&person=31&prioritaet=URGENT&art=BUG&projekt=12&ueberfaellig=ja',
+      'suche=logo&status=IN_REVIEW&person=31&prioritaet=URGENT&art=BUG&kunde=7&projekt=12&ueberfaellig=ja',
     )
     expect(ticketFilterOf(new URLSearchParams(search))).toEqual(NARROWED)
   })
@@ -215,7 +244,7 @@ describe('the filter in the address', () => {
     expect(
       ticketFilterOf(
         new URLSearchParams(
-          'status=FERTIG&person=anna&prioritaet=1&art=STORY&projekt=-4&ueberfaellig=nein',
+          'status=FERTIG&person=anna&prioritaet=1&art=STORY&kunde=x&projekt=-4&ueberfaellig=nein',
         ),
       ),
     ).toEqual(NO_TICKET_FILTER)
@@ -286,7 +315,7 @@ describe('the filter in the address', () => {
 describe('ticketsQuery', () => {
   it('ticketsQueryTest', () => {
     expect(ticketsQuery({ ...NARROWED, search: ' logo ' }, 2)).toBe(
-      'projectId=12&status=IN_REVIEW&assigneeUserId=31&type=BUG&priority=URGENT&overdue=true&search=logo&page=2&size=50',
+      'partnerId=7&projectId=12&status=IN_REVIEW&assigneeUserId=31&type=BUG&priority=URGENT&overdue=true&search=logo&page=2&size=50',
     )
   })
 
@@ -321,6 +350,14 @@ describe('ticketsQuery', () => {
   it('ticketsQueryOfAPhaseWithoutAProjectTest', () => {
     expect(ticketsQuery({ ...NO_TICKET_FILTER, phase: 42 }, 0)).toBe('page=0&size=50')
     expect(ticketBoardQuery({ ...NO_TICKET_FILTER, phase: 'NONE' })).toBe('')
+  })
+
+  it('ticketsQueryOfACustomerTest', () => {
+    const filter: TicketFilter = { ...NO_TICKET_FILTER, partnerId: 7 }
+
+    expect(ticketsQuery(filter, 0)).toBe('partnerId=7&page=0&size=50')
+    expect(ticketBoardQuery(filter)).toBe('partnerId=7')
+    expect(isTicketFilterNarrowed(filter)).toBe(true)
   })
 
   /** A person and nobody at once is refused by the backend. */
@@ -539,6 +576,7 @@ describe('the form', () => {
   it('newTicketFormTest', () => {
     expect(newTicketForm()).toEqual({
       title: '',
+      partnerId: null,
       projectId: null,
       phaseId: null,
       assigneeUserId: '',
@@ -562,6 +600,8 @@ describe('the form', () => {
   it('toTicketFormTest', () => {
     expect(toTicketForm(LOGO)).toEqual({
       title: 'Logo ersetzen',
+      // With a project the customer is the one of the project.
+      partnerId: null,
       projectId: 12,
       phaseId: null,
       assigneeUserId: '31',
@@ -583,15 +623,30 @@ describe('the form', () => {
     expect(ticketComplaints(toTicketForm(LOGO))).toEqual({})
   })
 
-  it('ticketComplaintsWithoutTitleAndProjectTest', () => {
+  it('ticketComplaintsWithoutTitleAndCustomerTest', () => {
     expect(ticketComplaints({ ...newTicketForm(), title: '   ' })).toEqual({
       title: 'Ein Ticket braucht einen Titel.',
-      projectId: 'Ein Ticket braucht ein Projekt.',
+      partnerId: 'Ein Ticket braucht einen Kunden oder ein internes Projekt.',
     })
+  })
+
+  /** A customer is enough, and so is a project: it says whose it is, or that it is internal. */
+  it('ticketComplaintsWithACustomerOrAProjectTest', () => {
+    expect(ticketComplaints({ ...newTicketForm({ partnerId: 7 }), title: 'Logo' })).toEqual({})
+    expect(ticketComplaints({ ...newTicketForm({ projectId: 31 }), title: 'Logo' })).toEqual({})
+  })
+
+  it('ticketFormWithoutAProjectTest', () => {
+    const form = toTicketForm({ ...LOGO, projectId: null, projectNumber: null, projectName: null })
+
+    expect(form).toMatchObject({ partnerId: 7, projectId: null })
+    expect(toTicketRequest(form, 3)).toMatchObject({ partnerId: 7, projectId: null })
+    expect(newTicketForm(form)).toMatchObject({ partnerId: 7, projectId: null })
   })
 
   it('toTicketRequestTest', () => {
     expect(toTicketRequest({ ...toTicketForm(LOGO), title: ' Logo ersetzen ' }, 3)).toEqual({
+      partnerId: null,
       projectId: 12,
       phaseId: null,
       title: 'Logo ersetzen',
@@ -677,6 +732,20 @@ describe('rebaseTicketForm', () => {
     const next = { ...LOGO, title: 'Logo entfernen', lockVersion: 4 }
 
     expect(rebaseTicketForm(form, LOGO, next)).toEqual({ form, basis: LOGO })
+  })
+
+  /** One chose another customer, the other a project: neither goes away without a word. */
+  it('rebaseTicketFormWithCustomerAndProjectTest', () => {
+    const basis: Ticket = { ...LOGO, projectId: null, projectNumber: null, projectName: null }
+    const form = { ...toTicketForm(basis), partnerId: 14 }
+    const next: Ticket = { ...LOGO, lockVersion: 4 }
+
+    expect(rebaseTicketForm(form, basis, next)).toEqual({ form, basis })
+    expect(rebaseTicketForm({ ...toTicketForm(basis), title: 'Neu' }, basis, next).form).toMatchObject({
+      title: 'Neu',
+      partnerId: null,
+      projectId: 12,
+    })
   })
 
   /** Somebody put the ticket into a phase while the title was typed: both stay. */

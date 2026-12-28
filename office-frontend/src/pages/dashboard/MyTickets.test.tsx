@@ -36,11 +36,11 @@ describe('MyTickets', () => {
     await stage.render(<MyTickets tenantId={1} height={4} />)
 
     expect([...rows()].map(({ textContent }) => textContent)).toEqual([
-      'DringendNeu: Logo ersetzen · Website01.12.2026überfällig',
-      'NormalTexte prüfen · Website15.02.2027',
-      'NormalTexte prüfen · P-00012',
+      'DringendNeu: Logo ersetzen · Muster AG · Website01.12.2026überfällig',
+      'NormalTexte prüfen · Muster AG · Website15.02.2027',
+      'NormalTexte prüfen · Muster AG · P-00012',
     ])
-    expect(stage.visible()).toContain('Logo ersetzen · Website01.12.2026Texte prüfen')
+    expect(stage.visible()).toContain('Logo ersetzen · Muster AG · Website01.12.2026Texte prüfen')
     expect(rows()[0].querySelector('.text-danger svg')).not.toBeNull()
     expect(rows()[0].querySelector('a')?.getAttribute('href')).toBe('/tickets/7')
     expect(stage.find('h2 a')?.getAttribute('href')).toBe('/meine-tickets')
